@@ -30,12 +30,22 @@ check Nehalem simd128
 check Haswell-noTSX avx2
 check Haswell-noTSX,-popcnt simd128
 
-# In a fresh process, trace only the full-block AVX2 helper, not axpy or
-# any scalar tail. Ensure the dispatched dot actually reaches a YMM product.
-read -r addr size < <(nm -S "$exe" | awk '$4 == "sf_dot32" {print $1, $2}')
-"${QEMU:-qemu-x86_64}" -cpu Haswell-noTSX -d in_asm -dfilter "0x$addr+0x$size" \
-  -D "$exe.dot.trace" "$exe"
-grep -m1 -E 'v(mul|fmadd[0-9]+)ps .*ymm' "$exe.dot.trace"
+# QEMU 8 may print raw bytes rather than mnemonics. Resolve YMM products
+# in the full-block helper with objdump, then trace just those PCs. One
+# instruction per translation block makes the filter exact on both QEMUs.
+products=$(objdump -d -Mintel --no-show-raw-insn --disassemble=sf_dot32 "$exe" |
+  awk '$2 ~ /^v(mul|fmadd[0-9]+)ps$/ && $3 ~ /^ymm/ {
+    sub(/:$/, "", $1); print "0x" $1 "+1"
+  }' | paste -sd,)
+[[ -n $products ]] || { echo 'No YMM product in sf_dot32' >&2; exit 1; }
+for cpu in Haswell-noTSX Nehalem; do
+  trace="$exe.$cpu.dot.trace"
+  "${QEMU:-qemu-x86_64}" -cpu "$cpu" -one-insn-per-tb -d in_asm -dfilter "$products" \
+    -D "$trace" "$exe"
+  if [[ ( $cpu == Haswell-noTSX && ! -s $trace ) || ( $cpu == Nehalem && -s $trace ) ]]; then
+    echo "Unexpected sf_dot32 trace on $cpu (see $trace)" >&2; exit 1
+  fi
+done
 
 # A user-defined kernel in a separate module uses the same host gate.
 exe="$PWD/build/cpu-plugin"

@@ -49,4 +49,13 @@ let h = splat(F32x4, 1.75'f32)
 let d = splat(F64x2, 1.75)
 assert floor(h)[3] == 1'f32 and ceil(h)[3] == 2'f32 and round(h)[3] == 2'f32
 assert floor(d)[1] == 1.0 and ceil(d)[1] == 2.0 and round(d)[1] == 2.0
+
+# Client operators, range iterators and indexing must not bind in the iterator.
+var sum = 0'f32
+for lane in f: sum = system.`+`(sum, lane)
+assert sum == 16'f32
+var covered = 0
+for _, v, active in [1'u8, 2'u8, 3'u8, 4'u8].packs(Pack[3, byte]):
+  for i in active.trueLanes: inc covered, int(v[i])
+assert covered == 10
 echo "lane bindings ok"

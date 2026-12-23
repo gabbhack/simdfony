@@ -1,0 +1,92 @@
+import simdfony, std/[assertions, syncio]
+
+proc checkMasks() =
+  # Includes empty and dense masks. Bits beyond the width do not escape.
+  for bits in 0 .. 65535:
+    let m = U8x16.fromBitMask(uint64(bits))
+    var seen = 0'u64
+    var prev = -1
+    for i in m.trueLanes:
+      assert i > prev and i < 16
+      prev = i
+      seen = seen or (1'u64 shl i)
+    assert seen == uint64(bits)
+  var sum = 0
+  for i in U8x64.fromBitMask(0x8000000000000001'u64).trueLanes:
+    inc sum, i
+  assert sum == 63
+
+proc checkValues() =
+  let v = U8x16.iota
+  var sum = 0
+  for lane in v: inc sum, int(lane)
+  assert v.len == 16 and sum == 120
+  var count = 0
+  for i, lane in v:
+    assert i == count and int(lane) == i
+    inc count
+  assert count == v.len
+
+proc check[N: static[int]](xs: openArray[byte]; V: typedesc[Pack[N, byte]]) =
+  var full = 0
+  for offset, v in xs.fullPacks(V):
+    assert offset == full and v.len == N
+    for i, lane in v: assert lane == xs[offset+i]
+    inc full, N
+  assert full == xs.len - xs.len mod N
+
+  var covered = 0
+  var zeros = 0
+  for offset, v, active in xs.packs(V):
+    assert offset == covered
+    let n = min(N, xs.len - offset)
+    assert n > 0 and active.countTrue == n
+    for i, lane in v:
+      assert active[i] == (i < n)
+      if i < n: assert lane == xs[offset+i]
+      else: assert lane == 0'u8
+    for i in (v.eq(V.zero) and active).trueLanes:
+      assert offset+i < xs.len and xs[offset+i] == 0'u8
+      inc zeros
+    inc covered, n
+  assert covered == xs.len
+  var expected = 0
+  for b in xs:
+    if b == 0'u8: inc expected
+  assert zeros == expected
+
+proc slices() =
+  var input = default(array[274, byte])
+  for i in 0 ..< input.len: input[i] = byte(i mod 71)
+  for offset in 0 .. 16:
+    for n in 0 .. 257:
+      let xs = input.toOpenArray(offset, offset+n-1)
+      check(xs, Pack[1, byte])
+      check(xs, Pack[3, byte])
+      check(xs, U8x16)
+      check(xs, U8x32)
+      check(xs, U8x64)
+
+proc view(xs: openArray[float32]; calls: var int): openArray[float32] =
+  inc calls
+  xs
+
+proc expressions() =
+  # Non-byte offsets count elements. A side-effecting span is evaluated once.
+  let xs = [1'f32, 2'f32, 3'f32, 4'f32, 5'f32, 6'f32, 7'f32, 8'f32, 9'f32]
+  var calls = 0
+  var sum = 0'f32
+  for part in view(xs, calls).packs(F32x4):
+    assert part.value[0] == xs[part.offset]
+    sum = sum + part.value.reduceAdd
+  assert sum == 45'f32 and calls == 1
+  for part in view(xs, calls).fullPacks(F32x4):
+    assert part.value[0] == xs[part.offset]
+    sum = sum - part.value.reduceAdd
+  assert sum == 9'f32 and calls == 2
+
+checkMasks()
+checkValues()
+slices()
+expressions()
+echo "iteration ok"

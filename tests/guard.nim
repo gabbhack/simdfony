@@ -20,10 +20,21 @@ else:
   {.compile: "guard.c".}
   proc allocGuard(): ptr UncheckedArray[byte] {.importc: "sf_guard_alloc".}
   proc freeGuard(p: ptr UncheckedArray[byte]) {.importc: "sf_guard_free".}
+
+proc readPacks[N: static[int]](xs: openArray[byte]; V: typedesc[Pack[N, byte]]) =
+  var n = 0
+  for start, v, active in xs.packs(V):
+    assert start == n
+    inc n, (v.eq(V.zero) and active).countTrue
+  assert n == xs.len
+
 proc main() =
   let p = allocGuard()
   for n in 0 .. 256:
     var x = p.toOpenArray(256-n, 255)
+    readPacks(x, Pack[3, byte])
+    readPacks(x, U8x16)
+    readPacks(x, U8x64)
     assert findByte(x, 1'u8) == -1
     assert countByte(x, 0'u8) == n
     assert isAscii(x)

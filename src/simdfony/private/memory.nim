@@ -50,3 +50,14 @@ func select*[N: static[int]; T: Lane](m: Mask[N]; a, b: Pack[N, T]): Pack[N, T] 
 
 func masked*[N: static[int]; T: Lane](m: Mask[N]; a: Pack[N, T]): Pack[N, T] {.inline.} =
   select(m, a, default(Pack[N, T]))
+
+func len*[N: static[int]; T: Lane](v: Pack[N, T]): int {.inline.} =
+  ## Number of lanes in a value. Use `V.lanes` for a pack type.
+  N
+
+iterator items*[N: static[int]; T: Lane](v: Pack[N, T]): T =
+  ## Read lanes in increasing index order, by value.
+  for i in 0 ..< N: yield v.data[i]
+
+iterator pairs*[N: static[int]; T: Lane](v: Pack[N, T]): tuple[key: int, val: T] =
+  for i in 0 ..< N: yield (i, v.data[i])

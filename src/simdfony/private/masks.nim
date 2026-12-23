@@ -33,3 +33,10 @@ func `and`*[N: static[int]](a, b: Mask[N]): Mask[N] {.inline.} = Mask[N](bits: a
 func `or`*[N: static[int]](a, b: Mask[N]): Mask[N] {.inline.} = Mask[N](bits: a.bits or b.bits)
 func `xor`*[N: static[int]](a, b: Mask[N]): Mask[N] {.inline.} = Mask[N](bits: a.bits xor b.bits)
 func `not`*[N: static[int]](a: Mask[N]): Mask[N] {.inline.} = Mask[N](bits: lowBits(N) xor a.bits)
+
+iterator trueLanes*[N: static[int]](m: Mask[N]): int =
+  ## Yield the indices of set lanes, lowest first. Never call ctz on zero.
+  var remaining = m.bits
+  while remaining != 0:
+    yield int(ctz(remaining))
+    remaining = remaining and (remaining - 1'u64)

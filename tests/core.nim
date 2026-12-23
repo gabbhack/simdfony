@@ -104,3 +104,15 @@ memory()
 integers()
 floats()
 echo "core ok"
+
+# Public operators are functions, not textual substitutions at the call site.
+proc operand(calls: var int): U8x16 =
+  inc calls
+  splat(U8x16, 3'u8)
+proc evaluation() =
+  var calls = 0
+  let x = operand(calls) + operand(calls)
+  assert calls == 2 and x[0] == 6 and x[15] == 6
+  assert lanes(I8x32) == 32 and lanes(I64x8) == 8
+  assert lanes(U16x16) == 16 and lanes(F64x4) == 4
+evaluation()

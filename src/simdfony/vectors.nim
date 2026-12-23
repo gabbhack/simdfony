@@ -14,5 +14,4 @@ include private/masks
 include private/memory
 include private/operators
 include private/arithmetic
-include private/mathops
 include private/reorder

@@ -32,5 +32,5 @@ tools/test.sh fast n -d:release        # one configuration (name, backend, flags
 - [Example: bounded CR/LF search](examples/search.nim)
 - [Five reusable kernels](src/simdfony/kernels.nim) and [structural concepts](src/simdfony/concepts.nim)
 
-Generated Nimony sources are checked in. Run `python3 tools/generate.py` after
-changing the operation table. Python is not a dependency of client programs.
+Overloads and type families are declared with ordinary Nimony templates.
+No external code generator, plugin executable or pre-build step is required.

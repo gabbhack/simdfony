@@ -3,7 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
-python3 tools/generate.py --check
 n=${NIMONY:-nimony}
 for f in tests/reject/*.nim; do
   case $f in

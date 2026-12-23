@@ -1,24 +1,27 @@
 # Portable API
 
-`import simdfony` exports vectors, concepts and kernels. `import simdfony/vectors`
-alone exposes just the value operations. Packs and masks have value semantics;
+`import simdfony` exports vectors, block iterators, concepts and kernels.
+`import simdfony/vectors` alone exposes just the value operations.
+Packs and masks have value semantics;
 `default` means zero or all false. There is no prescribed register/FFI ABI.
 
 * `Pack[N,T]` has 1–64 lanes; use the [named shapes](../src/simdfony/private/aliases.nim)
   for 128/256/512 logical bits. `U8x32` is always 32 lanes, `U8s` is a build
   preference. `I` and `U` use 8/16/32/64-bit integers; `F` uses 32/64-bit floats.
-  `lanes(V)`, `zero(V)`, `splat(V,k)`, `iota(V)` (from zero), `v[i]`.
-* `load(V,xs,i)` / `store(xs,i,v)` need a full pack at i, not vector alignment.
-  `loadPart(V,xs,i)` returns `.value` (zero-padded), `.count`; i may equal len.
-  `storePart(xs,i,v,n)` writes exactly n lanes. Mask padding before comparing
-  against zero! `loadInterleaved` / `storeInterleaved` read/write two channels
-  in 2N elements. `gather(V,xs,indices)` / `scatter(xs,indices,v)` take an
+  `V.lanes`, `V.zero`, `V.splat(k)`, `V.iota` (from zero), `v[i]`, `v.len`.
+  The dot notation uses Nim's ordinary call syntax: `V.splat(k)` is `splat(V,k)`.
+* `V.load(xs,i)` / `xs.store(i,v)` need a full pack at i, not vector alignment.
+  `let (v, n) = V.loadPart(xs,i)` reads up to `V.lanes` elements, zero-filling
+  the rest. The tuple fields are `value` and `count`; i may equal `xs.len`.
+  `xs.storePart(i,v,n)` writes exactly n lanes. Mask comparisons that can match
+  padding with `V.firstN(n)`. `loadInterleaved` / `storeInterleaved` read/write
+  two channels in 2N elements. `gather(V,xs,indices)` / `scatter(xs,indices,v)` take an
   `array[N,int]` of valid indices. Scatter snapshots the indices before
   writing (even if they alias the destination); later lanes win at duplicates.
   Keep runtime checks on and satisfy contracts; `-d:danger` isn't supported.
 * `eq ne lt le gt ge` produce `Mask[N]`, **not** a numeric vector. Use `and or
   xor not`, `m[i]`, `any all none countTrue firstTrue lastTrue` (-1 if no match).
-  `firstN(V,n)` clamps n. `toBitMask(m)` / `fromBitMask(V,bits)` map lane 0 to
+  `V.firstN(n)` clamps n. `m.toBitMask` / `V.fromBitMask(bits)` map lane 0 to
   bit 0 of a `uint64` and discard unused high bits. `select(m,a,b)` chooses a
   for true, b for false. `masked(m,a)` zeroes false lanes.
 * `+ - *` and `reduceAdd` wrap for integers; `satAdd satSub` clamp instead.
@@ -45,10 +48,49 @@ alone exposes just the value operations. Packs and masks have value semantics;
 * `findByte(xs,key)` returns an index or -1; `countByte`, `isAscii` (including
   NUL); `dot(x,y)`, `axpy(y,x,a)` (`y += a*x`, equal lengths, no partial
   overlap). Prefix a vector type for explicit specialization, e.g.
-  `findByte(U8x64, xs, key)`. Dot is not bit-reproducible across widths;
+  `U8x64.findByte(xs, key)`. Dot is not bit-reproducible across widths;
   both numeric kernels permit multiply-add contraction, even on part of a span.
 
-Public generic kernels are checked against small structural `concept`s before specialization.
+## Iteration
+
+`import simdfony/vectors` is enough for value iteration. `for lane in v`
+(`items`) and `for i, lane in v` (`pairs`) visit all `v.len` lanes by value
+in ascending order. `for i in m.trueLanes` visits just the set indices, from
+low to high. An empty mask yields no indices.
+
+`import simdfony` adds two read-only iterators over `openArray[T]` for
+`V = Pack[N,T]`. Both evaluate the input once. Keep its storage valid until
+the loop ends. The tuples can be unpacked in the loop or accessed by name:
+
+| Call | Fields | Tail |
+|---|---|---|
+| `xs.fullPacks(V)` | `offset: int`, `value: V` | Skips the final `xs.len mod N` elements. |
+| `xs.packs(V)` | `offset: int`, `value: V`, `active: Mask[N]` | Yields any remaining elements in one zero-padded pack. |
+
+Offsets count **elements from the start of the supplied span**. Neither
+iterator yields a block for empty input. A complete block always has all
+lanes active. In a tail, only the first `xs.len - offset` lanes are active.
+Use `active` to exclude padding, e.g. `(v.eq(V.zero) and active).countTrue`.
+See [bounded search](../examples/search.nim) and [both tail strategies](../bench/search.nim).
+
+## Kernel contracts
+
+The overloads taking a vector type use structural [concepts](../src/simdfony/concepts.nim).
+All five require `V.lanes` (positive and constant for the entire call),
+`V.load(xs,i)` and `V.splat(k)`. Byte kernels operate on `byte`; numeric
+kernels on `float32`. Each requires only the following additional operations:
+
+| Kernel | Vector concept | Additional operations |
+|---|---|---|
+| `findByte` | `ByteEquality[M]` | `a.eq(b): M`, `M: FirstMatchMask` with `firstTrue` (index or -1) |
+| `countByte` | `ByteEquality[M]` | `a.eq(b): M`, `M: CountMask` with `countTrue` |
+| `isAscii` | `ByteThreshold[M]` | `a.ge(b): M`, `M: AnyMask` with `any` |
+| `dot` | `DotVector` | `+`, `*`, `v.reduceAdd` |
+| `axpy` | `AxpyVector` | `+`, `*`, `xs.store(i,v)` |
+
+`SearchMask`, `ByteVector[M]` and `Float32Vector` remain available as the
+combined contracts. See the [minimal backend examples](../tests/backendContracts.nim).
+
 Scalar overloads depending on `T` in the implementation use `.untyped.` for
 late resolution on Nimony 0.6.5; their public argument types stay constrained.
 
@@ -64,16 +106,18 @@ whole functions; it never synthesizes names by parsing source text.
 
 `simdMap(V, values, item): expression` is a public block template (see
 [example](../README.md#in-place-transforms)). The supplied identifier names
-the input pack. Use a stable, mutable slice; the block must not resize or
-otherwise invalidate it. `simdfony/dispatch` is an explicit separate import.
+the input pack. A private, checked iterator binds the mutable span once and
+writes back only the active lanes. The expression must return the same pack
+type and must not resize or otherwise invalidate the span.
+`simdfony/dispatch` is an explicit separate import.
 
 ### IEEE 754 binary16 storage
 
 ```nim
-let bits = load(U16x8, input, 0)   # 8 binary16 encodings in native byte order
-let v = fromHalfBits(bits)         # F32x8
-let scaled = v * splat(F32x8, 2'f32)
-store(output, 0, toHalfBits(scaled))
+let bits = U16x8.load(input, 0)   # 8 binary16 encodings in native byte order
+let v = bits.fromHalfBits          # F32x8
+let scaled = v * F32x8.splat(2'f32)
+output.store(0, scaled.toHalfBits)
 ```
 
 `fromHalfBits` and `toHalfBits` also accept individual `uint16` and `float32`
@@ -91,17 +135,17 @@ AArch64.
 
 `scalableBytes()` is the current byte width of the **default kernels** on a
 [scalable build](../README.md#variable-hardware-widths-sve-and-rvv), or zero
-when unavailable. It is not a valid replacement for `lanes(V)`. In particular,
+when unavailable. It is not a valid replacement for `V.lanes`. In particular,
 the vector length can be thread-specific on Linux SVE. Do not cache it as an
 ABI constant. The returned width is not used to size any public pack or mask.
 
 ### Arithmetic on binary16 encodings
 
 ```nim
-let x = load(U16x8, input, 0)
-let two = splat(U16x8, toHalfBits(2'f32))
-let square = mulHalf(x, x)
-let resultBits = divHalf(addHalf(square, x), two)
+let x = U16x8.load(input, 0)
+let two = U16x8.splat(toHalfBits(2'f32))
+let square = x.mulHalf(x)
+let resultBits = square.addHalf(x).divHalf(two)
 ```
 
 `addHalf`, `subHalf`, `mulHalf`, `divHalf` take two `Pack[N,uint16]` and

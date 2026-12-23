@@ -14,10 +14,10 @@ The Nimble manifest describes the layout; build with `nimony`, not `nim`.
 import simdfony, std/syncio
 
 let data = [1'u8, 2'u8, 3'u8]
-echo findByte(data, 2'u8)          # 1
-let v = loadPart(U8s, data, 0)
-let active = firstN(U8s, v.count)
-echo countTrue(eq(v.value, zero(U8s)) and active)  # 0
+echo data.findByte(2'u8)          # 1
+let (v, n) = U8s.loadPart(data, 0)
+let active = U8s.firstN(n)
+echo (v.eq(U8s.zero) and active).countTrue  # 0
 ```
 
 ```sh
@@ -35,6 +35,30 @@ tools/test.sh fast n -d:release        # one configuration (name, backend, flags
 
 Overloads and type families are declared with ordinary Nimony templates.
 The core requires no external code generator, plugin or pre-build step.
+
+## Iterating over packs
+
+For a custom search or reduction, `packs` covers the input in order, including
+one zero-padded tail if necessary. Only active lanes belong to the input:
+
+```nim
+import simdfony
+
+func countZeros(xs: openArray[byte]): int =
+  result = 0
+  for _, v, active in xs.packs(U8s):
+    let zeros = v.eq(U8s.zero)
+    result = result + (zeros and active).countTrue
+```
+
+Without `and active`, padding would count as real zeros. For a ready-made
+byte count, just call `xs.countByte(0'u8)`. To visit matching indices, use
+`for i in (zeros and active).trueLanes` and add the pack's offset to `i`.
+
+Use `for offset, v in xs.fullPacks(U8s)` when you want to handle the tail
+yourself. Both iterators yield **element** offsets, not byte addresses, and
+yield nothing for an empty input. See [iteration contracts](docs/api.md#iteration)
+and the [CR/LF example](examples/search.nim).
 
 ## Target selection
 
@@ -123,7 +147,7 @@ Use `import simdfony/dispatch` for the extra overloads. For example:
 import simdfony/dispatch
 let data = [1'u8, 2'u8, 3'u8]
 let host = detectSimd()
-let found = findByte(host, data, 3'u8)
+let found = host.findByte(data, 3'u8)
 ```
 
 Pass a level first to `findByte`, `countByte`, `isAscii`, `dot` or `axpy`.
@@ -150,7 +174,7 @@ against Nehalem and Haswell (with and without POPCNT) using `tools/dispatch.sh`
 import simdfony
 
 proc amplify(values: var openArray[float32]; gain: float32) =
-  let scale = splat(F32s, gain)
+  let scale = F32s.splat(gain)
   simdMap(F32s, values, sample):
     sample * scale
 ```
@@ -160,7 +184,7 @@ nonempty block. Use a lane-local expression that returns the same pack type.
 The last block is zero-padded, so invalid lanes may still participate in
 computation (e.g. division by zero). Only active lanes are written. Reductions,
 cross-lane transforms and other operations that care about padding should
-use the explicit `loadPart`/`firstN` interface. See [tests](tests/blocks.nim).
+use `packs` or explicit `loadPart`/`firstN`. See [tests](tests/blocks.nim).
 
 ## Measuring a kernel
 
@@ -183,7 +207,9 @@ nimony c -d:release --path:src -o:./build/bench bench/search.nim
 ./build/bench
 ```
 
-Results are nanoseconds per full scan, best of three timed runs after one
+The [search benchmark](bench/search.nim) also compares `while` with `fullPacks`
+(scalar tail) and `while` with `packs` (masked tail), holding `U8s` and the
+input fixed. Results are nanoseconds per full scan, best of three timed runs after one
 warm-up, with a checked checksum. Checks in both benchmarks remain active
 with `-d:noAssertions`. Three of four keys are absent; one is at
 the last byte. The working set is reused. This is not a cache-cold benchmark
@@ -204,8 +230,8 @@ import simdfony/multiversion
 
 simdKernel(float32, V):
   func affine*(samples: var openArray[float32]; gain, bias: float32) =
-    let scale = splat(V, gain)
-    let offset = splat(V, bias)
+    let scale = V.splat(gain)
+    let offset = V.splat(bias)
     simdMap(V, samples, x):
       x * scale + offset
 
@@ -223,7 +249,7 @@ Ordinary `import simdfony` and `import simdfony/dispatch` never run it.
 The equivalent annotation syntax is also supported:
 
 ```nim
-func width*(): int {.simdKernel(float32, V).} = lanes(V)
+func width*(): int {.simdKernel(float32, V).} = V.lanes
 ```
 
 Use a single module-level `func` or `proc` with a name, plain typed parameters

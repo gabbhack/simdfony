@@ -1,0 +1,29 @@
+name: Simdfony
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: simdfony-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install host tools and emulators
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user clang llvm
+      - name: Bootstrap pinned Nimony
+        run: |
+          tools/bootstrap.sh
+          echo "$PWD/.tools/nimony/bin" >> "$GITHUB_PATH"
+          echo "$PWD/.tools/zig" >> "$GITHUB_PATH"
+      - name: Native, C, sanitizers, assembly, dispatch, WebAssembly, SVE and RVV
+        run: tools/ci.sh

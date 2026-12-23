@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tools/test.sh
+tools/test.sh ref c -d:release -d:simdfonyScalar
+cat >build/asan-cc <<'SH'
+#!/bin/sh
+exec clang -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer "$@"
+SH
+chmod +x build/asan-cc
+tools/test.sh sanitize c -d:release --cc:"$PWD/build/asan-cc"
+tools/codegen.sh
+tools/dispatch.sh
+tools/wasm.sh
+tools/scalable.sh
+echo 'All checks passed'

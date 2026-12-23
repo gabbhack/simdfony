@@ -208,3 +208,20 @@ This specializes **explicit** vector code; it does not rewrite a scalar loop,
 force inlining of callees or guarantee a particular instruction sequence.
 Expect extra build time and code size. See [example](examples/affine.nim),
 [other kernels](tests/deps/userkernels.nim) and [cross-module tests](tests/multiversion.nim).
+
+### Reproducing CI
+
+On Linux x86-64, install Git, curl, xz, a C build toolchain (including GCC 12+
+for AVX-512 FP16 inspection), binutils, Clang, LLVM, Node and QEMU user-mode
+emulators (`qemu-user`). In a fresh checkout:
+
+```sh
+tools/bootstrap.sh   # installs pinned Nim, Zig and Nimony in .tools only
+export PATH="$PWD/.tools/nimony/bin:$PWD/.tools/zig:$PATH"
+tools/ci.sh
+```
+
+If these tools are already installed, skip bootstrap and run the test script
+directly. The same script is used by GitHub Actions for PRs and pushes to main.
+It does not assume AVX2, AVX-512 or FP16 on the host. A failing check aborts
+CI; instruction checks on unsupported hardware compile but never run that ISA.

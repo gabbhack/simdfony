@@ -8,10 +8,7 @@ for mode in debug release; do
   args=(n -d:simdfonyArkhamSse2)
   if [[ $mode == release ]]; then args+=(-d:release); fi
   tools/test.sh "ark-$mode" "${args[@]}"
-  for src in kernels comparisons; do
-    # Conroe supports SSE2 but not POPCNT, AVX, or BMI.
-    "${QEMU:-qemu-x86_64}" -cpu Conroe "build/ark-$mode-tests-$src"
-  done
+  tools/core2.sh "ark-$mode"
 done
 check_code() {
   local exe=build/ark-release-tests-$1 prefix=$2 name; shift 2

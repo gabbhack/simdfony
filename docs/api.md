@@ -23,8 +23,12 @@ alone exposes just the value operations. Packs and masks have value semantics;
 * `+ - *` and `reduceAdd` wrap for integers; `satAdd satSub` clamp instead.
   `and or xor not andNot` (a AND NOT b), `shl shr`, unsigned `rotateLeft
   rotateRight` use a scalar count modulo lane bits; signed right shift extends
-  the sign. `/ abs sqrt ceil floor round` are for floats (`round` follows
-  Nimony's scalar primitive). `min max clamp` and `reduceMin reduceMax` keep
+  the sign. `/ abs sqrt ceil floor round` are for floats. `round` selects
+  the nearest integer, breaking ties **away from zero**. `floor`, `ceil`
+  and `round` preserve signed zero and leave infinities unchanged; NaNs
+  remain NaNs (no payload guarantee). Native amd64 uses integer bit operations
+  for these three functions so they do not require SSE4.1. `min max clamp`
+  and `reduceMin reduceMax` keep
   the first operand on ties and unordered comparisons, including signed zeros.
   `clamp(v,lo,hi)` is min(max(v,lo),hi). `mulAdd(a,b,c)` allows contraction;
   `mulAddSeparate` requests a rounded float product before the add (no fast-math).

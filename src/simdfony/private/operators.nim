@@ -30,9 +30,12 @@ unary(`not`, SomeInteger)
 unary(`-`, SomeFloat)
 unary(abs, SomeFloat)
 unary(sqrt, SomeFloat)
-unary(floor, SomeFloat)
-unary(ceil, SomeFloat)
-unary(round, SomeFloat)
+when defined(nimNativeBackend) and defined(amd64):
+  include rounding
+else:
+  unary(floor, SomeFloat)
+  unary(ceil, SomeFloat)
+  unary(round, SomeFloat)
 
 func andNot*[N: static[int]; T: SomeInteger](a, b: Pack[N, T]): Pack[N, T] {.inline.} =
   a and not b

@@ -281,3 +281,10 @@ If these tools are already installed, skip bootstrap and run the test script
 directly. The same script is used by GitHub Actions for PRs and pushes to main.
 It does not assume AVX2, AVX-512 or FP16 on the host. A failing check aborts
 CI; instruction checks on unsupported hardware compile but never run that ISA.
+
+`tools/ci.sh` also runs the native test binaries on emulated Core 2 (Conroe),
+without POPCNT, SSE4.1 or AVX. To repeat just that check after `tools/test.sh`,
+run `tools/core2.sh native-release` or `tools/core2.sh native-debug`. On the
+pinned native amd64 backend the library avoids the standard library's SSE4.1
+rounding instructions for `Pack` values. This does not change scalar `std/math`
+operations elsewhere in your program. See [numeric semantics](docs/api.md).

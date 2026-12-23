@@ -24,7 +24,7 @@ for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
 done
 suite() {
   local name=$1; shift
-  local cases=(tests/comparisons.nim tests/core.nim tests/half.nim tests/blocks.nim tests/kernels.nim tests/runtime.nim tests/multiversion.nim examples/search.nim examples/runtime.nim)
+  local cases=(tests/comparisons.nim tests/core.nim tests/rounding.nim tests/half.nim tests/blocks.nim tests/kernels.nim tests/runtime.nim tests/multiversion.nim examples/search.nim examples/runtime.nim)
   if [[ $1 == c && $(uname -s) == Linux ]]; then cases+=(tests/guard.nim); fi
   for src in "${cases[@]}"; do
     local exe="$PWD/build/$name-${src%/*}-$(basename "$src" .nim)"

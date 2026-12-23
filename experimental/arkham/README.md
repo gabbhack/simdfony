@@ -38,7 +38,7 @@ checkout. It refuses to overwrite an existing `build/nimony-arkham` directory.
 Do not share a `--nimcache` between stock and patched compilers or build modes.
 
 The checks run both debug and release, compare all pairs of byte values,
-exercise lengths and offsets, repeat comparisons and kernels on emulated Core 2,
+exercise lengths and offsets, repeat all native tests on emulated Core 2,
 and inspect the named functions in the release binary with `objdump`.
 For a machine-specific comparison, compile the same workload with both modes:
 

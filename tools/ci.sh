@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tools/test.sh
+tools/core2.sh native-debug
+tools/core2.sh native-release
 tools/test.sh ref c -d:release -d:simdfonyScalar
 cat >build/asan-cc <<'SH'
 #!/bin/sh

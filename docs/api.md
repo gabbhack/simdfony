@@ -43,6 +43,21 @@ alone exposes just the value operations. Packs and masks have value semantics;
   `findByte(U8x64, xs, key)`. Dot is not bit-reproducible across widths;
   both numeric kernels permit multiply-add contraction, even on part of a span.
 
-Kernels are checked against small structural `concept`s before specialization.
+Public generic kernels are checked against small structural `concept`s before specialization.
 Scalar overloads depending on `T` in the implementation use `.untyped.` for
 late resolution on Nimony 0.6.5; their public argument types stay constrained.
+
+## How the API is declared
+
+`private/aliases.nim` declares all shape families with `shapes` and
+`private/operators.nim` expands `wrapping`, `unary`, `binary`, `comparison`
+at module scope. These are private declaration templates, not client-side
+arithmetic macros. The result is a normal overload set. Add an operation to
+its family there and cover it from a separate importing client. The optional
+runtime module uses a different template to attach target attributes to
+whole functions; it never synthesizes names by parsing source text.
+
+`simdMap(V, values, item): expression` is a public block template (see
+[example](../README.md#in-place-transforms)). The supplied identifier names
+the input pack. Use a stable, mutable slice; the block must not resize or
+otherwise invalidate it. `simdfony/dispatch` is an explicit separate import.

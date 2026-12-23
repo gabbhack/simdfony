@@ -93,3 +93,38 @@ AVX-512F/BW entry points have per-function C target attributes. On arm64 and
 native the ceiling is `simd128`; the actual backend of each operation is as
 above. Other platforms fall back to `scalar`. Test the x86-64 binary against
 Nehalem and Haswell using `tools/dispatch.sh` (Zig and QEMU user mode).
+
+## In-place transforms
+
+```nim
+import simdfony
+
+proc amplify(values: var openArray[float32]; gain: float32) =
+  let scale = splat(F32s, gain)
+  simdMap(F32s, values, sample):
+    sample * scale
+```
+
+`simdMap` binds a mutable view once and evaluates the expression once per
+nonempty block. Use a lane-local expression that returns the same pack type.
+The last block is zero-padded, so invalid lanes may still participate in
+computation (e.g. division by zero). Only active lanes are written. Reductions,
+cross-lane transforms and other operations that care about padding should
+use the explicit `loadPart`/`firstN` interface. See [tests](tests/blocks.nim).
+
+## Measuring a kernel
+
+On Linux x86-64, compare an ordinary Nimony search, hand-written SSE2, a
+static 16-byte specialization and a runtime-selected search on the same buffers:
+
+```sh
+mkdir -p build
+nimony c -d:release --path:src -o:./build/bench bench/search.nim
+./build/bench
+```
+
+Results are nanoseconds per full scan, best of three timed runs after one
+warm-up, with a checked checksum. Three of four keys are absent; one is at
+the last byte. The working set is reused. This is not a cache-cold benchmark
+or a prediction of which width is best for every length. In particular,
+dispatch and tail costs can dominate very short spans.

@@ -103,7 +103,6 @@ masks()
 memory()
 integers()
 floats()
-echo "core ok"
 
 # Public operators are functions, not textual substitutions at the call site.
 proc operand(calls: var int): U8x16 =
@@ -116,3 +115,4 @@ proc evaluation() =
   assert lanes(I8x32) == 32 and lanes(I64x8) == 8
   assert lanes(U16x16) == 16 and lanes(F64x4) == 4
 evaluation()
+echo "core ok"

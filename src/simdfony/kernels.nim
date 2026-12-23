@@ -2,7 +2,8 @@
 ## or the same span. For a partially overlapping input take a copy first.
 import simdfony/[vectors, concepts]
 import simdfony/private/accelerate
-when nativeWords: import simdfony/private/wordbytes
+when arkhamSse2: import simdfony/private/arkbytes
+elif nativeWords: import simdfony/private/wordbytes
 when scalableKernels: import simdfony/private/scalable
 
 func scalableBytes*(): int {.inline.} =
@@ -55,17 +56,20 @@ func dot*[V: Float32Vector](t: typedesc[V]; x, y: openArray[float32]): float32
 func findByte*(xs: openArray[byte]; key: byte): int =
   when scalableKernels:
     if hasVectors() != 0: return scalableFind(xs, key)
-  when nativeWords: wordFind(xs, key)
+  when arkhamSse2: registerFind(xs, key)
+  elif nativeWords: wordFind(xs, key)
   else: findByte(U8s, xs, key)
 func countByte*(xs: openArray[byte]; key: byte): int =
   when scalableKernels:
     if hasVectors() != 0: return scalableCount(xs, key)
-  when nativeWords: wordCount(xs, key)
+  when arkhamSse2: registerCount(xs, key)
+  elif nativeWords: wordCount(xs, key)
   else: countByte(U8s, xs, key)
 func isAscii*(xs: openArray[byte]): bool =
   when scalableKernels:
     if hasVectors() != 0: return scalableAscii(xs)
-  when nativeWords: wordAscii(xs)
+  when arkhamSse2: registerAscii(xs)
+  elif nativeWords: wordAscii(xs)
   else: isAscii(U8s, xs)
 func dot*(x, y: openArray[float32]): float32 {.requires: x.len == y.len.} =
   when scalableKernels:

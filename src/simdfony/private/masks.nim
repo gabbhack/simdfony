@@ -1,6 +1,5 @@
 func ctz(x: uint64): int32 {.intrinsic: "Ctz".}
 func clz(x: uint64): int32 {.intrinsic: "Clz".}
-func pop(x: uint64): int32 {.intrinsic: "Popcount".}
 
 func lowBits(n: int): uint64 {.inline.} =
   if n <= 0: return 0'u64
@@ -22,7 +21,7 @@ func toBitMask*[N: static[int]](m: Mask[N]): uint64 {.inline.} = m.bits
 func any*[N: static[int]](m: Mask[N]): bool {.inline.} = m.bits != 0
 func all*[N: static[int]](m: Mask[N]): bool {.inline.} = m.bits == lowBits(N)
 func none*[N: static[int]](m: Mask[N]): bool {.inline.} = m.bits == 0
-func countTrue*[N: static[int]](m: Mask[N]): int {.inline.} = int(pop(m.bits))
+func countTrue*[N: static[int]](m: Mask[N]): int {.inline.} = countBits(m.bits)
 func firstTrue*[N: static[int]](m: Mask[N]): int {.inline.} =
   if m.bits == 0: return -1
   int(ctz(m.bits))

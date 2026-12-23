@@ -12,3 +12,7 @@ const nativeWords* = defined(nimNativeBackend) and not defined(simdfonyScalar) a
 const scalableKernels* = defined(simdfonyScalable) and not defined(simdfonyScalar)
 when scalableKernels and (defined(nimNativeBackend) or not (defined(arm64) or defined(riscv64))):
   {.error: "simdfonyScalable requires the C backend targeting arm64 or riscv64".}
+
+const arkhamSse2* = defined(simdfonyArkhamSse2) and not defined(simdfonyScalar)
+when arkhamSse2 and not (nativeWords and defined(amd64)):
+  {.error: "simdfonyArkhamSse2 requires the patched native amd64 backend".}

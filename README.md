@@ -44,6 +44,7 @@ The core requires no external code generator, plugin or pre-build step.
 | `nimony c --cpu:x86v3 -d:simdfonyV3` | 256 | AVX2 |
 | `nimony c --cc:/path/to/v4-cc -d:simdfonyV4` | 512 | compiler wrapper adding `-march=x86-64-v4` |
 | `nimony n -d:release` amd64 / arm64 | 128 | SSE / NEON `dot` and `axpy`, word-parallel byte kernels |
+| `nimony n -d:simdfonyArkhamSse2` amd64 | 128 | [optional compiler experiment](experimental/arkham/README.md): SSE2 byte comparisons, search, count and ASCII |
 | `-d:simdfonyScalar` | 128 | reference loops, compiler auto-vectorization still possible |
 
 Static flags set requirements for the **whole program**. The library definitions
@@ -174,7 +175,7 @@ dispatch and tail costs can dominate very short spans.
 
 On Linux amd64/arm64, use `nimony n -d:release --path:src -o:./build/bench-native bench/search.nim`
 to measure the same search without the C-only SSE2 control.
-Both native modes use **SWAR**, not a vector ISA, for the default byte kernels
+With the unmodified compiler both native modes use **SWAR**, not a vector ISA, for the default byte kernels
 and byte comparisons: operate on eight bytes in a `uint64` and process the tail
 without reading past the end. This relies on little-endian unaligned word loads
 on the two native targets. `-d:simdfonyScalar` disables the fast paths.

@@ -43,7 +43,9 @@ template comparison(name, op, left, right, mode, invert: untyped) {.untyped.} =
   func name*[N: static[int]; T: Lane](a, b: Pack[N, T]): Mask[N] {.inline, untyped.} =
     when T is uint8 and N <= 64 and ((accelerateBytes and N >= 16) or (nativeWords and N >= 8)):
       var raw = 0'u64
-      when nativeWords:
+      when arkhamSse2 and N >= 16:
+        raw = compareRegisters(left.data, right.data, mode == 1)
+      elif nativeWords:
         raw = compareWords(left.data, right.data, mode == 1)
       else:
         raw = compareBytes(addr left.data[0], addr right.data[0], N, mode)

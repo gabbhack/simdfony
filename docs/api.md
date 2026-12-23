@@ -1,0 +1,48 @@
+# Portable API
+
+`import simdfony` exports vectors, concepts and kernels. `import simdfony/vectors`
+alone exposes just the value operations. Packs and masks have value semantics;
+`default` means zero or all false. There is no prescribed register/FFI ABI.
+
+* `Pack[N,T]` has 1–64 lanes; use the [named shapes](../src/simdfony/private/aliases.nim)
+  for 128/256/512 logical bits. `U8x32` is always 32 lanes, `U8s` is a build
+  preference. `I` and `U` use 8/16/32/64-bit integers; `F` uses 32/64-bit floats.
+  `lanes(V)`, `zero(V)`, `splat(V,k)`, `iota(V)` (from zero), `v[i]`.
+* `load(V,xs,i)` / `store(xs,i,v)` need a full pack at i, not vector alignment.
+  `loadPart(V,xs,i)` returns `.value` (zero-padded), `.count`; i may equal len.
+  `storePart(xs,i,v,n)` writes exactly n lanes. Mask padding before comparing
+  against zero! `loadInterleaved` / `storeInterleaved` read/write two channels
+  in 2N elements. `gather(V,xs,indices)` / `scatter(xs,indices,v)` take an
+  `array[N,int]` of valid indices. Later scatter lanes win at duplicates.
+  Keep runtime checks on and satisfy contracts; `-d:danger` isn't supported.
+* `eq ne lt le gt ge` produce `Mask[N]`, **not** a numeric vector. Use `and or
+  xor not`, `m[i]`, `any all none countTrue firstTrue lastTrue` (-1 if no match).
+  `firstN(V,n)` clamps n. `toBitMask(m)` / `fromBitMask(V,bits)` map lane 0 to
+  bit 0 of a `uint64` and discard unused high bits. `select(m,a,b)` chooses a
+  for true, b for false. `masked(m,a)` zeroes false lanes.
+* `+ - *` and `reduceAdd` wrap for integers; `satAdd satSub` clamp instead.
+  `and or xor not andNot` (a AND NOT b), `shl shr`, unsigned `rotateLeft
+  rotateRight` use a scalar count modulo lane bits; signed right shift extends
+  the sign. `/ abs sqrt ceil floor round` are for floats (`round` follows
+  Nimony's scalar primitive). `min max clamp` and `reduceMin reduceMax` keep
+  the first operand on ties and unordered comparisons, including signed zeros.
+  `clamp(v,lo,hi)` is min(max(v,lo),hi). `mulAdd(a,b,c)` allows contraction;
+  `mulAddSeparate` requests a rounded float product before the add (no fast-math).
+  `reduceAddOrdered` folds from lane zero; `reduceAdd` permits regrouping.
+* `convert(V,x)` applies the scalar conversion to each lane, preserving lane
+  count. Only convert representable values, not NaN/infinity to integers.
+  `widen` / `narrow` additionally check the direction of the size change.
+  `reinterpret(V,x)` preserves bytes in machine order and requires equal size.
+* `swizzle(a,order)` / `shuffle(a,b,order)` index one pack / their concatenation
+  with `array[N,int]`, zeroing invalid lanes. `zip(a,b)` interleaves to `.lo`,
+  `.hi`; `unzip(lo,hi)` returns `.a`, `.b`. `compress(a,m)` packs enabled lanes
+  stably; `expand(a,m)` scatters that prefix back. Unused lanes are zero.
+* `findByte(xs,key)` returns an index or -1; `countByte`, `isAscii` (including
+  NUL); `dot(x,y)`, `axpy(y,x,a)` (`y += a*x`, equal lengths, no partial
+  overlap). Prefix a vector type for explicit specialization, e.g.
+  `findByte(U8x64, xs, key)`. Dot is not bit-reproducible across widths;
+  both numeric kernels permit multiply-add contraction, even on part of a span.
+
+Kernels are checked against small structural `concept`s before specialization.
+Scalar overloads depending on `T` in the implementation use `.untyped.` for
+late resolution on Nimony 0.6.5; their public argument types stay constrained.

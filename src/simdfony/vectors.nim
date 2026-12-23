@@ -1,0 +1,18 @@
+## Fixed logical packs. Lane zero is always the element at the lowest address.
+## N is the number of lanes (1..64), never a byte count. default is all-zero.
+import std/math
+
+type
+  Lane* = uint8 | int8 | uint16 | int16 | uint32 | int32 | uint64 | int64 | float32 | float64
+  Pack*[N: static[int]; T: Lane] = object
+    data: array[N, T]
+  Mask*[N: static[int]] = object
+    bits: uint64
+
+include private/aliases
+include private/masks
+include private/memory
+include private/operators
+include private/arithmetic
+include private/mathops
+include private/reorder

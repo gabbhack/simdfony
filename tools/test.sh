@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Run from any directory. Caches never cross configurations.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build
+python3 tools/generate.py --check
+n=${NIMONY:-nimony}
+for f in tests/reject/*.nim; do
+  case $f in
+    *shortLoad*) expect='contract violated' ;;
+    *tooWide*) expect='1..64 lanes' ;;
+    *reinterpretSize*) expect='equal byte sizes' ;;
+    *) expect='Type mismatch' ;;
+  esac
+  if "$n" check --silentMake --path:src --nimcache:build/reject "$f" >build/diagnostic 2>&1 ||
+      ! grep -Fq "$expect" build/diagnostic; then
+    cat build/diagnostic; echo "expected $expect: $f"; exit 1
+  fi
+done
+suite() {
+  local name=$1; shift
+  for src in tests/core.nim tests/kernels.nim examples/search.nim; do
+    local exe="$PWD/build/$name-$(basename "$src" .nim)"
+    echo "$name: $src"
+    "$n" "$@" --silentMake --path:src --nimcache:"$exe.cache" -o:"$exe" "$src"
+    if [[ $src == examples/search.nim ]]; then
+      [[ $(${RUNNER:-} "$exe") == 2 ]]
+    else
+      ${RUNNER:-} "$exe"
+    fi
+  done
+}
+if [[ $# -gt 0 ]]; then
+  suite "$@"
+else
+  suite native-debug n
+  suite native-release n -d:release
+  suite gcc-debug c --cc:gcc
+  suite gcc-release c -d:release --cc:gcc
+  suite clang-release c -d:release --cc:clang
+fi

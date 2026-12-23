@@ -84,7 +84,9 @@ predicates and registers never need to fit a fixed `Pack` or `Mask`.
 * AArch64 Linux: build with a baseline compiler supporting the SVE intrinsics
   and per-function target attributes. Leave `-msve-vector-bits=scalable` at
   its default: fixed-width SVE assumptions are rejected because a different
-  runtime vector length would skip or duplicate elements.
+  runtime vector length would skip or duplicate elements. Use integrated
+  preprocessing with GCC: `-save-temps` and `-no-integrated-cpp` can hide
+  the SVE width and are rejected when the check cannot run.
   A `getauxval(AT_HWCAP)` check precedes
   the first SVE instruction. If SVE is absent the ordinary arm64 paths run.
   Do **not** enable SVE globally: doing so loses the baseline guarantee and

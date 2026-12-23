@@ -12,6 +12,11 @@
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC target("+sve")
+/* With a separate preprocessor GCC may defer this pragma to cc1. The
+   baseline macros then say nothing about the width assumed by svcntb(). */
+#ifndef __ARM_FEATURE_SVE_BITS
+#error "simdfonyScalable needs integrated GCC preprocessing to check -msve-vector-bits=scalable"
+#endif
 #endif
 #if defined(__ARM_FEATURE_SVE_BITS) && __ARM_FEATURE_SVE_BITS > 0
 #error "simdfonyScalable requires -msve-vector-bits=scalable"

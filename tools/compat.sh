@@ -15,11 +15,17 @@ if [[ ${1:-} != --if-available ]] || command -v aarch64-linux-gnu-gcc-12 >/dev/n
   "$cc" -march=armv8-a -msve-vector-bits=scalable -O2 -S tests/sve.c -o build/gcc12-sve.s
   grep -m1 -wE 'cntb|rdvl' build/gcc12-sve.s
   # Run the compiler, not just -E: GCC evaluates the target pragma in cc1.
+  # When a separate preprocessor cannot see the width, reject that mode
+  # rather than silently accepting a constant svcntb().
   for bits in 128 256 512; do
-    log="build/gcc12-fixed-$bits.log"
-    if "$cc" -march=armv8-a -msve-vector-bits="$bits" -fsyntax-only tests/sve.c >"$log" 2>&1 ||
-        ! grep -Fq 'requires -msve-vector-bits=scalable' "$log"; then
-      cat "$log" >&2; echo "Expected GCC to reject fixed SVE width $bits" >&2; exit 1
-    fi
+    for mode in integrated save-temps=obj no-integrated-cpp; do
+      flags=()
+      if [[ $mode != integrated ]]; then flags=("-$mode"); fi
+      name="build/gcc12-$mode-$bits"
+      if "$cc" -march=armv8-a -msve-vector-bits="$bits" "${flags[@]}" -O2 -S tests/sve.c \
+          -o "$name.s" >"$name.log" 2>&1 || ! grep -Eq 'simdfonyScalable .*[-]msve-vector-bits=scalable' "$name.log"; then
+        cat "$name.log" >&2; echo "Expected GCC to reject fixed SVE width $bits ($mode)" >&2; exit 1
+      fi
+    done
   done
 fi

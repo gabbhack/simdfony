@@ -225,12 +225,13 @@ func width*(): int {.simdKernel(float32, V).} = lanes(V)
 ```
 
 Use a single module-level `func` or `proc` with a name, plain typed parameters
-(no defaults), and no generics or additional pragmas. `V` is the name you choose for a
+(no defaults or `varargs`), and no generics or additional pragmas. `V` names a
 local `Pack` type inside its body. The lane argument must be a built-in `Lane`
 spelling or `byte`; it always denotes the built-in type, not a local alias.
 Keep width-dependent types out of the signature. The
 wrapper has the original visibility and an extra trailing parameter
-`simdfonyMax: SimdLevel = avx512`. Its arguments are evaluated once.
+`simdfonyMax: SimdLevel = avx512`. This would be ambiguous after `varargs`.
+Each argument is evaluated once, including arguments for `_` parameters.
 The ceiling applies to this invocation only. Recursive calls and calls to
 other kernels go through their public wrappers and select independently.
 
@@ -262,6 +263,7 @@ the same plugin and generate the same overloads. Use either form, not both.
 See the [example](examples/loop.nim). The declaration must be a `func` or `proc`
 returning nothing, without defaults, generics or additional pragmas. Its first parameter must be
 `var openArray[float32]`, followed by zero or more `float32` parameters.
+The span and loop index must be named. Unused scalar parameters may be `_`.
 Documentation comments (`##`) are allowed in the function and loop bodies.
 The plugin checks the exact full-span range shown above, with one write to the current
 element. The RHS may use that element repeatedly, scalar parameters, `f32`

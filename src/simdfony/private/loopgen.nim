@@ -29,7 +29,7 @@ proc parameter(params: NifCursor; name: string): bool =
 
 proc valid(x: LoopParts; n: NifCursor): bool =
   if n.kind == Ident:
-    return not n.named(x.span.identText) and x.params.parameter(n.identText)
+    return not n.named("_") and not n.named(x.span.identText) and x.params.parameter(n.identText)
   case n.exprKind
   of AtX: x.current(n)
   of SufX:
@@ -61,6 +61,7 @@ proc parseLoop(r: Routine; x: var LoopParts): string =
   x.params = r.params
   let first = asLocal(r.params.firstChild)
   x.span = first.name
+  if x.span.named("_"): return "expected a named span"
   if first.typ.typeKind != MutT or not first.typ.arity(1):
     return "first argument must be var openArray[float32]"
   let shape = first.typ.firstChild
@@ -84,7 +85,8 @@ proc parseLoop(r: Routine; x: var LoopParts): string =
   if loop.vars.otherKind != UnpackflatU or not loop.vars.arity(1) or
       loop.vars.firstChild.stmtKind != LetS: return "expected one loop index"
   x.index = asLocal(loop.vars.firstChild).name
-  if x.index.kind != Ident or r.params.parameter(x.index.identText):
+  if x.index.kind != Ident or x.index.named("_"): return "expected a named loop index"
+  if r.params.parameter(x.index.identText):
     return "loop index cannot shadow a parameter"
   var a = loop.body
   if not onlyStatement(loop.body, AsgnS, a):

@@ -51,19 +51,47 @@ proc emitKernel(t: var NifBuilder; kind: NimonyStmt; r: Routine;
     t.addEmptyNode()
     t.emitBody r, lane, pack, width
 
+proc typeHead(n: NifCursor): NifCursor =
+  # The template runs before sem. Follow just the outer constructor, not
+  # its arguments (a callback may itself accept varargs).
+  case n.exprKind
+  of ParX, QuotedX, AtX, CmdX:
+    if n.firstChild.hasMore: return typeHead(n.firstChild)
+  of DotX:
+    if n.arity(2): return typeHead(n.childAt(1))
+  else: discard
+  n
+
+proc entryParams(params: NifCursor): NifBuilder =
+  # `_` introduces no binding. Rename it only in the forwarding wrapper.
+  # genSym alone won't do: parameter names must also have unique basenames.
+  var fresh = "simdfonyIgnored"
+  result = createTree()
+  result.withTree ParamsU, params.info:
+    for p in params.children:
+      let param = asLocal(p)
+      if param.name.named("_"):
+        result.withTree ParamU, p.info:
+          while params.parameter(fresh): fresh.add "X"
+          result.addIdent fresh
+          fresh.add "X"
+          result.addEmptyNode2()
+          result.addSubtree param.typ
+          result.addEmptyNode()
+      else: result.addSubtree p
+
 proc emitInvocation(t: var NifBuilder; r: Routine; sym: SymId) =
   t.withTree CallX, r.name.info:
     t.addSymUse sym, r.name.info
     for p in r.params.children: t.addSubtree asLocal(p).name
 
 proc emitCall(t: var NifBuilder; r: Routine; sym: SymId) =
-  # Borrow from the call itself, never from a case expression. At this
-  # stage `lent int` is still parsed as a command rather than a LentT.
-  if r.retType.typeKind in {MutT, LentT} or
-      (r.retType.exprKind == CmdX and r.retType.firstChild.named("lent")):
-    t.withTree RetS, r.name.info: t.emitInvocation r, sym
-  else:
+  # Always return a value directly from its branch. Borrowing from a case
+  # expression fails even when the borrow is hidden behind a type alias.
+  if r.retType.kind == DotToken or r.retType.typeKind == VoidT or r.retType.typeHead.named("void"):
     t.emitInvocation r, sym
+  else:
+    t.withTree RetS, r.name.info: t.emitInvocation r, sym
 
 type
   EntryKind = enum kernelEntry, loopEntry, cappedEntry, scalableEntry
@@ -154,6 +182,8 @@ proc expand(n: NifCursor): NifBuilder =
     let param = asLocal(p)
     if param.name.kind != Ident or param.val.kind != DotToken or param.pragmas.kind != DotToken:
       return errorTree("expected plain parameters without defaults", p)
+    if param.typ.typeKind == VarargsT or param.typ.typeHead.named("varargs"):
+      return errorTree("simdKernel: varargs would conflict with the trailing SIMD ceiling", p)
     if param.name.identText == "simdfonyMax" or (not autoLoop and param.name.identText == pack.identText):
       return errorTree("conflicting simdKernel parameter", p)
 
@@ -168,6 +198,12 @@ proc expand(n: NifCursor): NifBuilder =
     pack = packName.snapshot()
     body = packLoop(x, pack)
     r.body = body.snapshot()
+
+  var wrapper = r
+  var forwarded = createTree()
+  if r.params.parameter("_"):
+    forwarded = entryParams(r.params)
+    wrapper.params = forwarded.snapshot()
 
   let v = Variants(one: genSym(), base: genSym(), mid: genSym(), wide: genSym(), variable: genSym())
   let info = r.name.info
@@ -187,7 +223,7 @@ proc expand(n: NifCursor): NifBuilder =
           result.emitKernel kind, r, v.mid, lane, pack, 32 div size, "SF_MID"
           result.emitKernel kind, r, v.wide, lane, pack, 64 div size, "SF_WIDE"
     if not autoLoop:
-      result.emitEntry kind, r, v, kernelEntry, pack
+      result.emitEntry kind, wrapper, v, kernelEntry, pack
     else:
       # Only a scalable target needs two overloads: omitting the ceiling
       # must be distinguishable from explicitly requesting even avx512.
@@ -196,10 +232,10 @@ proc expand(n: NifCursor): NifBuilder =
           result.bindSym "scalableKernels"
           result.withTree StmtsS, info:
             result.emitVariable kind, r, v.variable, x, pack
-            result.emitEntry kind, r, v, cappedEntry, x.span
-            result.emitEntry kind, r, v, scalableEntry, x.span
+            result.emitEntry kind, wrapper, v, cappedEntry, x.span
+            result.emitEntry kind, wrapper, v, scalableEntry, x.span
         result.withTree ElseU, info:
           result.withTree StmtsS, info:
-            result.emitEntry kind, r, v, loopEntry, x.span
+            result.emitEntry kind, wrapper, v, loopEntry, x.span
 
 saveTree expand(loadPluginInput())

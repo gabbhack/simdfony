@@ -5,7 +5,8 @@ when defined(nimNativeBackend):
   proc now(): float64 = float64(ticks(getMonoTime())) * 1.0e-9
 else:
   proc now(): float64 {.importc: "sf_now", header: "${path}/reference.h".}
-  func sse2(p: ptr byte; n: int; k: byte): int {.importc: "sf_sse2", header: "${path}/reference.h".}
+  when defined(amd64):
+    func sse2(p: ptr byte; n: int; k: byte): int {.importc: "sf_sse2", header: "${path}/reference.h".}
 func simple(data: openArray[byte]; key: byte): int {.noinline.} =
   for i in 0 ..< data.len:
     if data[i] == key: return i
@@ -32,7 +33,7 @@ proc run(n, rounds: int) =
   let host = detectSimd()
   echo "length: ", n, " target: ", host
   measure("Nimony loop", x, rounds, k, simple(x, k))
-  when not defined(nimNativeBackend):
+  when defined(amd64) and not defined(nimNativeBackend):
     measure("manual SSE2", x, rounds, k, sse2(addr x[0], n, k))
   measure("static default", x, rounds, k, findByte(x, k))
   measure("dispatched", x, rounds, k, findByte(host, x, k))

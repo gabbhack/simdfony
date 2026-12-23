@@ -31,3 +31,17 @@ template chooseVL*(variable, fixed: untyped) {.untyped.} =
     if hasVectors() != 0: variable
     else: fixed
   else: fixed
+
+# On native the optimizer recognizes simple array loops, but cannot undo
+# explicit Pack construction and copying to recover that loop afterwards.
+const nativeLoop* = defined(nimNativeBackend)
+
+# Below two full 512-bit blocks the baseline path has a much cheaper tail.
+# Only auto-selected simdLoop functions have this freedom: callers of
+# simdKernel may observe the selected number of lanes.
+template chooseLoop*(span, one, base, mid, wide: untyped): untyped {.untyped.} =
+  when multiX86:
+    if span.len < 32: base
+    else: choose(avx512, one, base, mid, wide)
+  else:
+    choose(avx512, one, base, mid, wide)

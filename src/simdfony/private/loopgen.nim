@@ -113,15 +113,36 @@ proc packExpr(t: var NifBuilder; x: LoopParts; pack, n: NifCursor; variable = fa
       t.addSubtree pack
       t.addSubtree n
 
-proc packLoop(x: LoopParts; pack: NifCursor): NifBuilder =
+proc hasLiteral(n: NifCursor): bool =
+  # Nimony e5cbbd77 can broadcast the *low bits of a double* for a
+  # float32 literal in a vectorized loop, e.g. 3.25'f32 becomes 0.
+  if n.exprKind == SufX: return true
+  if n.kind == TagLit:
+    for child in n.children:
+      if child.hasLiteral: return true
+  false
+
+proc emitMap(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
+  t.withTree StmtsS, x.rhs.info:
+    t.withTree CallS, x.rhs.info:
+      t.bindSym "simdMap"
+      t.addSubtree pack
+      t.addSubtree x.span
+      t.addSubtree x.index
+      t.packExpr x, pack, x.rhs
+
+proc packLoop(x: LoopParts; pack, original: NifCursor): NifBuilder =
   result = createTree()
-  result.withTree StmtsS, x.rhs.info:
-    result.withTree CallS, x.rhs.info:
-      result.bindSym "simdMap"
-      result.addSubtree pack
-      result.addSubtree x.span
-      result.addSubtree x.index
-      result.packExpr x, pack, x.rhs
+  if x.rhs.hasLiteral:
+    result.emitMap x, pack
+  else:
+    result.withTree StmtsS, x.rhs.info:
+      result.withTree WhenS, x.rhs.info:
+        result.withTree ElifU, x.rhs.info:
+          result.bindSym "nativeLoop"
+          result.addSubtree original
+        result.withTree ElseU, x.rhs.info:
+          result.emitMap x, pack
 
 proc emitVariable(t: var NifBuilder; kind: NimonyStmt; r: Routine;
                   sym: SymId; x: LoopParts; count: NifCursor) =

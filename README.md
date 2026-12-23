@@ -149,6 +149,14 @@ use the explicit `loadPart`/`firstN` interface. See [tests](tests/blocks.nim).
 
 ## Measuring a kernel
 
+Run `tools/bench.sh` for native and C release builds. The [numeric
+benchmark](bench/numeric.nim) compares an ordinary loop, static `simdMap`,
+`simdKernel` with `simdMap`, `simdLoop` and (on amd64 C) explicit SSE2. It
+reports median ns per in-place pass, five timed trials after a warm-up.
+Every pass uses the previous output: alternate `-x` and `-x + 1` so the exact
+result after each pair is `x + 1`. All elements are checked outside the timer.
+These are warm-buffer measurements, not guarantees about speedup.
+
 On Linux x86-64, compare an ordinary Nimony search, hand-written SSE2, a
 static default specialization and a runtime-selected search on the same buffers:
 
@@ -235,8 +243,17 @@ These are built-in operations, not user-defined overloads. Neighbour accesses,
 calls, captured globals, reductions, index arithmetic and extra statements
 are rejected at compile time. Use `simdKernel` for more general algorithms.
 
-The plugin generates `simdMap` and the same fixed-width specializations as
-`simdKernel`. A second overload without a ceiling uses a scalable loop on
+On the C backend the plugin emits `simdMap` specializations. For an uncapped
+amd64 call with fewer than 32 elements it uses the baseline 128-bit loop
+directly, avoiding CPU dispatch and the wide partial block. Explicit ceilings
+and `simdKernel` are not subject to this heuristic. On the native backend,
+validated loops without floating-point literals keep their array form for
+Arkham's vectorizer. Expressions with literals retain the explicit pack path:
+the pinned vectorizer can otherwise broadcast an incorrect constant. For
+native performance prefer scalar parameters to literals. Not every loop
+is vectorized (e.g. division can stay scalar).
+
+A second overload without a ceiling uses a scalable loop on
 SVE or RVV with `-d:simdfonyScalable`. Only the active lanes are loaded and
 stored. Even an explicit `avx512` ceiling selects fixed-width dispatch, since
 a variable-length vector can be wider than 512 bits. If SVE is disabled the

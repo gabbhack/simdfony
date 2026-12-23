@@ -93,7 +93,7 @@ proc expand(n: NifCursor): NifBuilder =
     while r.params.parameter(name) or x.index.named(name): name.add "X"
     packName.addIdent name
     pack = packName.snapshot()
-    body = packLoop(x, pack)
+    body = packLoop(x, pack, r.body)
     r.body = body.snapshot()
 
   let one = genSym()
@@ -151,8 +151,8 @@ proc expand(n: NifCursor): NifBuilder =
             result.bindSym "chooseVL"
             result.emitCall r, variable
             result.withTree CallX, info:
-              result.bindSym "choose"
-              result.bindSym "avx512"
+              result.bindSym "chooseLoop"
+              result.addSubtree x.span
               result.emitCall r, one
               result.emitCall r, base
               result.emitCall r, mid

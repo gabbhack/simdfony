@@ -60,3 +60,14 @@ grep -m1 -E 'vcvtps2ph .*ymm' "$exe.s"
 if (( $(gcc -dumpversion | cut -d. -f1) >= 12 )); then
   for op in add sub mul div; do grep -m1 -E "v${op}ph +xmm" "$exe.s"; done
 fi
+
+# A successful native simdLoop lift must leave recognizable array code for
+# Arkham. Only inspect the affine functions of the two plugin test modules.
+exe="$PWD/build/cg-native-plugin"
+"${NIMONY:-nimony}" n --silentMake --path:src --nimcache:"$exe.cache" \
+  -d:release -o:"$exe" tests/multiversion.nim
+for name in $(nm "$exe" | awk '$3 ~ /^tmp\.1\.use/ {print $3}'); do
+  objdump -d -Mintel --disassemble="$name" "$exe"
+done >"$exe.s"
+grep -m1 -E '\bmulps\b' "$exe.s"
+grep -m1 -E '\baddps\b' "$exe.s"

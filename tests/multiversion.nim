@@ -54,6 +54,11 @@ proc testLoops(level: SimdLevel; auto: bool = false) =
     for i in 0 ..< x.len:
       let expected = if i > 0 and i <= n: 3.25'f32 else: float32(i)
       assert x[i] == expected
+    if auto: offset(x.toOpenArray(1, n), 2'f32)
+    else: offset(x.toOpenArray(1, n), 2'f32, level)
+    for i in 0 ..< x.len:
+      let expected = if i > 0 and i <= n: 9.75'f32 else: float32(i)
+      assert x[i] == expected
 
 for level in scalar .. avx512: testLoops(level)
 testLoops(scalar, true)

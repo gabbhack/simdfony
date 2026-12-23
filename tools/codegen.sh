@@ -147,8 +147,19 @@ grep -m1 -w pcmpeqb "$exe.s"
 # Test both iterator kernels themselves, not the manual controls alongside them.
 for op in iterScalar iterMask; do
   inspect "${op}_0_sea" "$exe-$op.s"
-  grep -m1 -E 'pcmpeqb +xmm' "$exe-$op.s"
-  grep -m1 -E 'pmovmskb +[^,]*,xmm' "$exe-$op.s"
+  # The first backward jump closes the full-pack loop. iterMask also
+  # emits this pair in its zero-padded tail, which must not count.
+  awk '
+    $1 ~ /^[0-9a-f]+:$/ { line[$1] = NR }
+    $2 == "pcmpeqb" && $3 ~ /^xmm/ { cmp = NR }
+    $2 == "pmovmskb" && $3 ~ /,xmm/ { mask = NR }
+    $2 ~ /^j/ && ($3 ":") in line {
+      start = line[$3 ":"]
+      ok = cmp >= start && mask >= start
+      exit
+    }
+    END { if (!ok) {print "Missing pcmpeqb/pmovmskb in full-pack loop of " FILENAME; exit 1} }
+  ' "$exe-$op.s"
 done
 reference numeric sf_affine
 grep -m1 -w mulps "$exe.s"

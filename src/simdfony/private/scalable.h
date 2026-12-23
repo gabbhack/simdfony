@@ -6,6 +6,10 @@
 /* The scalable registers are strictly local. No sizeless values pass through
    the Nimony ABI. In scan, both mode flags are constants at the call site. */
 #if defined(__aarch64__)
+/* A constant svcntb() can disagree with the actual predicated load width. */
+#if defined(__ARM_FEATURE_SVE_BITS) && __ARM_FEATURE_SVE_BITS > 0
+#error "simdfonyScalable requires -msve-vector-bits=scalable"
+#endif
 /* Target just these functions; the rest of the application remains baseline. */
 #if defined(__clang__)
 #define SF_SVE __attribute__((target("sve")))

@@ -80,7 +80,10 @@ non-scalable path. Widths greater than 64 bytes are supported: scalable
 predicates and registers never need to fit a fixed `Pack` or `Mask`.
 
 * AArch64 Linux: build with a baseline compiler supporting the SVE intrinsics
-  and per-function target attributes. A `getauxval(AT_HWCAP)` check precedes
+  and per-function target attributes. Leave `-msve-vector-bits=scalable` at
+  its default: fixed-width SVE assumptions are rejected because a different
+  runtime vector length would skip or duplicate elements.
+  A `getauxval(AT_HWCAP)` check precedes
   the first SVE instruction. If SVE is absent the ordinary arm64 paths run.
   Do **not** enable SVE globally: doing so loses the baseline guarantee and
   some compilers assume power-of-two lengths for unrelated vectorized loops.
@@ -96,6 +99,10 @@ Run `tools/scalable.sh` with Zig, LLVM objdump and QEMU user mode (overrides:
 `ZIG`, `LLVM_OBJDUMP`, `QEMU_ARM`, `QEMU_RV`). It generates baseline Arm and V
 cross-compiler wrappers in `build/`, checks the machine code and runs actual
 Nimony applications with several vector lengths and with SVE disabled.
+A QEMU trace restricted to the generated kernel entry checks that automatic
+calls use variable widths when available, while explicit ceilings never do.
+On supporting QEMU versions an extra RVV run exercises tail-agnostic lanes
+and a non-maximal intermediate VL.
 For example, after running the script:
 
 ```sh
@@ -296,6 +303,10 @@ tools/ci.sh
 
 If these tools are already installed, skip bootstrap and run the test script
 directly. The same script is used by GitHub Actions for PRs and pushes to main.
+`tools/headers.sh` also compiles ARM without NEON and runs a big-endian ARM
+mask test (`QEMU_ARM_BE` overrides `qemu-aarch64_be`). If `clang-15` or
+`aarch64-linux-gnu-gcc-12` is on PATH it checks the baseline FP16 headers
+with those compilers too.
 It does not assume AVX2, AVX-512 or FP16 on the host. A failing check aborts
 CI; instruction checks on unsupported hardware compile but never run that ISA.
 

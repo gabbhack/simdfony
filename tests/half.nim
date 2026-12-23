@@ -53,7 +53,8 @@ proc special() =
   assert v[0] == 0x7e00'u16 and v[1] == 0xffff'u16 and v[2] == 0x7c00'u16
   assert v[3] == 0'u16 and v[4] == 0x8000'u16
   let decoded = fromHalfBits(v)
-  assert asBits(decoded[4]) == 0x80000000'u32
+  # Four F16C/NEON lanes and the scalar remainder must all be checked.
+  for i in 0 ..< 5: assert asBits(decoded[i]) == asBits(fromHalfBits(v[i]))
   assert fromHalfBits(toHalfBits(splat(Pack[1, float32], 2'f32)))[0] == 2'f32
 
 exhaustive()
@@ -90,5 +91,23 @@ proc arithmetic() =
   let max = splat(U16x32, 0x7bff'u16)
   assert mulHalf(max, max)[31] == 0x7c00'u16
 
+proc multiBlock() =
+  # Non-repeating inputs detect either operand reusing its first block.
+  type Words = Pack[27, uint16]
+  let a = iota(Words) * splat(Words, 83'u16) + splat(Words, 0x3c00'u16)
+  let b = iota(Words) * splat(Words, 41'u16) + splat(Words, 0x3800'u16)
+  let plus = addHalf(a, b)
+  let minus = subHalf(a, b)
+  let product = mulHalf(a, b)
+  let quotient = divHalf(a, b)
+  for i in 0 ..< 27:
+    let x = fromHalfBits(a[i])
+    let y = fromHalfBits(b[i])
+    assert plus[i] == toHalfBits(x + y)
+    assert minus[i] == toHalfBits(x - y)
+    assert product[i] == toHalfBits(x * y)
+    assert quotient[i] == toHalfBits(x / y)
+
 arithmetic()
+multiBlock()
 echo "half arithmetic: ", hasHalfArithmetic()

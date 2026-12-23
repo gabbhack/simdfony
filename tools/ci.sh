@@ -15,5 +15,6 @@ tools/test.sh sanitize c -d:release --cc:"$PWD/build/asan-cc"
 tools/codegen.sh
 tools/dispatch.sh
 tools/wasm.sh
+tools/headers.sh
 tools/scalable.sh
 echo 'All checks passed'

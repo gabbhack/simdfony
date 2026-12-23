@@ -4,8 +4,16 @@
 #include <stdint.h>
 /* F16C alone only converts. Keep actual FP16 instructions out of the
    baseline TU, and do not touch the SIMD arguments until after the gate. */
-#if defined(__x86_64__) && ((defined(__clang__) && __clang_major__ >= 15) || \
-    (!defined(__clang__) && defined(__GNUC__) && __GNUC__ >= 12))
+/* Older Clang headers hide the intrinsics before a function's target
+   attribute takes effect. Keep the integer reference available instead. */
+#if defined(__clang__)
+#define SF_HAS_FP16_INTRINSICS (__clang_major__ >= 16)
+#elif defined(__GNUC__)
+#define SF_HAS_FP16_INTRINSICS (__GNUC__ >= 12)
+#else
+#define SF_HAS_FP16_INTRINSICS 0
+#endif
+#if SF_HAS_FP16_INTRINSICS && defined(__x86_64__)
 #include "targets.h"
 #define SF_PH_TARGET SF_WIDE ",avx512vl,avx512fp16"
 static inline int sf_has_half_ops(void) {
@@ -30,14 +38,19 @@ size_t sf_half_ops(const uint16_t *a, const uint16_t *b, uint16_t *dst, size_t n
     }
     return i;
 }
-#elif defined(__aarch64__) && defined(__linux__)
+#elif SF_HAS_FP16_INTRINSICS && defined(__aarch64__) && defined(__linux__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #include <sys/auxv.h>
 static inline int sf_has_half_ops(void) {
     /* Linux arm64 HWCAP_ASIMDHP */
     return (getauxval(AT_HWCAP) & (1UL << 10)) != 0;
 }
+#if defined(__clang__)
 static __attribute__((target("+fp16")))
+#else
+/* Match GCC 12's always_inline definitions in arm_neon.h. */
+static __attribute__((target("arch=armv8.2-a+fp16")))
+#endif
 size_t sf_half_ops(const uint16_t *a, const uint16_t *b, uint16_t *dst, size_t n, int op) {
     size_t i = 0;
     for (; i+8 <= n; i+=8) {
@@ -52,7 +65,9 @@ size_t sf_half_ops(const uint16_t *a, const uint16_t *b, uint16_t *dst, size_t n
 #else
 static inline int sf_has_half_ops(void) { return 0; }
 static inline size_t sf_half_ops(const uint16_t *a, const uint16_t *b, uint16_t *dst, size_t n, int op) {
+    (void)a; (void)b; (void)dst; (void)n; (void)op;
     return 0;
 }
 #endif
+#undef SF_HAS_FP16_INTRINSICS
 #endif

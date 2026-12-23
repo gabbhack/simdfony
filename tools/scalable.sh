@@ -15,27 +15,55 @@ cat >build/rvv-cc <<'SH'
 exec "${ZIG:-zig}" cc -target riscv64-linux-musl -mcpu=baseline+v -Wno-unknown-warning-option "$@"
 SH
 chmod +x build/{sve,rvv}-cc
+# LLVM 18 labels individual RVV instructions with <.L0 >. Bound the dump
+# by the ELF function's address and size, not the next printed label.
+dump_function() {
+  local bin=$1 pattern=$2 dest=$3 addr size only=${4:-}
+  local -a matches
+  mapfile -t matches < <(awk -v p="^$pattern" -v a="$only" '$3=="F" && $4==".text" && $NF ~ p && (!a || $1==a) {print $1,$5}' "$bin.symbols")
+  if (( ${#matches[@]} != 1 )); then
+    echo "Expected one $pattern in $bin, found ${#matches[@]}" >&2; exit 1
+  fi
+  read -r addr size <<<"${matches[0]}"
+  "$objdump" -d --start-address="0x$addr" --stop-address="$((16#$addr + 16#$size))" "$bin" >"$dest"
+  if [[ $bin == *-vlprobe ]]; then echo "0x$addr" >"$bin.entry"; fi
+}
+
 build() {
-  local isa=$1 cpu=$2 src exe
-  for src in kernels guard runtime multiversion; do
+  local isa=$1 cpu=$2 src exe op helper target
+  for src in kernels guard runtime multiversion pluginbindings vlprobe; do
     exe="$PWD/build/$isa-$src"
     "$n" c --cpu:"$cpu" --cc:"$PWD/build/$isa-cc" -d:simdfonyScalable \
       --silentMake --path:src --nimcache:"$exe.cache" -d:release -o:"$exe" "tests/$src.nim"
   done
-  "$objdump" -d "build/$isa-kernels" >"build/$isa-kernels.s"
-  # The second simdLoop in userloops contains all five operators. Isolate
-  # its variable-width specialization from unrelated auto-vectorized code.
-  # LLVM 18 labels individual RVV instructions with <.L0 >. A label is
-  # not a function boundary; use the address and size of each ELF function.
-  local addr size binary="build/$isa-multiversion"
-  "$objdump" -t "$binary" >"$binary.symbols"
-  while read -r addr size; do
-    "$objdump" -d --start-address="0x$addr" --stop-address="$((16#$addr + 16#$size))" "$binary"
-  done < <(awk '$3=="F" && $4==".text" && $NF ~ /^tmp_9_use/ {print $1,$5}' \
-    "$binary.symbols") >"build/$isa-expression.s"
-  if [[ ! -s build/$isa-expression.s ]]; then
-    echo "Missing $isa user loop in $binary.symbols" >&2
-    exit 1
+  exe="build/$isa-vlprobe"
+  "$objdump" -t "$exe" >"$exe.symbols"
+  dump_function "$exe" tmp_4_vlp "build/$isa-expression.s"
+  exe="build/$isa-kernels"
+  "$objdump" -t "$exe" >"$exe.symbols"
+  for op in findByte countByte isAscii dot axpy; do
+    dump_function "$exe" "${op}_1_ker" "$exe-$op.s"
+    if [[ $isa == sve ]]; then
+      # Follow each public kernel to its own target-attributed C helper.
+      # There can be several static copies of sf_axpy in the same binary.
+      case $op in dot|axpy) helper=$op ;; *) helper=scan ;; esac
+      target=$(awk -v h="<sf_$helper>" '$NF == h && $(NF-2) ~ /^bl?$/ {print $(NF-1); exit}' "$exe-$op.s")
+      [[ $target == 0x* ]] || { echo "Missing SVE call in $op" >&2; exit 1; }
+      dump_function "$exe" "sf_$helper" "$exe-$op.s" "$(printf '%016x' "$target")"
+    fi
+  done
+}
+
+# Trace translation of the single specialization's entry in a fresh QEMU
+# process. An unused implementation can pass an instruction-only check.
+probe() {
+  local isa=$1 runner=$2 cpu=$3 bytes=$4 exe="build/$1-vlprobe"
+  local addr; addr=$(cat "$exe.entry")
+  local opts=(-cpu "$cpu" -d in_asm -dfilter "$addr+1")
+  "$runner" "${opts[@]}" -D "$exe.auto" -U SIMDFONY_CAPPED "$exe"
+  "$runner" "${opts[@]}" -D "$exe.capped" -E SIMDFONY_CAPPED=1 "$exe"
+  if [[ -s $exe.capped || ( $bytes == 0 && -s $exe.auto ) || ( $bytes != 0 && ! -s $exe.auto ) ]]; then
+    echo "$isa: unexpected scalable entry with $cpu (see $exe.auto and $exe.capped)" >&2; exit 1
   fi
 }
 check() {
@@ -46,22 +74,43 @@ check() {
   "$runner" -cpu "$cpu" "build/$isa-guard"
   "$runner" -cpu "$cpu" "build/$isa-runtime"
   "$runner" -cpu "$cpu" "build/$isa-multiversion"
+  "$runner" -cpu "$cpu" "build/$isa-pluginbindings"
+  probe "$isa" "$runner" "$cpu" "$bytes"
 }
+# Per-function attributes cannot undo fixed vector-length assumptions.
+if echo '#include "scalable.h"' | build/sve-cc -I src/simdfony/private -msve-vector-bits=256 \
+    -fsyntax-only -x c - >build/sve-fixed.log 2>&1 || ! grep -q 'requires -msve-vector-bits=scalable' build/sve-fixed.log; then
+  cat build/sve-fixed.log; echo 'Expected a fixed SVE width diagnostic' >&2; exit 1
+fi
 build sve arm64
 grep -m1 -E 'fdiv.*z[0-9]+\.s, p[0-9]+/m' build/sve-expression.s
-grep -m1 'brkb' build/sve-kernels.s
-grep -m1 -E 'fmla.*p[0-9]+/m' build/sve-kernels.s
+for op in findByte isAscii; do grep -m1 'brkb' "build/sve-kernels-$op.s"; done
+grep -m1 'cntp' build/sve-kernels-countByte.s
+for op in dot axpy; do grep -m1 -E 'fmla.*p[0-9]+/m' "build/sve-kernels-$op.s"; done
 check sve "${QEMU_ARM:-qemu-aarch64}" 'max,sve=off' 0
 for vq in 1 2 3 4 8 16; do
   check sve "${QEMU_ARM:-qemu-aarch64}" "max,sve-max-vq=$vq,sve-default-vector-length=$((vq*16))" "$((vq*16))"
 done
 build rvv riscv64
 grep -m1 -E 'vfdiv\.v[fv]' build/rvv-expression.s
-grep -m1 'vfirst.m' build/rvv-kernels.s
-grep -m1 'vfredusum.vs' build/rvv-kernels.s
+for op in findByte isAscii; do grep -m1 -F 'vfirst.m' "build/rvv-kernels-$op.s"; done
+grep -m1 -F 'vcpop.m' build/rvv-kernels-countByte.s
+grep -m1 -F 'vfredusum.vs' build/rvv-kernels-dot.s
+grep -m1 -E 'vf(macc|madd)\.vf' build/rvv-kernels-axpy.s
 for bits in 128 256 512 1024; do
   check rvv "${QEMU_RV:-qemu-riscv64}" "rv64,v=true,vlen=$bits" "$((bits/8))"
 done
+
+# Some older QEMU builds do not expose the two policy properties. Skip
+# this extra profile only for an unknown property, never a failing test.
+policy=rv64,v=true,vlen=256,rvv_ta_all_1s=true,rvv_vl_half_avl=true
+if "${QEMU_RV:-qemu-riscv64}" -cpu "$policy" build/rvv-vlprobe 2>build/rvv-policy.log; then
+  check rvv "${QEMU_RV:-qemu-riscv64}" "$policy" 32
+elif grep -Eq "Property .*rvv_(ta_all_1s|vl_half_avl).*not found" build/rvv-policy.log; then
+  echo 'Skipping extra RVV policy test: QEMU lacks CPU properties'
+else
+  cat build/rvv-policy.log >&2; exit 1
+fi
 
 # One baseline AArch64 binary, with and without hardware half arithmetic.
 exe="$PWD/build/arm-half"

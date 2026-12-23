@@ -111,6 +111,7 @@ floating-point flags are unspecified. `hasHalfArithmetic()` checks whether
 this build can execute hardware FP16 arithmetic here. The C backend gates
 128-bit hardware operations (eight half values) on Linux Arm64 ASIMDHP or
 x86-64 AVX-512 FP16 + VL with the library's wide-state check (GCC 12+ or
-Clang 15+). Other architectures, shorter tails, native and `simdfonyScalar`
-evaluate each operation in float32 before re-encoding. F16C alone does not
+Clang 16+ on both architectures). Older compilers, other architectures,
+shorter tails, native and `simdfonyScalar` evaluate each operation in float32
+before re-encoding. F16C alone does not
 imply arithmetic support. The tests compare these paths lane by lane.

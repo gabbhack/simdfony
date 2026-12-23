@@ -85,6 +85,29 @@ proc expressions() =
     sum = sum - part.value.reduceAdd
   assert sum == 9'f32 and calls == 2
 
+proc rebinding() =
+  # Advance the caller's view without invalidating the original storage.
+  var xs = [1'u8, 2'u8, 3'u8, 4'u8, 5'u8, 6'u8, 7'u8]
+  var cursor = xs.toOpenArray(0, 6)
+  var seen = 0
+  for offset, v, active in cursor.packs(Pack[3, byte]):
+    assert offset == seen and active.countTrue == min(3, xs.len - seen)
+    for i in active.trueLanes:
+      assert v[i] == xs[seen]
+      inc seen
+    cursor = xs.toOpenArray(seen, 6)
+  assert seen == 7 and cursor.len == 0
+
+  cursor = xs.toOpenArray(0, 6)
+  seen = 0
+  for offset, v in cursor.fullPacks(Pack[3, byte]):
+    assert offset == seen
+    for lane in v:
+      assert lane == xs[seen]
+      inc seen
+    cursor = xs.toOpenArray(seen, 6)
+  assert seen == 6 and cursor.len == 1
+
 proc controlFlow() =
   # Skipping the first pack must advance; breaking in the second must not
   # resume at the tail. Test both direct and destructured tuple access.
@@ -113,5 +136,6 @@ checkMasks()
 checkValues()
 slices()
 expressions()
+rebinding()
 controlFlow()
 echo "iteration ok"

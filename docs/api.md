@@ -59,8 +59,10 @@ in ascending order. `for i in m.trueLanes` visits just the set indices, from
 low to high. An empty mask yields no indices.
 
 `import simdfony` adds two read-only iterators over `openArray[T]` for
-`V = Pack[N,T]`. Both evaluate the input once. Keep its storage valid until
-the loop ends. The tuples can be unpacked in the loop or accessed by name:
+`V = Pack[N,T]`. Both evaluate the input once and retain the original start
+and length, even if the caller rebinds the view during iteration. Elements
+are not copied up front; keep the backing storage valid until the loop ends.
+The tuples can be unpacked in the loop or accessed by name:
 
 | Call | Fields | Tail |
 |---|---|---|

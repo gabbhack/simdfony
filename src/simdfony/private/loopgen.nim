@@ -3,7 +3,7 @@
 import ".." / blocks
 
 type LoopParts = object
-  params, span, index, rhs: NifCursor
+  params, span, loop, index, rhs: NifCursor
 
 proc arity(n: NifCursor; count: int): bool =
   var k = 0
@@ -44,6 +44,17 @@ proc valid(x: LoopParts; n: NifCursor): bool =
     else: false
   else: false
 
+proc onlyStatement(body: NifCursor; expected: NimonyStmt; statement: var NifCursor): bool =
+  # Doc comments are retained as nodes by Nifler. Ignore only those, not
+  # extra executable statements before or after the one we can lift.
+  if body.stmtKind != StmtsS: return false
+  result = false
+  for node in body.children:
+    if node.stmtKind != CommentS:
+      if result or node.stmtKind != expected: return false
+      statement = node
+      result = true
+
 proc parseLoop(r: Routine; x: var LoopParts): string =
   if r.retType.kind != DotToken or not r.params.firstChild.hasMore:
     return "expected a void routine with a mutable float32 span"
@@ -61,8 +72,8 @@ proc parseLoop(r: Routine; x: var LoopParts): string =
   while rest.hasMore:
     if not asLocal(rest).typ.named("float32"): return "only float32 scalar parameters are allowed"
     skip rest
-  if not r.body.arity(1) or r.body.firstChild.stmtKind != ForS: return "expected one for loop"
-  let loop = asForStmt(r.body.firstChild)
+  if not onlyStatement(r.body, ForS, x.loop): return "expected one for loop"
+  let loop = asForStmt(x.loop)
   let it = loop.iter
   if it.exprKind != InfixX or not it.arity(3) or not it.firstChild.named("..<") or
       it.childAt(1).kind != IntLit or it.childAt(1).intValue != 0:
@@ -75,9 +86,9 @@ proc parseLoop(r: Routine; x: var LoopParts): string =
   x.index = asLocal(loop.vars.firstChild).name
   if x.index.kind != Ident or r.params.parameter(x.index.identText):
     return "loop index cannot shadow a parameter"
-  if not loop.body.arity(1) or loop.body.firstChild.stmtKind != AsgnS:
+  var a = loop.body
+  if not onlyStatement(loop.body, AsgnS, a):
     return "expected one assignment"
-  let a = loop.body.firstChild
   if not a.arity(2) or not x.current(a.firstChild): return "write only to span[i]"
   x.rhs = a.childAt(1)
   if not x.valid(x.rhs): return "use only span[i], parameters, f32 literals and + - * /"
@@ -137,7 +148,7 @@ proc nativeCost(n: NifCursor): int =
   of SufX: nativeBudget + 1
   else: 1
 
-proc emitArrayLoop(t: var NifBuilder; x: LoopParts; pack, original: NifCursor) =
+proc emitArrayLoop(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
   # Copy only the index declaration. Re-emitting the original loop would
   # allow caller-defined len, range or arithmetic to change the semantics.
   let info = x.rhs.info
@@ -149,7 +160,7 @@ proc emitArrayLoop(t: var NifBuilder; x: LoopParts; pack, original: NifCursor) =
         t.withTree CallX, info:
           t.bindSym "len"
           t.addSubtree x.span
-      t.addSubtree asForStmt(original.firstChild).vars
+      t.addSubtree asForStmt(x.loop).vars
       t.withTree StmtsS, info:
         t.withTree CallS, info:
           t.bindSym "[]="
@@ -166,7 +177,7 @@ proc emitMap(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
       t.addSubtree x.index
       t.emitExpr x, pack, x.rhs, fixedPack
 
-proc packLoop(x: LoopParts; pack, original: NifCursor): NifBuilder =
+proc packLoop(x: LoopParts; pack: NifCursor): NifBuilder =
   result = createTree()
   if x.rhs.nativeCost > nativeBudget:
     result.emitMap x, pack
@@ -175,7 +186,7 @@ proc packLoop(x: LoopParts; pack, original: NifCursor): NifBuilder =
       result.withTree WhenS, x.rhs.info:
         result.withTree ElifU, x.rhs.info:
           result.bindSym "nativeLoop"
-          result.emitArrayLoop x, pack, original
+          result.emitArrayLoop x, pack
         result.withTree ElseU, x.rhs.info:
           result.emitMap x, pack
 

@@ -1,6 +1,7 @@
 import simdfony/multiversion
 
 func linear*(values: var openArray[float32]; gain, bias: float32) {.simdLoop.} =
+  ## Document the lifted routine, including the native array path.
   for i in 0 ..< values.len:
     values[i] = values[i] * gain + bias
 

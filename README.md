@@ -260,7 +260,8 @@ the same plugin and generate the same overloads. Use either form, not both.
 See the [example](examples/loop.nim). The declaration must be a `func` or `proc`
 returning nothing, without defaults, generics or additional pragmas. Its first parameter must be
 `var openArray[float32]`, followed by zero or more `float32` parameters.
-It checks the exact full-span range shown above, with one write to the current
+Documentation comments (`##`) are allowed in the function and loop bodies.
+The plugin checks the exact full-span range shown above, with one write to the current
 element. The RHS may use that element repeatedly, scalar parameters, `f32`
 literals, parentheses, unary minus and binary `+ - * /`. Names may vary.
 These are built-in operations, not user-defined overloads. Neighbour accesses,

@@ -57,9 +57,10 @@ proc emitInvocation(t: var NifBuilder; r: Routine; sym: SymId) =
     for p in r.params.children: t.addSubtree asLocal(p).name
 
 proc emitCall(t: var NifBuilder; r: Routine; sym: SymId) =
-  # A mutable reference must be borrowed from its actual call, not from
-  # the surrounding case expression.
-  if r.retType.typeKind == MutT:
+  # Borrow from the call itself, never from a case expression. At this
+  # stage `lent int` is still parsed as a command rather than a LentT.
+  if r.retType.typeKind in {MutT, LentT} or
+      (r.retType.exprKind == CmdX and r.retType.firstChild.named("lent")):
     t.withTree RetS, r.name.info: t.emitInvocation r, sym
   else:
     t.emitInvocation r, sym
@@ -165,7 +166,7 @@ proc expand(n: NifCursor): NifBuilder =
     while r.params.parameter(name) or x.index.named(name): name.add "X"
     packName.addIdent name
     pack = packName.snapshot()
-    body = packLoop(x, pack, r.body)
+    body = packLoop(x, pack)
     r.body = body.snapshot()
 
   let v = Variants(one: genSym(), base: genSym(), mid: genSym(), wide: genSym(), variable: genSym())
@@ -176,6 +177,7 @@ proc expand(n: NifCursor): NifBuilder =
       result.withTree CallS, info:
         result.bindSym "requireFloat32"
         result.addSubtree laneName.snapshot()
+        result.addSubtree asLocal(r.params.firstChild).typ.firstChild
     result.emitKernel kind, r, v.one, lane, pack, 1
     result.emitKernel kind, r, v.base, lane, pack, 16 div size
     result.withTree WhenS, info:

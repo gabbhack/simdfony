@@ -9,6 +9,7 @@ for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
   case $f in
     *loopPragmaExtra*) expect="additional routine pragmas are not supported" ;;
     *loopShadowFloat*) expect="simdLoop: expected built-in float32" ;;
+    *loopShadowSpan*) expect="simdLoop: expected built-in openArray" ;;
     *loop*) expect='simdLoop:' ;;
     *badBody*) expect='undeclared identifier: V' ;;
     *badLane*) expect='built-in SIMD lane' ;;

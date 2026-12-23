@@ -20,3 +20,15 @@ check() {
 }
 check Nehalem simd128
 check Haswell-noTSX avx2
+
+# A user-defined kernel in a separate module uses the same host gate.
+exe="$PWD/build/cpu-plugin"
+"${NIMONY:-nimony}" c --silentMake --cc:"$cc" --path:src --nimcache:"$exe.cache" \
+  -d:release -o:"$exe" tests/multiversion.nim
+for cpu in Nehalem Haswell-noTSX; do
+  lanes=8
+  if [[ $cpu == Haswell-noTSX ]]; then lanes=16; fi
+  echo "$cpu:"
+  "${QEMU:-qemu-x86_64}" -cpu "$cpu" "$exe" | tee "$exe.log"
+  grep -qx "plugin lanes: $lanes" "$exe.log"
+done

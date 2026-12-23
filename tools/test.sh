@@ -4,8 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
 n=${NIMONY:-nimony}
-for f in tests/reject/*.nim; do
+for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
   case $f in
+    *badBody*) expect='undeclared identifier: V' ;;
+    *badLane*) expect='built-in SIMD lane' ;;
+    *badName*) expect='conflicting simdKernel parameter' ;;
+    *twoBodies*) expect='expected one func or proc' ;;
+    *default*) expect='plain parameters without defaults' ;;
     *shortLoad*) expect='contract violated' ;;
     *tooWide*) expect='1..64 lanes' ;;
     *reinterpretSize*) expect='equal byte sizes' ;;
@@ -18,7 +23,7 @@ for f in tests/reject/*.nim; do
 done
 suite() {
   local name=$1; shift
-  local cases=(tests/comparisons.nim tests/core.nim tests/blocks.nim tests/kernels.nim tests/runtime.nim examples/search.nim examples/runtime.nim)
+  local cases=(tests/comparisons.nim tests/core.nim tests/blocks.nim tests/kernels.nim tests/runtime.nim tests/multiversion.nim examples/search.nim examples/runtime.nim)
   if [[ $1 == c && $(uname -s) == Linux ]]; then cases+=(tests/guard.nim); fi
   for src in "${cases[@]}"; do
     local exe="$PWD/build/$name-${src%/*}-$(basename "$src" .nim)"

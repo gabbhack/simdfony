@@ -32,3 +32,16 @@ for width in 32 64; do
   objdump -d -Mintel --disassemble="$name" "$exe" >"$exe-$width.s"
   grep -m1 -E "vpcmpeqb .*$reg" "$exe-$width.s"
 done
+
+# Pin the check to the SIMD plugin's affine() specializations in userkernels.
+# genSym names are an implementation detail of the compiler in nimony.rev.
+exe="$PWD/build/cg-plugin"
+"${NIMONY:-nimony}" c -d:release --cc:gcc --path:src --nimcache:"$exe.cache" \
+  --silentMake -o:"$exe" tests/multiversion.nim
+for id in 2 3; do
+  name=$(nm "$exe" | awk -v prefix="^tmp_${id}_use" '$3 ~ prefix {print $3; exit}')
+  [[ -n "$name" ]]
+  reg=ymm; if [[ $id == 3 ]]; then reg=zmm; fi
+  objdump -d -Mintel --disassemble="$name" "$exe" >"$exe-$id.s"
+  grep -m1 -E "v(mul|fmadd[0-9]+)ps .*$reg" "$exe-$id.s"
+done

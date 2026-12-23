@@ -33,7 +33,7 @@ tools/test.sh fast n -d:release        # one configuration (name, backend, flags
 - [Five reusable kernels](src/simdfony/kernels.nim) and [structural concepts](src/simdfony/concepts.nim)
 
 Overloads and type families are declared with ordinary Nimony templates.
-No external code generator, plugin executable or pre-build step is required.
+The core requires no external code generator, plugin or pre-build step.
 
 ## Target selection
 
@@ -135,3 +135,42 @@ Both native modes use **SWAR**, not a vector ISA, for the default byte kernels
 and byte comparisons: operate on eight bytes in a `uint64` and process the tail
 without reading past the end. This relies on little-endian unaligned word loads
 on the two native targets. `-d:simdfonyScalar` disables the fast paths.
+
+## Specializing a user function (optional plugin)
+
+```nim
+import simdfony/multiversion
+
+simdKernel(float32, V):
+  func affine*(samples: var openArray[float32]; gain, bias: float32) =
+    let scale = splat(V, gain)
+    let offset = splat(V, bias)
+    simdMap(V, samples, x):
+      x * scale + offset
+
+var samples = [1'f32, 2'f32, 3'f32]
+affine(samples, 2'f32, 1'f32)          # automatic
+# Optional final argument: limit the width for this call.
+affine(samples, 2'f32, 1'f32, simd128)
+```
+
+This import re-exports `simdfony` and `simdfony/dispatch`. The first use of
+`simdKernel` asks Nimony to build and run the [NIF template plugin](src/simdfony/private/expandkernels.nim)
+on the **build host**. No separate installation, preprocessing or Python.
+Ordinary `import simdfony` and `import simdfony/dispatch` never run it.
+
+Use a single module-level `func` or `proc` with a name, plain typed parameters
+(no defaults), and no generics or pragmas. `V` is the name you choose for a
+local `Pack` type inside its body. The lane argument must be a built-in `Lane`
+spelling or `byte`. Keep width-dependent types out of the signature. The
+wrapper has the original visibility and an extra trailing parameter
+`simdfonyMax: SimdLevel = avx512`. Its arguments are evaluated once.
+
+Nimony type checks the generated declarations in the caller. The wrapper
+caps the requested level at host capabilities as in `simdfony/dispatch`.
+It chooses a one-lane or 128-bit implementation, plus 256 and 512 bits on
+eligible x86 C builds. Only the latter two get per-function target attributes.
+This specializes **explicit** vector code; it does not rewrite a scalar loop,
+force inlining of callees or guarantee a particular instruction sequence.
+Expect extra build time and code size. See [example](examples/affine.nim),
+[other kernels](tests/deps/userkernels.nim) and [cross-module tests](tests/multiversion.nim).

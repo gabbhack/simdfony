@@ -2,25 +2,8 @@
 ## that the caller may use an instruction set. Always cap it at the host.
 import simdfony/[vectors, kernels]
 
-type SimdLevel* = enum
-  scalar, simd128, avx2, avx512
-
-const multiX86 = defined(amd64) and not defined(nimNativeBackend) and not defined(simdfonyScalar)
-when multiX86:
-  func cpuWidth(): cint {.importc: "sf_x86_width", header: "${path}/private/targets.h".}
-
-func detectSimd*(): SimdLevel =
-  when multiX86:
-    case cpuWidth()
-    of 64: avx512
-    of 32: avx2
-    else: simd128
-  elif (defined(arm64) or defined(amd64)) and not defined(simdfonyScalar): simd128
-  else: scalar
-
-func supported*(ceiling: SimdLevel): SimdLevel {.inline.} =
-  let host = detectSimd()
-  if ceiling < host: ceiling else: host
+import simdfony/private/selection
+export SimdLevel, supported, detectSimd
 
 when multiX86:
   # Direct C helpers are available only in the opt-in dispatcher.
@@ -38,11 +21,6 @@ when multiX86:
   template eq64(a, b: untyped): untyped {.untyped.} = comparison(a, b, U8x64, mask64, 0)
   template ge32(a, b: untyped): untyped {.untyped.} = comparison(a, b, U8x32, mask32, 1)
   template ge64(a, b: untyped): untyped {.untyped.} = comparison(a, b, U8x64, mask64, 1)
-
-  # A redeclaration after the forward declaration gives the C compiler the
-  # target attribute without needing a literal spelling of Nimony's ABI name.
-  template specialize(name, target: untyped) {.untyped.} =
-    {.emit: ["extern __typeof__(", name, ") ", name, " __attribute__((target(", target, ")));"].}
 
   template kernelsFor(isa, same, higher, Bytes, Floats, find, count, ascii, product, update: untyped) {.untyped.} =
     func find(x: openArray[byte]; k: byte): int {.noinline.}
@@ -63,17 +41,6 @@ when multiX86:
 
   kernelsFor("SF_MID", eq32, ge32, U8x32, F32x8, find32, count32, ascii32, dot32, axpy32)
   kernelsFor("SF_WIDE", eq64, ge64, U8x64, F32x16, find64, count64, ascii64, dot64, axpy64)
-
-template choose(level, one, base, mid, wide: untyped): untyped {.untyped.} =
-  case supported(level)
-  of scalar: one
-  of simd128: base
-  of avx2:
-    when multiX86: mid
-    else: base
-  of avx512:
-    when multiX86: wide
-    else: base
 
 func findByte*(level: SimdLevel; x: openArray[byte]; k: byte): int =
   choose(level, findByte(Pack[1, byte], x, k), findByte(x, k), find32(x, k), find64(x, k))

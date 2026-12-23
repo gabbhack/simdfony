@@ -3,7 +3,7 @@ import simdfony, std/[assertions, syncio]
 proc checkMasks() =
   # Includes empty and dense masks. Bits beyond the width do not escape.
   for bits in 0 .. 65535:
-    let m = U8x16.fromBitMask(uint64(bits))
+    let m = U8x16.fromBitMask(0xffffffffffff0000'u64 or uint64(bits))
     var seen = 0'u64
     var prev = -1
     for i in m.trueLanes:

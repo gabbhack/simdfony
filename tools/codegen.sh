@@ -144,6 +144,12 @@ reference() {
 }
 reference search sf_sse2
 grep -m1 -w pcmpeqb "$exe.s"
+# Test both iterator kernels themselves, not the manual controls alongside them.
+for op in iterScalar iterMask; do
+  inspect "${op}_0_sea" "$exe-$op.s"
+  grep -m1 -E 'pcmpeqb +xmm' "$exe-$op.s"
+  grep -m1 -E 'pmovmskb +[^,]*,xmm' "$exe-$op.s"
+done
 reference numeric sf_affine
 grep -m1 -w mulps "$exe.s"
 grep -m1 -w addps "$exe.s"

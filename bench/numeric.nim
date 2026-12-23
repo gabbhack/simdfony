@@ -15,14 +15,14 @@ func plain(x: var openArray[float32]; gain, bias: float32) {.noinline.} =
     x[i] = x[i] * gain + bias
 
 func fixed(x: var openArray[float32]; gain, bias: float32) {.noinline.} =
-  let a = splat(F32s, gain)
-  let b = splat(F32s, bias)
+  let a = F32s.splat(gain)
+  let b = F32s.splat(bias)
   simdMap(F32s, x, v): v * a + b
 
 simdKernel(float32, V):
   func mapped(x: var openArray[float32]; gain, bias: float32) =
-    let a = splat(V, gain)
-    let b = splat(V, bias)
+    let a = V.splat(gain)
+    let b = V.splat(bias)
     simdMap(V, x, v): v * a + b
 
 simdLoop:

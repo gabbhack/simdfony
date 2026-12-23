@@ -60,3 +60,35 @@ exhaustive()
 rounding()
 special()
 echo "half ok"
+
+func sameHalf(a, b: uint16): bool =
+  # NaN payload and sign may differ; both answers must be quiet NaNs.
+  a == b or ((a and 0x7e00'u16) == 0x7e00'u16 and (b and 0x7e00'u16) == 0x7e00'u16)
+
+proc arithmetic() =
+  let special = [0'u16, 0x8000'u16, 1'u16, 0x3ff'u16, 0x400'u16, 0x3c00'u16,
+                 0xbc00'u16, 0x7bff'u16, 0x7c00'u16, 0xfc00'u16, 0xfe01'u16]
+  type TestPack = Pack[11, uint16]
+  let rhs = load(TestPack, special, 0)
+  for i in 0 ..< 65536:
+    let x = uint16(i)
+    let a = splat(TestPack, x)
+    let b = rhs + splat(TestPack, if (i and 1) == 0: 0'u16 else: uint16(i))
+    let plus = addHalf(a, b)
+    let minus = subHalf(a, b)
+    let product = mulHalf(a, b)
+    let quotient = divHalf(a, b)
+    for j in 0 ..< 11:
+      let l = fromHalfBits(x)
+      let r = fromHalfBits(b[j])
+      assert sameHalf(plus[j], toHalfBits(l+r))
+      assert sameHalf(minus[j], toHalfBits(l-r))
+      assert sameHalf(product[j], toHalfBits(l*r))
+      assert sameHalf(quotient[j], toHalfBits(l/r))
+  let one = splat(Pack[1, uint16], 0x3c00'u16)
+  assert addHalf(one, one)[0] == 0x4000'u16
+  let max = splat(U16x32, 0x7bff'u16)
+  assert mulHalf(max, max)[31] == 0x7c00'u16
+
+arithmetic()
+echo "half arithmetic: ", hasHalfArithmetic()

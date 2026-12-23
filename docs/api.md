@@ -72,7 +72,7 @@ store(output, 0, toHalfBits(scaled))
 ```
 
 `fromHalfBits` and `toHalfBits` also accept individual `uint16` and `float32`
-values. Do arithmetic in float32; `+` on two `U16x8` values still adds integers.
+values. `+` on two `U16x8` values still adds integers.
 The conversion uses round-to-nearest, ties-to-even (overflow to signed infinity),
 preserves signed zeros and subnormals, and quiets NaNs, retaining sign and high
 payload bits. Assume the default IEEE floating point environment (including on
@@ -80,7 +80,7 @@ Arm: no alternate half mode, flush-to-zero, default-NaN mode or enabled traps).
 Hardware paths can set floating-point status flags. Scalar overloads, native,
 `simdfonyScalar` and non-accelerated lanes use the integer implementation.
 The C backend uses F16C on static x86 v3/v4 targets with `__F16C__` and NEON on
-AArch64. This is a storage conversion, not native half-precision computation.
+AArch64.
 
 ### Scalable kernels
 
@@ -89,3 +89,23 @@ AArch64. This is a storage conversion, not native half-precision computation.
 when unavailable. It is not a valid replacement for `lanes(V)`. In particular,
 the vector length can be thread-specific on Linux SVE. Do not cache it as an
 ABI constant. The returned width is not used to size any public pack or mask.
+
+### Arithmetic on binary16 encodings
+
+```nim
+let x = load(U16x8, input, 0)
+let two = splat(U16x8, toHalfBits(2'f32))
+let square = mulHalf(x, x)
+let resultBits = divHalf(addHalf(square, x), two)
+```
+
+`addHalf`, `subHalf`, `mulHalf`, `divHalf` take two `Pack[N,uint16]` and
+round to half after **each** operation. Ordinary `+` etc. remain integer
+operations. Default IEEE settings as above; arithmetic NaN sign/payload and
+floating-point flags are unspecified. `hasHalfArithmetic()` checks whether
+this build can execute hardware FP16 arithmetic here. The C backend gates
+128-bit hardware operations (eight half values) on Linux Arm64 ASIMDHP or
+x86-64 AVX-512 FP16 + VL with the library's wide-state check (GCC 12+ or
+Clang 15+). Other architectures, shorter tails, native and `simdfonyScalar`
+evaluate each operation in float32 before re-encoding. F16C alone does not
+imply arithmetic support. The tests compare these paths lane by lane.

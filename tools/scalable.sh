@@ -46,3 +46,16 @@ grep -m1 'vfredusum.vs' build/rvv-kernels.s
 for bits in 128 256 512 1024; do
   check rvv "${QEMU_RV:-qemu-riscv64}" "rv64,v=true,vlen=$bits" "$((bits/8))"
 done
+
+# One baseline AArch64 binary, with and without hardware half arithmetic.
+exe="$PWD/build/arm-half"
+"$n" c --cpu:arm64 --cc:"$PWD/build/sve-cc" -d:release --silentMake \
+  --path:src --nimcache:"$exe.cache" -o:"$exe" tests/half.nim
+"$objdump" -d "$exe" >"$exe.s"
+for op in add sub mul div; do grep -m1 -E "f${op}.*\\.8h" "$exe.s"; done
+for cpu in cortex-a53 max; do
+  hardware=false
+  if [[ $cpu == max ]]; then hardware=true; fi
+  "${QEMU_ARM:-qemu-aarch64}" -cpu "$cpu" "$exe" | tee "$exe.log"
+  grep -qx "half arithmetic: $hardware" "$exe.log"
+done

@@ -52,3 +52,7 @@ exe="$PWD/build/cg-half"
 objdump -d -Mintel "$exe" >"$exe.s"
 grep -m1 -E 'vcvtph2ps +ymm' "$exe.s"
 grep -m1 -E 'vcvtps2ph .*ymm' "$exe.s"
+# AVX-512 FP16 is independent of F16C and normally absent on CI runners.
+if (( $(gcc -dumpversion | cut -d. -f1) >= 12 )); then
+  for op in add sub mul div; do grep -m1 -E "v${op}ph +xmm" "$exe.s"; done
+fi

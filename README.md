@@ -29,7 +29,7 @@ tools/test.sh fast n -d:release        # one configuration (name, backend, flags
 ```
 
 - [API and numerical contracts](docs/api.md)
-- [FP16 storage with FP32 arithmetic](docs/api.md#ieee-754-binary16-storage)
+- [FP16 storage and arithmetic](docs/api.md#ieee-754-binary16-storage)
 - [Example: bounded CR/LF search](examples/search.nim)
 - [Five reusable kernels](src/simdfony/kernels.nim) and [structural concepts](src/simdfony/concepts.nim)
 
@@ -49,7 +49,7 @@ The core requires no external code generator, plugin or pre-build step.
 Static flags set requirements for the **whole program**. The library definitions
 select preferred pack sizes; the C compiler's actual feature macros select
 instructions. Smaller targets split wide packs. The explicit C intrinsics are
-for all six `uint8` comparisons and half conversions; arithmetic uses compiler vectorization.
+for all six `uint8` comparisons and FP16 storage and arithmetic. Other pack arithmetic uses compiler vectorization.
 Other ops can be scalar. Debug native avoids an allocator limitation in the
 pinned compiler. Neither C intrinsics nor `nimony n` require a patched compiler.
 `nimony l/j/w` are not supported targets; `tools/wasm.sh` tests the SIMD128

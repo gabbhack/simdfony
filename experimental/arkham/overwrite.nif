@@ -1,0 +1,16 @@
+(.nif27)
+(.index)
+(stmts
+ (proc :overwrite.0
+  (params)
+  (result)
+  (clobber)
+  (stmts
+   (var :mask.0 (rsi) (i 64))
+   (mov mask.0 42)
+   (mov (rcx) 0)
+   (repmovsq)
+   (pmovmskb mask.0 (xmm0))
+   (mov (rax) mask.0)
+   (ret))))
+(.index)

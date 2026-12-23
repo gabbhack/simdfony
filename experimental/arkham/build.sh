@@ -20,7 +20,7 @@ git checkout --quiet --detach "$revision"
 git -C "$source_dir/vendor/mimalloc" archive "$mimalloc" | tar -xf - -C vendor/mimalloc
 git apply "$repo/experimental/arkham/bytes.patch"
 # These enums and tag IDs are generated, never edited by hand.
-nim c --hints:off -r tools/gen_instructions.nim
-nim c -d:release -r src/hastur/hastur.nim build all
+nim c --hints:off --nimcache:"$PWD/nimcache_static/host/instructions" -r tools/gen_instructions.nim
+nim c -d:release --nimcache:"$PWD/nimcache_static/host/hastur_r" -r src/hastur/hastur.nim build all
 bin/nimony --version
 echo "Patched compiler: $target/bin/nimony"

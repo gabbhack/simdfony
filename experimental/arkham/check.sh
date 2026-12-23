@@ -4,12 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${NIMONY:?set NIMONY to the patched compiler}"
 mkdir -p build
+# repmovsq invalidates RSI. pmovmskb writes, rather than reads, that register.
+"$(dirname "$NIMONY")/nifasm" -o:build/ark-overwrite experimental/arkham/overwrite.nif
 for mode in debug release; do
   args=(n -d:simdfonyArkhamSse2)
   if [[ $mode == release ]]; then args+=(-d:release); fi
   tools/test.sh "ark-$mode" "${args[@]}"
   tools/core2.sh "ark-$mode"
 done
+tools/noopt.sh -d:simdfonyArkhamSse2
 check_code() {
   local exe=build/ark-release-tests-$1 prefix=$2 name; shift 2
   name=$(nm "$exe" | awk -v prefix="$prefix" 'index($3,prefix)==1 {print $3}')

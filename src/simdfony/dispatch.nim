@@ -9,12 +9,15 @@ export SimdLevel, supported, detectSimd
 # when the unqualified five kernels can use an SVE/RVV implementation.
 import simdfony/private/accelerate
 template baseline(fixed, automatic: untyped): untyped {.untyped.} =
-  when scalableKernels: fixed
-  else: automatic
+  # Only the native backend has dedicated narrow SWAR/register kernels.
+  # The C default may use either a wider static pack or a scalable target.
+  when defined(nimNativeBackend): automatic
+  else: fixed
 
 when multiX86:
   # Direct C helpers are available only in the opt-in dispatcher.
   include private/byteloops
+  include private/numericloops
   func mask32(a, b: pointer; ge: cint): uint64 {.importc: "sf_mask32", header: "${path}/private/targets.h".}
   func mask64(a, b: pointer; ge: cint): uint64 {.importc: "sf_mask64", header: "${path}/private/targets.h".}
 
@@ -40,14 +43,14 @@ when multiX86:
     specialize(ascii, isa)
     specialize(product, isa)
     specialize(update, isa)
-    func find(x: openArray[byte]; k: byte): int = findLoop(Bytes, x, k, same)
-    func count(x: openArray[byte]; k: byte): int = countLoop(Bytes, x, k, same)
-    func ascii(x: openArray[byte]): bool = asciiLoop(Bytes, x, higher)
-    func product(x, y: openArray[float32]): float32 = dot(Floats, x, y)
-    func update(y: var openArray[float32]; x: openArray[float32]; a: float32) = axpy(Floats, y, x, a)
+    func find(x: openArray[byte]; k: byte): int {.noinline.} = findLoop(Bytes, x, k, same)
+    func count(x: openArray[byte]; k: byte): int {.noinline.} = countLoop(Bytes, x, k, same)
+    func ascii(x: openArray[byte]): bool {.noinline.} = asciiLoop(Bytes, x, higher)
+    func product(x, y: openArray[float32]): float32 {.noinline.} = dotLoop(Floats, x, y)
+    func update(y: var openArray[float32]; x: openArray[float32]; a: float32) {.noinline.} = axpyLoop(Floats, y, x, a)
 
-  kernelsFor("SF_MID", eq32, ge32, U8x32, F32x8, find32, count32, ascii32, dot32, axpy32)
-  kernelsFor("SF_WIDE", eq64, ge64, U8x64, F32x16, find64, count64, ascii64, dot64, axpy64)
+  kernelsFor(midTarget, eq32, ge32, U8x32, F32x8, find32, count32, ascii32, dot32, axpy32)
+  kernelsFor(wideTarget, eq64, ge64, U8x64, F32x16, find64, count64, ascii64, dot64, axpy64)
 
 func findByte*(level: SimdLevel; x: openArray[byte]; k: byte): int =
   choose(level, findByte(Pack[1, byte], x, k), baseline(findByte(U8x16, x, k), findByte(x, k)), find32(x, k), find64(x, k))

@@ -140,7 +140,7 @@ index 2d44731..878db5d 100644
 +  of PmovmskbX64:
 +    inc n
 +    let pos = n
-+    let d = parseOperand(n, ctx)
++    let d = parseDest(n, ctx)
 +    if d.kind != okReg: error("pmovmskb destination must be a register", pos)
 +    let s = parseXmmOperand(n, ctx)
 +    x86.emitPmovmskb(ctx.buf.data, d.reg, s)

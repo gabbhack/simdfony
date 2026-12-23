@@ -28,30 +28,15 @@ func countByte*[M: SearchMask; V: ByteVector[M]](t: typedesc[V]; xs: openArray[b
 func isAscii*[M: SearchMask; V: ByteVector[M]](t: typedesc[V]; xs: openArray[byte]): bool =
   asciiLoop(t, xs, ge)
 
+include private/numericloops
+
 func axpy*[V: Float32Vector](t: typedesc[V]; y: var openArray[float32]; x: openArray[float32]; a: float32)
     {.requires: x.len == y.len.} =
-  let w = lanes(t)
-  let scale = splat(t, a)
-  var i = 0
-  while i <= x.len - w:
-    store(y, i, load(t, y, i) + load(t, x, i) * scale)
-    i += w
-  while i < x.len:
-    y[i] = y[i] + x[i] * a
-    inc i
+  axpyLoop(t, y, x, a)
 
 func dot*[V: Float32Vector](t: typedesc[V]; x, y: openArray[float32]): float32
     {.requires: x.len == y.len.} =
-  let w = lanes(t)
-  var acc = splat(t, 0'f32)
-  var i = 0
-  while i <= x.len - w:
-    acc = acc + load(t, x, i) * load(t, y, i)
-    i += w
-  result = reduceAdd(acc)
-  while i < x.len:
-    result += x[i] * y[i]
-    inc i
+  dotLoop(t, x, y)
 
 func findByte*(xs: openArray[byte]; key: byte): int =
   when scalableKernels:

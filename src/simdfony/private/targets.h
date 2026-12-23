@@ -18,6 +18,9 @@ static __attribute__((target("xsave"))) uint64_t sf_xcr0(void) {
 static int sf_probe_width(void) {
     unsigned a, b, c, d;
     if (!__get_cpuid(1, &a, &b, &c, &d) || !(c & bit_OSXSAVE) || !(c & bit_AVX)) return 16;
+    /* GCC and Clang can emit POPCNT in an AVX2-targeted function. It
+       has a separate CPUID bit and may be masked by a hypervisor. */
+    if (!(c & bit_POPCNT)) return 16;
     unsigned fma = c & bit_FMA;
     uint64_t regs = sf_xcr0();
     if ((regs & 6) != 6 || !__get_cpuid_count(7, 0, &a, &b, &c, &d) || !(b & bit_AVX2)) return 16;

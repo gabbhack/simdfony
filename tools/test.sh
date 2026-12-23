@@ -2,6 +2,7 @@
 # Run from any directory. Caches never cross configurations.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source tools/cases.sh
 mkdir -p build
 n=${NIMONY:-nimony}
 for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
@@ -27,14 +28,16 @@ for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
 done
 suite() {
   local name=$1; shift
-  local cases=(tests/comparisons.nim tests/core.nim tests/rounding.nim tests/half.nim tests/blocks.nim tests/kernels.nim tests/runtime.nim tests/multiversion.nim examples/search.nim examples/runtime.nim)
-  if [[ $1 == c && $(uname -s) == Linux ]]; then cases+=(tests/guard.nim); fi
+  local cases=() src actual
+  for src in "${test_cases[@]}"; do cases+=("tests/$src.nim"); done
+  cases+=(examples/search.nim examples/runtime.nim)
   for src in "${cases[@]}"; do
     local exe="$PWD/build/$name-${src%/*}-$(basename "$src" .nim)"
     echo "$name: $src"
     "$n" "$@" --silentMake --path:src --nimcache:"$exe.cache" -o:"$exe" "$src"
     if [[ $src == examples/*.nim ]]; then
-      [[ $(${RUNNER:-} "$exe") == 2 ]]
+      actual=$(${RUNNER:-} "$exe")
+      [[ $actual == 2 ]]
     else
       ${RUNNER:-} "$exe"
     fi

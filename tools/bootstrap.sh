@@ -26,5 +26,5 @@ cd nimony
 git fetch --depth 1 https://github.com/nim-lang/nimony.git "$rev"
 git checkout --detach FETCH_HEAD
 git submodule update --init --depth 1
-nim c -d:release -r src/hastur/hastur.nim build all
+nim c -d:release --nimcache:"$PWD/nimcache_static/host/hastur_r" -r src/hastur/hastur.nim build all
 bin/nimony --version

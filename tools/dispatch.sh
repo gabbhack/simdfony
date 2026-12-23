@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run one statically linked baseline binary on two different virtual CPUs.
+# Run one statically linked baseline binary on different virtual CPUs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
@@ -20,12 +20,13 @@ check() {
 }
 check Nehalem simd128
 check Haswell-noTSX avx2
+check Haswell-noTSX,-popcnt simd128
 
 # A user-defined kernel in a separate module uses the same host gate.
 exe="$PWD/build/cpu-plugin"
 "${NIMONY:-nimony}" c --silentMake --cc:"$cc" --path:src --nimcache:"$exe.cache" \
   -d:release -o:"$exe" tests/multiversion.nim
-for cpu in Nehalem Haswell-noTSX; do
+for cpu in Nehalem Haswell-noTSX Haswell-noTSX,-popcnt; do
   lanes=8
   if [[ $cpu == Haswell-noTSX ]]; then lanes=16; fi
   echo "$cpu:"

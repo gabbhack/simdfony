@@ -33,7 +33,8 @@ proc emitKernel(t: var NifBuilder; kind: NimonyStmt; r: Routine;
     t.withTree CallS, r.name.info:
       t.bindSym "specialize"
       t.addSymUse sym, r.name.info
-      t.addStrLit target
+      if target == "SF_MID": t.bindSym "midTarget"
+      else: t.bindSym "wideTarget"
   t.withTree kind, r.name.info:
     t.addSymDef sym, r.name.info
     t.addEmptyNode3()

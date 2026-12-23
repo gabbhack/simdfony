@@ -3,34 +3,77 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
+# Require exactly one match. A match in a test helper, another kernel or
+# compiler runtime is not evidence that the desired loop was optimized.
 inspect() {
-  local name=$1; shift
-  local exe="$PWD/build/cg-$name"
-  "${NIMONY:-nimony}" "$@" --silentMake --path:src -d:release --nimcache:"$exe.cache" -o:"$exe" tests/kernels.nim
-  objdump -d -Mintel "$exe" >"$exe.s"
-  if [[ $name == native ]]; then
-    grep -m1 -E '\bmulps\b' "$exe.s"
-    grep -m1 -E '\baddps\b' "$exe.s"
-  else
-    local reg=xmm
-    if [[ $name == avx2 ]]; then reg=ymm; fi
-    grep -m1 -E "v?pcmpeqb +$reg" "$exe.s"
-    grep -m1 -E "v?pmovmskb +[^,]*,$reg" "$exe.s"
+  local prefix=$1 out=$2
+  local -a matches
+  mapfile -t matches < <(nm "$exe" | awk -v prefix="^$prefix" '$3 ~ prefix {print $3}')
+  if (( ${#matches[@]} != 1 )); then
+    echo "Expected one $prefix in $exe, found ${#matches[@]}" >&2; exit 1
   fi
+  objdump -d -Mintel --disassemble="${matches[0]}" "$exe" >"$out"
 }
-inspect native n
-inspect sse2 c --cc:gcc
-inspect avx2 c --cc:gcc --cpu:x86v3 -d:simdfonyV3
-# Verify the named kernels rather than an unrelated vectorized loop.
-exe="$PWD/build/cg-runtime"
-"${NIMONY:-nimony}" c -d:release --cc:gcc --path:src --nimcache:"$exe.cache" \
-  --silentMake -o:"$exe" tests/runtime.nim
-for width in 32 64; do
-  name=$(nm "$exe" | awk -v prefix="^find${width}_" '$3 ~ prefix {print $3}' | head -1)
-  [[ -n "$name" ]]
-  reg=ymm; if [[ $width == 64 ]]; then reg=zmm; fi
-  objdump -d -Mintel --disassemble="$name" "$exe" >"$exe-$width.s"
-  grep -m1 -E "vpcmpeqb .*$reg" "$exe-$width.s"
+compile() {
+  local name=$1 src=$2; shift 2
+  exe="$PWD/build/cg-$name"
+  "${NIMONY:-nimony}" "$@" --silentMake --path:src -d:release --nimcache:"$exe.cache" -o:"$exe" "tests/$src.nim"
+}
+compile native kernels n
+for op in nativeDot nativeAxpy; do
+  inspect "$op" "$exe-$op.s"
+  grep -m1 -w mulps "$exe-$op.s"
+  grep -m1 -w addps "$exe-$op.s"
+done
+for isa in sse2 avx2; do
+  args=(); reg=xmm
+  if [[ $isa == avx2 ]]; then args=(--cpu:x86v3 -d:simdfonyV3); reg=ymm; fi
+  compile "$isa" kernels c --cc:gcc "${args[@]}"
+  for op in findByte countByte isAscii; do
+    inspect "${op}_1_ker" "$exe-$op.s"
+    grep -m1 -E "v?pcmpeqb +$reg" "$exe-$op.s"
+    grep -m1 -E "v?pmovmskb +[^,]*,$reg" "$exe-$op.s"
+  done
+done
+
+compile runtime runtime c --cc:gcc
+for op in find count ascii dot axpy; do
+  case $op in
+    find|count) public=${op}Byte ;;
+    ascii) public=isAscii ;;
+    *) public=$op ;;
+  esac
+  # Follow the public entry (and its optional contract body) to each ISA.
+  for name in $(nm "$exe" | awk -v p="^${public}(X60Qbody)?_0_dis" '$3 ~ p {print $3}'); do
+    objdump -d -Mintel --disassemble="$name" "$exe"
+  done >"$exe-$op.s"
+  for width in 32 64; do
+    reg=ymm; if [[ $width == 64 ]]; then reg=zmm; fi
+    grep -m1 -E "(call|jmp) +[0-9a-f]+ <${op}${width}_" "$exe-$op.s"
+    inspect "${op}${width}_" "$exe-$op$width.s"
+    case $op in
+      dot|axpy) insn='v(mul|fmadd[0-9]+)ps' ;;
+      ascii) insn='vpcmp(eq|[a-z]*)u?b' ;;
+      *) insn=vpcmpeqb ;;
+    esac
+    grep -m1 -E "$insn .*$reg" "$exe-$op$width.s"
+  done
+done
+
+# A wider build preference must not leak into the 128-bit dispatch branch.
+cat >build/v4-cc <<'SH'
+#!/bin/sh
+exec gcc -march=x86-64-v4 "$@"
+SH
+chmod +x build/v4-cc
+for v in 3 4; do
+  args=(--cc:gcc --cpu:x86v3)
+  if [[ $v == 4 ]]; then args=(--cc:"$PWD/build/v4-cc"); fi
+  compile "ceiling$v" runtime c "${args[@]}" "-d:simdfonyV$v"
+  for op in findByte countByte isAscii; do
+    inspect "${op}_0_dis" "$exe-$op.s"
+    grep -m1 -E 'v?pmovmskb +[^,]*,xmm' "$exe-$op.s"
+  done
 done
 
 # Pin the check to the SIMD plugin's affine() specializations in userkernels.

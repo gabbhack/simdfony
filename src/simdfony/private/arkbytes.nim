@@ -44,16 +44,16 @@ when arkhamSse2:
       else: result = -1
       let k = uint64(key) * 0x0101010101010101'u64
       let copy = [k, k]
-      when defined(release):
+      when defined(release) and not count:
         let needle = read(cast[ptr byte](addr copy[0]), 0)
       var i = 0
       while i <= x.len - 16:
         let blockBytes = read(addr x[i], 0)
-        when defined(release):
+        when defined(release) and not count:
           let equal = same(blockBytes, needle)
           let hits = signs(equal)
         else:
-          # Debug countBits may be out of line. Do not retain a vector over calls.
+          # countBits may be out of line even in release with --opt:none. Do not retain a vector over calls.
           let localKey = read(cast[ptr byte](addr copy[0]), 0)
           let selected = same(blockBytes, localKey)
           let hits = signs(selected)

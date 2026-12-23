@@ -1,8 +1,25 @@
 import deps/userloops
 import simdfony, simdfony/dispatch, std/[assertions, syncio]
-{.compile: "guard.c".}
-proc allocGuard(): ptr UncheckedArray[byte] {.importc: "sf_guard_alloc".}
-proc freeGuard(p: ptr UncheckedArray[byte]) {.importc: "sf_guard_free".}
+when defined(nimNativeBackend):
+  import std/posix/posix
+  # A multiple of the page size on Linux amd64 and arm64. Keep the second
+  # half reserved with PROT_NONE even when a second guard is allocated.
+  const page = 65536
+  const mapFixed = 0x10.cint # MAP_FIXED: only replace pages we just reserved
+  proc allocGuard(): ptr UncheckedArray[byte] =
+    let flags = MAP_PRIVATE or MAP_ANONYMOUS
+    let p = mmap(nil, csize_t(2*page), 0, flags, -1, 0)
+    if mmapFailed(p): failedAssertImpl("guard reservation failed")
+    let data = mmap(p, csize_t(page), PROT_READ or PROT_WRITE, flags or mapFixed, -1, 0)
+    if data != p: failedAssertImpl("guard mapping failed")
+    cast[ptr UncheckedArray[byte]](cast[int](p) + page - 256)
+  proc freeGuard(p: ptr UncheckedArray[byte]) =
+    let start = cast[pointer](cast[int](p) + 256 - page)
+    if munmap(start, csize_t(2*page)) != 0: failedAssertImpl("guard unmap failed")
+else:
+  {.compile: "guard.c".}
+  proc allocGuard(): ptr UncheckedArray[byte] {.importc: "sf_guard_alloc".}
+  proc freeGuard(p: ptr UncheckedArray[byte]) {.importc: "sf_guard_free".}
 proc main() =
   let p = allocGuard()
   for n in 0 .. 256:

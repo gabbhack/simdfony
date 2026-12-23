@@ -38,6 +38,12 @@ proc memory() =
   let pair = loadInterleaved(I32x4, z, 0)
   assert all(eq(pair.a, a)) and all(eq(pair.b, b))
   scatter(z, [0, 0, 7, 6], a)
+  when sizeof(int) == 8:
+    var overlap = [1, 2, 3, 0]
+    scatter(overlap, overlap, iota(I64x4))
+    assert overlap[0] == 3 and overlap[1] == 0 and overlap[2] == 1 and overlap[3] == 2
+    scatter(overlap, overlap, splat(I64x4, 9'i64))
+    for value in overlap: assert value == 9
   let g = gather(I32x4, z, [0, 6, 6, 7])
   assert g[0] == 1 and g[1] == 3 and g[2] == 3 and g[3] == 2
   let h = shuffle(a, b, [2, 4, -1, 8])
@@ -91,6 +97,12 @@ proc floats() =
   assert countTrue(lt(x, y)) == 2
   assert clamp(x, y, y)[0] == 2'f32
   assert sqrt(x * x)[3] == 3'f32
+  const highBit = 1'u64 shl 63
+  let upper = [9223372036854775808.0, 13835058055282163712.0, 18446744073709549568.0, 42.0]
+  let ints = convert(U64x4, load(F64x4, upper, 0))
+  assert ints[0] == highBit and ints[1] == 0xc000000000000000'u64
+  assert ints[2] == 0xfffffffffffff800'u64 and ints[3] == 42
+  assert convert(U64x2, splat(Pack[2, float32], 13835058055282163712'f32))[1] == 0xc000000000000000'u64
   let z = splat(F64x2, -1.75)
   assert abs(z)[0] == 1.75 and round(z)[0] == -2.0
   assert floor(z)[0] == -2.0 and ceil(z)[1] == -1.0

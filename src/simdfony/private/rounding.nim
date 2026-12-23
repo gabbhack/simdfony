@@ -24,11 +24,8 @@ func integralBits(bits: uint64; fractionBits, bias: int; mode: RoundMode): uint6
 
 template integralLane(name, F, U, precision, bias: untyped) {.untyped.} =
   func name(x: F; mode: RoundMode): F {.inline.} =
-    var word = U(0)
-    copyMem(cast[pointer](addr word), cast[pointer](addr x), sizeof(F))
-    word = U(integralBits(uint64(word), precision, bias, mode))
-    result = F(0)
-    copyMem(cast[pointer](addr result), cast[pointer](addr word), sizeof(F))
+    let word = cast[U](x)
+    result = cast[F](U(integralBits(uint64(word), precision, bias, mode)))
 
 integralLane(integral, float32, uint32, 23, 127)
 integralLane(integral, float64, uint64, 52, 1023)

@@ -65,7 +65,18 @@ func rotateRight*[N: static[int]; T: SomeUnsignedInt](a: Pack[N, T]; n: int): Pa
 func convert*[N: static[int]; T, U: Lane](_: typedesc[Pack[N, U]]; x: Pack[N, T]): Pack[N, U] {.inline, untyped.} =
   ## Like U(x) on each lane. Inputs must be representable by U.
   result = default(Pack[N, U])
-  for i in 0 ..< N: result.data[i] = U(x.data[i])
+  for i in 0 ..< N:
+    when defined(nimNativeBackend) and defined(amd64) and T is SomeFloat and U is uint64:
+      # Arkham uses a signed conversion. Above 2^63, subtract that exact
+      # power of two in floating point before restoring the high bit.
+      let split = T(9223372036854775808.0)
+      let value = x.data[i]
+      if value >= split:
+        result.data[i] = uint64(value - split) or (1'u64 shl 63)
+      else:
+        result.data[i] = uint64(value)
+    else:
+      result.data[i] = U(x.data[i])
 
 func widen*[N: static[int]; T, U: Lane](t: typedesc[Pack[N, U]]; x: Pack[N, T]): Pack[N, U] {.inline, untyped.} =
   when sizeof(U) <= sizeof(T): {.error: "widen requires larger destination lanes".}

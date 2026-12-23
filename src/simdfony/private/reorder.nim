@@ -46,7 +46,9 @@ func gather*[N: static[int]; T: Lane](_: typedesc[Pack[N, T]]; xs: openArray[T];
   for i in 0 ..< N: result.data[i] = xs[indices[i]]
 
 func scatter*[N: static[int]; T: Lane](xs: var openArray[T]; indices: array[N, int]; a: Pack[N, T]) {.inline.} =
-  for i in 0 ..< N: xs[indices[i]] = a.data[i]
+  # `indices` can be a by-reference view of xs. Snapshot before writing.
+  let original = indices
+  for i in 0 ..< N: xs[original[i]] = a.data[i]
 
 func loadInterleaved*[N: static[int]; T: Lane](t: typedesc[Pack[N, T]]; xs: openArray[T]; i: int): tuple[a, b: Pack[N, T]]
     {.inline, requires: i >= 0 and i <= xs.len - 2 * N.} =

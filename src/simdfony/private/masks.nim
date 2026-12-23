@@ -7,7 +7,6 @@ func lowBits(n: int): uint64 {.inline.} =
   return (1'u64 shl (n and 63)) - 1'u64
 
 func lanes*[N: static[int]; T: Lane](_: typedesc[Pack[N, T]]): int {.inline.} =
-  when N < 1 or N > 64: {.error: "Simdfony supports 1..64 lanes".}
   N
 
 func firstN*[N: static[int]; T: Lane](t: typedesc[Pack[N, T]]; n: int): Mask[N] {.inline.} =

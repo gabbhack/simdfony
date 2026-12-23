@@ -13,7 +13,8 @@ alone exposes just the value operations. Packs and masks have value semantics;
   `storePart(xs,i,v,n)` writes exactly n lanes. Mask padding before comparing
   against zero! `loadInterleaved` / `storeInterleaved` read/write two channels
   in 2N elements. `gather(V,xs,indices)` / `scatter(xs,indices,v)` take an
-  `array[N,int]` of valid indices. Later scatter lanes win at duplicates.
+  `array[N,int]` of valid indices. Scatter snapshots the indices before
+  writing (even if they alias the destination); later lanes win at duplicates.
   Keep runtime checks on and satisfy contracts; `-d:danger` isn't supported.
 * `eq ne lt le gt ge` produce `Mask[N]`, **not** a numeric vector. Use `and or
   xor not`, `m[i]`, `any all none countTrue firstTrue lastTrue` (-1 if no match).

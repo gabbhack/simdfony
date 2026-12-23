@@ -1,6 +1,7 @@
 ## Fixed logical packs. Lane zero is always the element at the lowest address.
 ## N is the number of lanes (1..64), never a byte count. default is all-zero.
-import std/math
+import std/[math, assertions]
+import simdfony/private/accelerate
 
 type
   Lane* = uint8 | int8 | uint16 | int16 | uint32 | int32 | uint64 | int64 | float32 | float64

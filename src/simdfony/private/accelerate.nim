@@ -1,0 +1,7 @@
+## Only the C backend can include intrinsics from system headers. The arrays
+## never cross a public ABI as vector registers. Raw helpers are internal.
+const accelerateBytes* = not defined(simdfonyScalar) and not defined(nimNativeBackend) and
+  (defined(amd64) or defined(arm64) or defined(simdfonyWasm))
+when accelerateBytes:
+  func compareBytes*(a, b: ptr byte; n: int; ge: cint): uint64
+    {.importc: "sf_compare", header: "${path}/bytes.h".}

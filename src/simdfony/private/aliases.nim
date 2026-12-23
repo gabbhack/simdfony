@@ -4,7 +4,12 @@ template shapes(T, base, small, medium, large, preferred: untyped) {.untyped.} =
     small* = Pack[base, T]
     medium* = Pack[base * 2, T]
     large* = Pack[base * 4, T]
-    preferred* = small
+  when defined(simdfonyV4):
+    type preferred* = large
+  elif defined(simdfonyV3):
+    type preferred* = medium
+  else:
+    type preferred* = small
 
 shapes(uint8,   16, U8x16, U8x32, U8x64, U8s)
 shapes(uint16,   8, U16x8, U16x16, U16x32, U16s)

@@ -18,7 +18,9 @@ for f in tests/reject/*.nim; do
 done
 suite() {
   local name=$1; shift
-  for src in tests/core.nim tests/kernels.nim examples/search.nim; do
+  local cases=(tests/core.nim tests/kernels.nim examples/search.nim)
+  if [[ $1 == c && $(uname -s) == Linux ]]; then cases+=(tests/guard.nim); fi
+  for src in "${cases[@]}"; do
     local exe="$PWD/build/$name-$(basename "$src" .nim)"
     echo "$name: $src"
     "$n" "$@" --silentMake --path:src --nimcache:"$exe.cache" -o:"$exe" "$src"

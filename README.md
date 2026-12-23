@@ -34,3 +34,36 @@ tools/test.sh fast n -d:release        # one configuration (name, backend, flags
 
 Overloads and type families are declared with ordinary Nimony templates.
 No external code generator, plugin executable or pre-build step is required.
+
+## Target selection
+
+| Build | Preference | Implementation |
+|---|---:|---|
+| `nimony c` amd64 / arm64 | 128 | SSE2 / NEON |
+| `nimony c --cpu:x86v3 -d:simdfonyV3` | 256 | AVX2 |
+| `nimony c --cc:/path/to/v4-cc -d:simdfonyV4` | 512 | compiler wrapper adding `-march=x86-64-v4` |
+| `nimony n -d:release` amd64 / arm64 | 128 | direct SSE / NEON `dot` and `axpy` |
+| `-d:simdfonyScalar` | 128 | reference loops, compiler auto-vectorization still possible |
+
+Static flags set requirements for the **whole program**. The library definitions
+select preferred pack sizes; the C compiler's actual feature macros select
+instructions. Smaller targets split wide packs. The explicit C intrinsics are
+for `uint8` equality and unsigned `>=`; arithmetic uses compiler vectorization.
+Other ops can be scalar. Debug native avoids an allocator limitation in the
+pinned compiler. Neither C intrinsics nor `nimony n` require a patched compiler.
+`nimony l/j/w` are not supported targets; `tools/wasm.sh` tests the SIMD128
+comparison **helper** with Zig and Node, not a Nimony WASM application.
+
+Additional checks (Linux):
+
+```sh
+tools/codegen.sh  # x86 objdump smoke checks; does not execute AVX2
+tools/test.sh ref c -d:release -d:simdfonyScalar
+tools/test.sh avx c -d:release --cpu:x86v3 -d:simdfonyV3  # x86-64-v3 host only
+RUNNER=qemu-aarch64 tools/test.sh arm n --cpu:arm64 -d:release
+RUNNER=qemu-aarch64 tools/test.sh neon c --cpu:arm64 --cc:/path/to/arm-cc -d:release
+```
+
+A cross-compiler wrapper can be `exec zig cc -target aarch64-linux-musl "$@"`.
+Linux C runs also put buffers against a protected page. Start with a fresh
+`build/` after changing a C header; Nimony does not track header dependencies.

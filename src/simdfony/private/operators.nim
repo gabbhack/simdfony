@@ -36,15 +36,17 @@ unary(round, SomeFloat)
 func andNot*[N: static[int]; T: SomeInteger](a, b: Pack[N, T]): Pack[N, T] {.inline.} =
   a and not b
 
-template comparison(name, op: untyped) {.untyped.} =
+template comparison(name, op, byteMode: untyped) {.untyped.} =
   func name*[N: static[int]; T: Lane](a, b: Pack[N, T]): Mask[N] {.inline, untyped.} =
+    when accelerateBytes and T is uint8 and byteMode >= 0 and N >= 16 and N <= 64:
+      return Mask[N](bits: compareBytes(addr a.data[0], addr b.data[0], N, byteMode))
     result = default(Mask[N])
     for i in 0 ..< N:
       if op(a.data[i], b.data[i]): result.bits = result.bits or (1'u64 shl i)
 
-comparison(eq, `==`)
-comparison(ne, `!=`)
-comparison(lt, `<`)
-comparison(le, `<=`)
-comparison(gt, `>`)
-comparison(ge, `>=`)
+comparison(eq, `==`, 0)
+comparison(ne, `!=`, -1)
+comparison(lt, `<`, -1)
+comparison(le, `<=`, -1)
+comparison(gt, `>`, -1)
+comparison(ge, `>=`, 1)

@@ -1,6 +1,10 @@
 ## Statically specialized kernels. Input and output of axpy must be disjoint
 ## or the same span. For a partially overlapping input take a copy first.
 import simdfony/[vectors, concepts]
+const nativeVectors = defined(nimNativeBackend) and defined(release) and not defined(simdfonyScalar) and
+  (defined(amd64) or defined(arm64))
+when nativeVectors:
+  import simdfony/private/native
 
 func findByte*[M: SearchMask; V: ByteVector[M]](t: typedesc[V]; xs: openArray[byte]; key: byte): int =
   ## Return the first matching zero-based index, or -1.
@@ -68,6 +72,9 @@ func dot*[V: Float32Vector](t: typedesc[V]; x, y: openArray[float32]): float32
 func findByte*(xs: openArray[byte]; key: byte): int = findByte(U8s, xs, key)
 func countByte*(xs: openArray[byte]; key: byte): int = countByte(U8s, xs, key)
 func isAscii*(xs: openArray[byte]): bool = isAscii(U8s, xs)
-func dot*(x, y: openArray[float32]): float32 {.requires: x.len == y.len.} = dot(F32s, x, y)
+func dot*(x, y: openArray[float32]): float32 {.requires: x.len == y.len.} =
+  when nativeVectors: nativeDot(x, y)
+  else: dot(F32s, x, y)
 func axpy*(y: var openArray[float32]; x: openArray[float32]; a: float32) {.requires: x.len == y.len.} =
-  axpy(F32s, y, x, a)
+  when nativeVectors: nativeAxpy(y, x, a)
+  else: axpy(F32s, y, x, a)

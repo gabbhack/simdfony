@@ -5,5 +5,5 @@ export simdfony, dispatch
 
 template simdKernel*(lane, V, body: untyped) {.plugin: "private/expandkernels".}
 
-## Lift a checked elementwise float32 loop into the same dispatch machinery.
+## Use {.simdLoop.} on a func or proc, or put the declaration in a simdLoop: block.
 template simdLoop*(body: untyped) {.plugin: "private/expandkernels".}

@@ -74,7 +74,13 @@ proc expand(n: NifCursor): NifBuilder =
   var r = asRoutine(c)
   skip c
   if c.hasMore: return errorTree("expected one func or proc", c)
-  if r.name.kind != Ident or r.typevars.kind != DotToken or r.pragmas.kind != DotToken or
+  # Nimony lowers {.simdLoop.} to the same template call as simdLoop:,
+  # leaving (pragmas) instead of a dot after consuming the annotation.
+  let emptyPragmas = r.pragmas.kind == DotToken or
+    (r.pragmas.otherKind == PragmasU and r.pragmas.arity(0))
+  if not emptyPragmas and autoLoop:
+    return errorTree("simdLoop: additional routine pragmas are not supported", r.pragmas)
+  if r.name.kind != Ident or r.typevars.kind != DotToken or not emptyPragmas or
       r.body.stmtKind != StmtsS or r.params.otherKind != ParamsU:
     return errorTree("expected a named non-generic kernel with a body and no pragmas", r.name)
   for p in r.params.children:

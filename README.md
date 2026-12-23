@@ -224,18 +224,19 @@ Expect extra build time and code size. See [example](examples/affine.nim),
 ```nim
 import simdfony/multiversion
 
-simdLoop:
-  func affine*(xs: var openArray[float32]; gain, bias: float32) =
-    for i in 0 ..< xs.len:
-      xs[i] = xs[i] * gain + bias
+func affine*(xs: var openArray[float32]; gain, bias: float32) {.simdLoop.} =
+  for i in 0 ..< xs.len:
+    xs[i] = xs[i] * gain + bias
 
 var samples = [1'f32, 2'f32, 3'f32]
 affine(samples, 2'f32, 1'f32)          # [3, 5, 7]
 affine(samples, 2'f32, 1'f32, simd128) # explicit ceiling
 ```
 
-[simdLoop](examples/loop.nim) accepts a single `func` or `proc` returning
-nothing, without defaults, generics or pragmas. Its first parameter must be
+The `{.simdLoop.}` annotation and the original `simdLoop:` block invoke
+the same plugin and generate the same overloads. Use either form, not both.
+See the [example](examples/loop.nim). The declaration must be a `func` or `proc`
+returning nothing, without defaults, generics or additional pragmas. Its first parameter must be
 `var openArray[float32]`, followed by zero or more `float32` parameters.
 It checks the exact full-span range shown above, with one write to the current
 element. The RHS may use that element repeatedly, scalar parameters, `f32`

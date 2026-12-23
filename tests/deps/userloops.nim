@@ -1,14 +1,12 @@
 import simdfony/multiversion
 
-simdLoop:
-  func linear*(values: var openArray[float32]; gain, bias: float32) =
-    for i in 0 ..< values.len:
-      values[i] = values[i] * gain + bias
+func linear*(values: var openArray[float32]; gain, bias: float32) {.simdLoop.} =
+  for i in 0 ..< values.len:
+    values[i] = values[i] * gain + bias
 
-simdLoop:
-  proc nested*(span: var openArray[float32]; simdfonyVector, splat: float32) =
-    for index in 0 ..< span.len:
-      span[index] = -(span[index] * span[index] - simdfonyVector) / (splat + 1'f32)
+proc nested*(span: var openArray[float32]; simdfonyVector, splat: float32) {.simdLoop.} =
+  for index in 0 ..< span.len:
+    span[index] = -(span[index] * span[index] - simdfonyVector) / (splat + 1'f32)
 
 simdLoop:
   func constant*(dst: var openArray[float32]) =

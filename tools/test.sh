@@ -21,7 +21,7 @@ suite() {
   local cases=(tests/core.nim tests/kernels.nim tests/runtime.nim examples/search.nim examples/runtime.nim)
   if [[ $1 == c && $(uname -s) == Linux ]]; then cases+=(tests/guard.nim); fi
   for src in "${cases[@]}"; do
-    local exe="$PWD/build/$name-$(basename "$src" .nim)"
+    local exe="$PWD/build/$name-${src%/*}-$(basename "$src" .nim)"
     echo "$name: $src"
     "$n" "$@" --silentMake --path:src --nimcache:"$exe.cache" -o:"$exe" "$src"
     if [[ $src == examples/*.nim ]]; then

@@ -19,22 +19,22 @@ when nativeVectors:
 
 include private/byteloops
 
-func findByte*[M: SearchMask; V: ByteVector[M]](t: typedesc[V]; xs: openArray[byte]; key: byte): int =
+func findByte*[M: FirstMatchMask; V: ByteEquality[M]](t: typedesc[V]; xs: openArray[byte]; key: byte): int =
   findLoop(t, xs, key, eq)
 
-func countByte*[M: SearchMask; V: ByteVector[M]](t: typedesc[V]; xs: openArray[byte]; key: byte): int =
+func countByte*[M: CountMask; V: ByteEquality[M]](t: typedesc[V]; xs: openArray[byte]; key: byte): int =
   countLoop(t, xs, key, eq)
 
-func isAscii*[M: SearchMask; V: ByteVector[M]](t: typedesc[V]; xs: openArray[byte]): bool =
+func isAscii*[M: AnyMask; V: ByteThreshold[M]](t: typedesc[V]; xs: openArray[byte]): bool =
   asciiLoop(t, xs, ge)
 
 include private/numericloops
 
-func axpy*[V: Float32Vector](t: typedesc[V]; y: var openArray[float32]; x: openArray[float32]; a: float32)
+func axpy*[V: AxpyVector](t: typedesc[V]; y: var openArray[float32]; x: openArray[float32]; a: float32)
     {.requires: x.len == y.len.} =
   axpyLoop(t, y, x, a)
 
-func dot*[V: Float32Vector](t: typedesc[V]; x, y: openArray[float32]): float32
+func dot*[V: DotVector](t: typedesc[V]; x, y: openArray[float32]): float32
     {.requires: x.len == y.len.} =
   dotLoop(t, x, y)
 

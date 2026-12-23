@@ -35,6 +35,9 @@ proc main() =
     readPacks(x, Pack[3, byte])
     readPacks(x, U8x16)
     readPacks(x, U8x64)
+    simdMap(Pack[3, byte], x, v): v + Pack[3, byte].splat(1'u8)
+    assert countByte(x, 1'u8) == n
+    simdMap(U8x64, x, v): v - U8x64.splat(1'u8)
     assert findByte(x, 1'u8) == -1
     assert countByte(x, 0'u8) == n
     assert isAscii(x)

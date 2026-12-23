@@ -25,5 +25,27 @@ proc verify() =
     satAdd(v, i)
   for value in data: assert value == 255'u8
   assert span == 4 and width == 17
-  echo "block API ok"
+
+proc mappedSpan(xs: var openArray[byte]; calls: var int): var openArray[byte] =
+  inc calls
+  return xs
+
+proc evaluateOnce() =
+  # Include empty, exact and partial spans and a non-power-of-two width.
+  var x = default(array[36, byte])
+  for n in 0 .. x.len:
+    for i in 0 ..< x.len: x[i] = 100'u8
+    var views = 0
+    var transforms = 0
+    let current = Pack[3, byte].splat(1'u8)
+    simdMap(Pack[3, byte], mappedSpan(x.toOpenArray(0, n-1), views), v):
+      inc transforms
+      v + current
+    assert views == 1 and transforms == (n + 2) div 3
+    for i in 0 ..< x.len:
+      if i < n: assert x[i] == 101'u8
+      else: assert x[i] == 100'u8
+
 verify()
+evaluateOnce()
+echo "block API ok"

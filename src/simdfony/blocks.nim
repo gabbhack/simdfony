@@ -1,51 +1,44 @@
 ## Read-only block iterators and in-place lane-local transforms.
 import simdfony/vectors
 
+# Separate yields let the compiler specialize the full-block body. No division,
+# tail masking or per-pack length test is needed in the main loop.
+iterator chunks[N: static[int]; T: Lane](
+    xs: openArray[T]; V: typedesc[Pack[N, T]]; withTail: static[bool]):
+    tuple[offset: int, value: Pack[N, T], count: int] =
+  var i = 0
+  while i <= xs.len - N:
+    yield (i, V.load(xs, i), N)
+    inc i, N
+  if withTail and i < xs.len:
+    let (v, n) = V.loadPart(xs, i)
+    yield (i, v, n)
+
 iterator fullPacks*[N: static[int]; T: Lane](xs: openArray[T]; V: typedesc[Pack[N, T]]):
     tuple[offset: int, value: Pack[N, T]] =
   ## Consecutive complete packs. The caller handles `xs.len mod N` remaining lanes.
-  var i = 0
-  while i <= xs.len - N:
-    yield (i, V.load(xs, i))
-    inc i, N
+  for i, v, _ in chunks(xs, V, withTail = false):
+    yield (i, v)
 
 iterator packs*[N: static[int]; T: Lane](xs: openArray[T]; V: typedesc[Pack[N, T]]):
     tuple[offset: int, value: Pack[N, T], active: Mask[N]] =
   ## Full packs and at most one zero-padded tail. Offsets count elements, not
   ## bytes. Mask results with `active` if the padding might contribute.
-  let full = V.firstN(N)
-  for i, v in xs.fullPacks(V):
-    yield (i, v, full)
-  let n = xs.len mod N
-  if n != 0:
-    let i = xs.len - n
-    let tail = V.loadPart(xs, i)
-    yield (i, tail.value, V.firstN(n))
+  for i, v, n in chunks(xs, V, withTail = true):
+    yield (i, v, V.firstN(n))
 
-# A var parameter on an untyped template alone does not enforce mutability.
-func mutableSpan[T](values: var openArray[T]): openArray[T] {.inline.} = values
-
-# Keep bounds, comparisons and progress in checked code. `expression` must
-# still expand in the calling scope so that it can refer to `item`.
-func hasBlock[T](xs: openArray[T]; start, width: int): bool {.inline.} =
-  start <= xs.len - width
-
-func advanceBlock(start: var int; width: int) {.inline.} = inc start, width
+iterator mutablePacks[N: static[int]; T: Lane](xs: var openArray[T]; V: typedesc[Pack[N, T]]):
+    var Pack[N, T] =
+  # The checked var parameter enforces mutability even from an untyped template.
+  for i, v, n in chunks(xs, V, withTail = true):
+    var current = v
+    yield current
+    if n == N: xs.store(i, current)
+    else: xs.storePart(i, current, n)
 
 template simdMap*[N: static[int]; T: Lane](t: typedesc[Pack[N, T]];
     values: var openArray[T]; item, expression: untyped) {.untyped.} =
   ## The final pack is padded with zeros. Only active lanes are stored.
-  block:
-    var span: openArray[T] = mutableSpan(values)
-    let width = lanes(t)
-    var i = 0
-    while hasBlock(span, i, width):
-      let item = load(t, span, i)
-      let outBlock: Pack[N, T] = expression
-      store(span, i, outBlock)
-      advanceBlock(i, width)
-    if hasBlock(span, i, 1):
-      let part = loadPart(t, span, i)
-      let item = part.value
-      let outBlock: Pack[N, T] = expression
-      storePart(span, i, outBlock, part.count)
+  for current in mutablePacks(values, t):
+    let item = current
+    current = expression

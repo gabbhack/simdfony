@@ -133,10 +133,17 @@ inspect "tmp[.]1[.]${modules[0]}$" "$exe.s"
 grep -m1 -w mulps "$exe.s"
 grep -m1 -w addps "$exe.s"
 
-# GCC may clone even a noinline function for constant scan lengths. Check
-# that all benchmark sizes share one SSE2 reference, including with assertions off.
-exe="$PWD/build/cg-search"
-"${NIMONY:-nimony}" c --silentMake --cc:gcc --path:src --nimcache:"$exe.cache" \
-  -d:release -d:noAssertions -o:"$exe" bench/search.nim
-inspect 'sf_sse2([.]|$)' "$exe.s"
+# Even noinline functions can be cloned for constant-length benchmarks.
+# Require one SSE2 reference for all sizes, including with assertions off.
+reference() {
+  local name=$1 symbol=$2
+  exe="$PWD/build/cg-$name"
+  "${NIMONY:-nimony}" c --silentMake --cc:gcc --path:src --nimcache:"$exe.cache" \
+    -d:release -d:noAssertions -o:"$exe" "bench/$name.nim"
+  inspect "$symbol([.]|$)" "$exe.s"
+}
+reference search sf_sse2
 grep -m1 -w pcmpeqb "$exe.s"
+reference numeric sf_affine
+grep -m1 -w mulps "$exe.s"
+grep -m1 -w addps "$exe.s"

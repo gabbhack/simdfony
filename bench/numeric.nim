@@ -56,7 +56,10 @@ template measure(name, data, rounds, bias, operation: untyped) {.untyped.} =
           failedAssertImpl("numeric benchmark result mismatch")
     echo name, " (ns/pass): ", median(samples) * 1.0e9 / float64(rounds)
 
-proc run(n, rounds: int) =
+proc run(length, rounds: int) =
+  # As in search, all implementations get the same runtime length.
+  var requested = length
+  let n = volatileLoad(addr requested)
   if (rounds and 1) != 0: failedAssertImpl("expected an even pass count")
   # Read once outside the timed region. Without this, GCC can fold only
   # some implementations into a subtraction rather than a multiply-add.

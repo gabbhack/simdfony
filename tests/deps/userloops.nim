@@ -16,3 +16,11 @@ simdLoop:
 simdLoop:
   func offset*(dst: var openArray[float32]; gain: float32) =
     for i in 0 ..< dst.len: dst[i] = dst[i] * gain + 3.25'f32
+
+# Both exceed the native vectorizer's register budget on the pinned version.
+func six*(x: var openArray[float32]; a, b, c, d, e, f: float32) {.simdLoop.} =
+  for i in 0 ..< x.len: x[i] = x[i] + a + b + c + d + e + f
+
+func horner*(x: var openArray[float32]; a, b, c, d, e: float32) {.simdLoop.} =
+  for i in 0 ..< x.len:
+    x[i] = (((a*x[i] + b)*x[i] + c)*x[i] + d)*x[i] + e

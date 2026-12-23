@@ -65,3 +65,17 @@ testLoops(scalar, true)
 linear(data, 4'f32, -1'f32)
 assert data[0] == 11'f32 and data[1] == 19'f32
 echo "loop plugin ok"
+
+var longForm = default(array[65,float32])
+six(longForm, 1'f32, 2'f32, 3'f32, 4'f32, 5'f32, 6'f32)
+for v in longForm: assert v == 21'f32
+horner(longForm, 1'f32, 2'f32, 3'f32, 4'f32, 5'f32)
+for v in longForm: assert v == 214415'f32
+
+# Only scalable builds need to distinguish omission of the last argument.
+when defined(simdfonyScalable) and not defined(simdfonyScalar):
+  let callback: proc(x: var openArray[float32]; a,b: float32; cap: SimdLevel) = linear
+else:
+  let callback = userloops.linear
+callback(data, 2'f32, 1'f32, simd128)
+assert data[0] == 23'f32 and data[1] == 39'f32

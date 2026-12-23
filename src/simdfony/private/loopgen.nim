@@ -83,13 +83,21 @@ proc parseLoop(r: Routine; x: var LoopParts): string =
   if not x.valid(x.rhs): return "use only span[i], parameters, f32 literals and + - * /"
   ""
 
-proc packExpr(t: var NifBuilder; x: LoopParts; pack, n: NifCursor; variable = false) =
+type LoopMode = enum fixedPack, scalablePack, nativeArray
+
+proc emitExpr(t: var NifBuilder; x: LoopParts; pack, n: NifCursor; mode: LoopMode) =
   case n.exprKind
-  of AtX: t.addSubtree x.index
-  of ParX: t.packExpr x, pack, n.firstChild, variable
+  of AtX:
+    if mode == nativeArray:
+      t.withTree CallX, n.info:
+        t.bindSym "[]"
+        t.addSubtree x.span
+        t.addSubtree x.index
+    else: t.addSubtree x.index
+  of ParX: t.emitExpr x, pack, n.firstChild, mode
   of PrefixX, InfixX:
     t.withTree CallX, n.info:
-      if variable:
+      if mode == scalablePack:
         case n.firstChild.identText
         of "+": t.bindSym "vlPlus"
         of "-":
@@ -104,23 +112,50 @@ proc packExpr(t: var NifBuilder; x: LoopParts; pack, n: NifCursor; variable = fa
         of "-": t.bindSym "-"
         of "*": t.bindSym "*"
         else: t.bindSym "/"
-      t.packExpr x, pack, n.childAt(1), variable
-      if n.exprKind == InfixX: t.packExpr x, pack, n.childAt(2), variable
+      t.emitExpr x, pack, n.childAt(1), mode
+      if n.exprKind == InfixX: t.emitExpr x, pack, n.childAt(2), mode
   else:
-    t.withTree CallX, n.info:
-      if variable: t.bindSym "vlFill"
-      else: t.bindSym "splat"
-      t.addSubtree pack
-      t.addSubtree n
+    if mode == nativeArray: t.addSubtree n
+    else:
+      t.withTree CallX, n.info:
+        if mode == scalablePack: t.bindSym "vlFill"
+        else: t.bindSym "splat"
+        t.addSubtree pack
+        t.addSubtree n
 
-proc hasLiteral(n: NifCursor): bool =
-  # Nimony e5cbbd77 can broadcast the *low bits of a double* for a
-  # float32 literal in a vectorized loop, e.g. 3.25'f32 becomes 0.
-  if n.exprKind == SufX: return true
-  if n.kind == TagLit:
-    for child in n.children:
-      if child.hasLiteral: return true
-  false
+const nativeBudget = 5 # One load, two broadcasts, a multiply and an add.
+
+proc nativeCost(n: NifCursor): int =
+  # Count loads, broadcasts and arithmetic temporaries conservatively: the
+  # pinned Arkham cannot spill a vector, and literal broadcasts may use the
+  # low bits of a double (e.g. 3.25'f32 becomes 0). Keep affine loops (5).
+  case n.exprKind
+  of AtX: 1
+  of ParX: nativeCost(n.firstChild)
+  of PrefixX: 1 + nativeCost(n.childAt(1))
+  of InfixX: 1 + nativeCost(n.childAt(1)) + nativeCost(n.childAt(2))
+  of SufX: nativeBudget + 1
+  else: 1
+
+proc emitArrayLoop(t: var NifBuilder; x: LoopParts; pack, original: NifCursor) =
+  # Copy only the index declaration. Re-emitting the original loop would
+  # allow caller-defined len, range or arithmetic to change the semantics.
+  let info = x.rhs.info
+  t.withTree StmtsS, info:
+    t.withTree ForS, info:
+      t.withTree CallX, info:
+        t.bindSym "..<"
+        t.addIntLit 0
+        t.withTree CallX, info:
+          t.bindSym "len"
+          t.addSubtree x.span
+      t.addSubtree asForStmt(original.firstChild).vars
+      t.withTree StmtsS, info:
+        t.withTree CallS, info:
+          t.bindSym "[]="
+          t.addSubtree x.span
+          t.addSubtree x.index
+          t.emitExpr x, pack, x.rhs, nativeArray
 
 proc emitMap(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
   t.withTree StmtsS, x.rhs.info:
@@ -129,18 +164,18 @@ proc emitMap(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
       t.addSubtree pack
       t.addSubtree x.span
       t.addSubtree x.index
-      t.packExpr x, pack, x.rhs
+      t.emitExpr x, pack, x.rhs, fixedPack
 
 proc packLoop(x: LoopParts; pack, original: NifCursor): NifBuilder =
   result = createTree()
-  if x.rhs.hasLiteral:
+  if x.rhs.nativeCost > nativeBudget:
     result.emitMap x, pack
   else:
     result.withTree StmtsS, x.rhs.info:
       result.withTree WhenS, x.rhs.info:
         result.withTree ElifU, x.rhs.info:
           result.bindSym "nativeLoop"
-          result.addSubtree original
+          result.emitArrayLoop x, pack, original
         result.withTree ElseU, x.rhs.info:
           result.emitMap x, pack
 
@@ -149,24 +184,20 @@ proc emitVariable(t: var NifBuilder; kind: NimonyStmt; r: Routine;
   # The same fresh name used for the fixed-width type is available here
   # for the number of active lanes. Neither ever leaves its specialization.
   let info = r.name.info
-  t.withTree WhenS, info:
-    t.withTree ElifU, info:
-      t.bindSym "scalableKernels"
-      t.withTree StmtsS, info:
-        t.withTree CallS, info:
-          t.bindSym "vectorTarget"
-          t.addSymUse sym, info
-        t.withTree kind, info:
-          t.addSymDef sym, info
-          t.addEmptyNode3()
-          t.addSubtree r.params
-          t.addSubtree r.retType
-          t.withTree PragmasU, info: t.addIdent "noinline"
-          t.addEmptyNode()
-          t.withTree StmtsS, info:
-            t.withTree CallS, x.rhs.info:
-              t.bindSym "mapVL"
-              t.addSubtree x.span
-              t.addSubtree count
-              t.addSubtree x.index
-              t.packExpr x, count, x.rhs, true
+  t.withTree CallS, info:
+    t.bindSym "vectorTarget"
+    t.addSymUse sym, info
+  t.withTree kind, info:
+    t.addSymDef sym, info
+    t.addEmptyNode3()
+    t.addSubtree r.params
+    t.addSubtree r.retType
+    t.withTree PragmasU, info: t.addIdent "noinline"
+    t.addEmptyNode()
+    t.withTree StmtsS, info:
+      t.withTree CallS, x.rhs.info:
+        t.bindSym "mapVL"
+        t.addSubtree x.span
+        t.addSubtree count
+        t.addSubtree x.index
+        t.emitExpr x, count, x.rhs, scalablePack

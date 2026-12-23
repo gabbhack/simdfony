@@ -4,8 +4,8 @@ template wrapping(op, signedOp: untyped) {.untyped.} =
   func op*[N: static[int]; T: Lane](a, b: Pack[N, T]): Pack[N, T] {.inline, untyped.} =
     result = default(Pack[N, T])
     for i in 0 ..< N:
-      when T is SomeSignedInt: result.data[i] = signedOp(a.data[i], b.data[i])
-      else: result.data[i] = op(a.data[i], b.data[i])
+      when T is SomeSignedInt: result.data[i] = system.signedOp(a.data[i], b.data[i])
+      else: result.data[i] = system.op(a.data[i], b.data[i])
 
 wrapping(`+`, `+%`)
 wrapping(`-`, `-%`)
@@ -14,7 +14,7 @@ wrapping(`*`, `*%`)
 template binary(op, constraint: untyped) {.untyped.} =
   func op*[N: static[int]; T: constraint](a, b: Pack[N, T]): Pack[N, T] {.inline, untyped.} =
     result = default(Pack[N, T])
-    for i in 0 ..< N: result.data[i] = op(a.data[i], b.data[i])
+    for i in 0 ..< N: result.data[i] = system.op(a.data[i], b.data[i])
 
 binary(`/`, SomeFloat)
 binary(`and`, SomeInteger)
@@ -27,7 +27,13 @@ template unary(op, constraint: untyped) {.untyped.} =
     for i in 0 ..< N: result.data[i] = op(a.data[i])
 
 unary(`not`, SomeInteger)
-unary(`-`, SomeFloat)
+
+# Like the binary operators, bind negation even when the caller provides
+# a float32 overload. The generic body is instantiated in the caller.
+func `-`*[N: static[int]; T: SomeFloat](a: Pack[N, T]): Pack[N, T] {.inline, untyped.} =
+  result = default(Pack[N, T])
+  for i in 0 ..< N: result.data[i] = system.`-`(a.data[i])
+
 unary(abs, SomeFloat)
 unary(sqrt, SomeFloat)
 when defined(nimNativeBackend) and defined(amd64):

@@ -4,6 +4,8 @@ import accelerate, selection
 when scalableKernels: import scalable
 
 when scalableKernels or defined(nimonyPlugin):
+  when defined(arm64):
+    var loopTarget {.importc: "SF_LOOP_TARGET", header: "${path}/loopops.h".}: cstring
   type Register {.importc: "sf_lanes_f32", header: "${path}/loopops.h", bycopy.} = object
   func step(left: int): int {.importc: "sf_step", header: "${path}/loopops.h".}
   func read(n: int; src: ptr float32): Register {.importc: "sf_read", header: "${path}/loopops.h".}
@@ -16,12 +18,13 @@ when scalableKernels or defined(nimonyPlugin):
   func vlNegate*(n: int; a: Register): Register {.importc: "sf_negate", header: "${path}/loopops.h".}
 
 template vectorTarget*(name: untyped) {.untyped.} =
-  when defined(arm64): specialize(name, "SF_LOOP_TARGET")
+  when defined(arm64): specialize(name, loopTarget)
 
 template mapVL*(values: var openArray[float32]; count, item, expression: untyped) {.untyped.} =
   var i = 0
-  while i < values.len:
-    let count = step(values.len - i)
+  let size = system.len(values)
+  while i < size:
+    let count = step(size - i)
     let item = read(count, addr values[i])
     write(count, addr values[i], expression)
     i += count
@@ -32,16 +35,20 @@ template chooseVL*(variable, fixed: untyped) {.untyped.} =
     else: fixed
   else: fixed
 
+template requireFloat32*(lane: typedesc) {.untyped.} =
+  when not (lane is system.float32):
+    {.error: "simdLoop: expected built-in float32".}
+
 # On native the optimizer recognizes simple array loops, but cannot undo
 # explicit Pack construction and copying to recover that loop afterwards.
 const nativeLoop* = defined(nimNativeBackend)
 
 # Below two full 512-bit blocks the baseline path has a much cheaper tail.
-# Only auto-selected simdLoop functions have this freedom: callers of
+# Only simdLoop calls with the default ceiling have this freedom: callers of
 # simdKernel may observe the selected number of lanes.
-template chooseLoop*(span, one, base, mid, wide: untyped): untyped {.untyped.} =
+template chooseLoop*(span, level, one, base, mid, wide: untyped): untyped {.untyped.} =
   when multiX86:
-    if span.len < 32: base
-    else: choose(avx512, one, base, mid, wide)
+    if level == avx512 and system.len(span) < 32: base
+    else: choose(level, one, base, mid, wide)
   else:
-    choose(avx512, one, base, mid, wide)
+    choose(level, one, base, mid, wide)

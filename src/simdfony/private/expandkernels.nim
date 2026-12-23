@@ -7,13 +7,20 @@ import selection
 import accelerate, loopops
 include loopgen
 
-proc laneSize(lane: NifCursor): int =
+# Resolve the spelling and size together, before entering the caller's scope.
+proc bindLane(t: var NifBuilder; lane: NifCursor): int =
   if lane.kind != Ident: return 0
   case lane.identText
-  of "byte", "uint8", "int8": 1
-  of "uint16", "int16": 2
-  of "uint32", "int32", "float32": 4
-  of "uint64", "int64", "float64": 8
+  of "byte", "uint8": t.bindSym "uint8"; 1
+  of "int8": t.bindSym "int8"; 1
+  of "uint16": t.bindSym "uint16"; 2
+  of "int16": t.bindSym "int16"; 2
+  of "uint32": t.bindSym "uint32"; 4
+  of "int32": t.bindSym "int32"; 4
+  of "float32": t.bindSym "float32"; 4
+  of "uint64": t.bindSym "uint64"; 8
+  of "int64": t.bindSym "int64"; 8
+  of "float64": t.bindSym "float64"; 8
   else: 0
 
 proc emitBody(t: var NifBuilder; r: Routine; lane, pack: NifCursor; width: int) =
@@ -44,10 +51,66 @@ proc emitKernel(t: var NifBuilder; kind: NimonyStmt; r: Routine;
     t.addEmptyNode()
     t.emitBody r, lane, pack, width
 
-proc emitCall(t: var NifBuilder; r: Routine; sym: SymId) =
+proc emitInvocation(t: var NifBuilder; r: Routine; sym: SymId) =
   t.withTree CallX, r.name.info:
     t.addSymUse sym, r.name.info
     for p in r.params.children: t.addSubtree asLocal(p).name
+
+proc emitCall(t: var NifBuilder; r: Routine; sym: SymId) =
+  # A mutable reference must be borrowed from its actual call, not from
+  # the surrounding case expression.
+  if r.retType.typeKind == MutT:
+    t.withTree RetS, r.name.info: t.emitInvocation r, sym
+  else:
+    t.emitInvocation r, sym
+
+type
+  EntryKind = enum kernelEntry, loopEntry, cappedEntry, scalableEntry
+  Variants = object
+    one, base, mid, wide, variable: SymId
+
+proc emitChoices(t: var NifBuilder; r: Routine; v: Variants) =
+  t.emitCall r, v.one
+  t.emitCall r, v.base
+  t.emitCall r, v.mid
+  t.emitCall r, v.wide
+
+proc emitEntry(t: var NifBuilder; kind: NimonyStmt; r: Routine; v: Variants;
+               entry: EntryKind; span: NifCursor) =
+  let info = r.name.info
+  t.withTree kind, info:
+    t.addSubtree r.name
+    t.addSubtree r.exported
+    t.addEmptyNode2()
+    if entry == scalableEntry:
+      t.addSubtree r.params
+    else:
+      t.withTree ParamsU, info:
+        for p in r.params.children: t.addSubtree p
+        t.withTree ParamU, info:
+          t.addIdent "simdfonyMax"
+          t.addEmptyNode2()
+          t.bindSym "SimdLevel"
+          if entry == cappedEntry: t.addEmptyNode()
+          else: t.bindSym "avx512"
+    t.addSubtree r.retType
+    t.addEmptyNode2()
+    t.withTree StmtsS, info:
+      t.withTree CallX, info:
+        if entry == scalableEntry:
+          t.bindSym "chooseVL"
+          t.emitCall r, v.variable
+          t.withTree CallX, info:
+            t.bindSym "choose"
+            t.bindSym "avx512"
+            t.emitChoices r, v
+        else:
+          if entry == loopEntry:
+            t.bindSym "chooseLoop"
+            t.addSubtree span
+          else: t.bindSym "choose"
+          t.addIdent "simdfonyMax"
+          t.emitChoices r, v
 
 proc expand(n: NifCursor): NifBuilder =
   var arg = callArgs(n)
@@ -65,8 +128,10 @@ proc expand(n: NifCursor): NifBuilder =
   else:
     laneName.addIdent "float32"
     lane = laneName.snapshot()
-  let size = laneSize(lane)
+  var boundLane = createTree()
+  let size = boundLane.bindLane(lane)
   if size == 0: return errorTree("simdKernel needs a built-in SIMD lane type", lane)
+  lane = boundLane.snapshot()
   if arg.stmtKind != StmtsS: return errorTree("simdKernel expects a routine block", arg)
   var c = arg.firstChild
   if not c.hasMore or c.stmtKind notin {FuncS, ProcS}:
@@ -103,66 +168,36 @@ proc expand(n: NifCursor): NifBuilder =
     body = packLoop(x, pack, r.body)
     r.body = body.snapshot()
 
-  let one = genSym()
-  let base = genSym()
-  let mid = genSym()
-  let wide = genSym()
-  let variable = genSym()
+  let v = Variants(one: genSym(), base: genSym(), mid: genSym(), wide: genSym(), variable: genSym())
   let info = r.name.info
   result = createTree()
   result.withTree StmtsS, info:
-    result.emitKernel kind, r, one, lane, pack, 1
-    result.emitKernel kind, r, base, lane, pack, 16 div size
+    if autoLoop:
+      result.withTree CallS, info:
+        result.bindSym "requireFloat32"
+        result.addSubtree laneName.snapshot()
+    result.emitKernel kind, r, v.one, lane, pack, 1
+    result.emitKernel kind, r, v.base, lane, pack, 16 div size
     result.withTree WhenS, info:
       result.withTree ElifU, info:
         result.bindSym "multiX86"
         result.withTree StmtsS, info:
-          result.emitKernel kind, r, mid, lane, pack, 32 div size, "SF_MID"
-          result.emitKernel kind, r, wide, lane, pack, 64 div size, "SF_WIDE"
-    result.withTree kind, info:
-      result.addSubtree r.name
-      result.addSubtree r.exported
-      result.addEmptyNode2()
-      result.withTree ParamsU, info:
-        for p in r.params.children: result.addSubtree p
-        result.withTree ParamU, info:
-          result.addIdent "simdfonyMax"
-          result.addEmptyNode2()
-          result.bindSym "SimdLevel"
-          if autoLoop: result.addEmptyNode()
-          else: result.bindSym "avx512"
-      result.addSubtree r.retType
-      result.addEmptyNode2()
-      result.withTree StmtsS, info:
-        result.withTree CallX, info:
-          result.bindSym "choose"
-          result.addIdent "simdfonyMax"
-          result.emitCall r, one
-          result.emitCall r, base
-          result.emitCall r, mid
-          result.emitCall r, wide
-
-    # Distinguish an unrestricted call from an explicit ceiling (even
-    # avx512): scalable vectors can be wider than every fixed version.
-    if autoLoop:
-      result.emitVariable kind, r, variable, x, pack
-      result.withTree kind, info:
-        result.addSubtree r.name
-        result.addSubtree r.exported
-        result.addEmptyNode2()
-        result.addSubtree r.params
-        result.addSubtree r.retType
-        result.addEmptyNode2()
-        result.withTree StmtsS, info:
-          result.withTree CallX, info:
-            result.bindSym "chooseVL"
-            result.emitCall r, variable
-            result.withTree CallX, info:
-              result.bindSym "chooseLoop"
-              result.addSubtree x.span
-              result.emitCall r, one
-              result.emitCall r, base
-              result.emitCall r, mid
-              result.emitCall r, wide
+          result.emitKernel kind, r, v.mid, lane, pack, 32 div size, "SF_MID"
+          result.emitKernel kind, r, v.wide, lane, pack, 64 div size, "SF_WIDE"
+    if not autoLoop:
+      result.emitEntry kind, r, v, kernelEntry, pack
+    else:
+      # Only a scalable target needs two overloads: omitting the ceiling
+      # must be distinguishable from explicitly requesting even avx512.
+      result.withTree WhenS, info:
+        result.withTree ElifU, info:
+          result.bindSym "scalableKernels"
+          result.withTree StmtsS, info:
+            result.emitVariable kind, r, v.variable, x, pack
+            result.emitEntry kind, r, v, cappedEntry, x.span
+            result.emitEntry kind, r, v, scalableEntry, x.span
+        result.withTree ElseU, info:
+          result.withTree StmtsS, info:
+            result.emitEntry kind, r, v, loopEntry, x.span
 
 saveTree expand(loadPluginInput())

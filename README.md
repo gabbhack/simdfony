@@ -67,7 +67,7 @@ RUNNER=qemu-aarch64 tools/test.sh neon c --cpu:arm64 --cc:/path/to/arm-cc -d:rel
 ```
 
 A cross-compiler wrapper can be `exec zig cc -target aarch64-linux-musl "$@"`.
-Linux C runs also put buffers against a protected page. Start with a fresh
+Linux native and C runs also put buffers against a protected page. Start with a fresh
 `build/` after changing a C header; Nimony does not track header dependencies.
 
 ## Variable hardware widths (SVE and RVV)
@@ -206,12 +206,21 @@ This import re-exports `simdfony` and `simdfony/dispatch`. The first use of
 on the **build host**. No separate installation, preprocessing or Python.
 Ordinary `import simdfony` and `import simdfony/dispatch` never run it.
 
+The equivalent annotation syntax is also supported:
+
+```nim
+func width*(): int {.simdKernel(float32, V).} = lanes(V)
+```
+
 Use a single module-level `func` or `proc` with a name, plain typed parameters
-(no defaults), and no generics or pragmas. `V` is the name you choose for a
+(no defaults), and no generics or additional pragmas. `V` is the name you choose for a
 local `Pack` type inside its body. The lane argument must be a built-in `Lane`
-spelling or `byte`. Keep width-dependent types out of the signature. The
+spelling or `byte`; it always denotes the built-in type, not a local alias.
+Keep width-dependent types out of the signature. The
 wrapper has the original visibility and an extra trailing parameter
 `simdfonyMax: SimdLevel = avx512`. Its arguments are evaluated once.
+The ceiling applies to this invocation only. Recursive calls and calls to
+other kernels go through their public wrappers and select independently.
 
 Nimony type checks the generated declarations in the caller. The wrapper
 caps the requested level at host capabilities as in `simdfony/dispatch`.
@@ -248,18 +257,22 @@ These are built-in operations, not user-defined overloads. Neighbour accesses,
 calls, captured globals, reductions, index arithmetic and extra statements
 are rejected at compile time. Use `simdKernel` for more general algorithms.
 
-On the C backend the plugin emits `simdMap` specializations. For an uncapped
-amd64 call with fewer than 32 elements it uses the baseline 128-bit loop
-directly, avoiding CPU dispatch and the wide partial block. Explicit ceilings
-and `simdKernel` are not subject to this heuristic. On the native backend,
-validated loops without floating-point literals keep their array form for
-Arkham's vectorizer. Expressions with literals retain the explicit pack path:
-the pinned vectorizer can otherwise broadcast an incorrect constant. For
+On the C backend the plugin emits `simdMap` specializations. Ordinary builds
+have a single wrapper with a default `avx512` ceiling: `let callback = affine`
+works and `callback(samples, 2'f32, 1'f32, simd128)` passes an explicit level.
+For fewer than 32 elements on amd64 with the default ceiling (omitted or
+explicit), it uses the baseline 128-bit loop to avoid dispatch and a wide
+partial block. Lower ceilings and `simdKernel` skip this heuristic. On native,
+small literal-free expressions keep their array form for Arkham's vectorizer.
+Larger expressions and literals retain explicit packs: the pinned vectorizer
+can run out of registers or broadcast an incorrect constant. For
 native performance prefer scalar parameters to literals. Not every loop
 is vectorized (e.g. division can stay scalar).
 
-A second overload without a ceiling uses a scalable loop on
-SVE or RVV with `-d:simdfonyScalable`. Only the active lanes are loaded and
+Only `-d:simdfonyScalable` builds on SVE or RVV use two overloads. For a
+callback, disambiguate with an explicit type, e.g.
+`let cb: proc(xs: var openArray[float32]; a, b: float32; cap: SimdLevel) = affine`.
+Without a ceiling a scalable loop runs. Only the active lanes are loaded and
 stored. Even an explicit `avx512` ceiling selects fixed-width dispatch, since
 a variable-length vector can be wider than 512 bits. If SVE is disabled the
 same binary falls back to fixed width. The plugin binds typed intrinsics in

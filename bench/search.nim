@@ -1,7 +1,11 @@
-## Linux x86-64, C backend. Cycle through absent and late-match needles.
+## Linux amd64 and native arm64. Cycle through absent and late-match needles.
 import simdfony, simdfony/dispatch, std/[syncio, assertions]
-proc now(): float64 {.importc: "sf_now", header: "${path}/reference.h".}
-func sse2(p: ptr byte; n: int; k: byte): int {.importc: "sf_sse2", header: "${path}/reference.h".}
+when defined(nimNativeBackend):
+  import std/monotimes
+  proc now(): float64 = float64(ticks(getMonoTime())) * 1.0e-9
+else:
+  proc now(): float64 {.importc: "sf_now", header: "${path}/reference.h".}
+  func sse2(p: ptr byte; n: int; k: byte): int {.importc: "sf_sse2", header: "${path}/reference.h".}
 func simple(data: openArray[byte]; key: byte): int {.noinline.} =
   for i in 0 ..< data.len:
     if data[i] == key: return i
@@ -28,8 +32,9 @@ proc run(n, rounds: int) =
   let host = detectSimd()
   echo "length: ", n, " target: ", host
   measure("Nimony loop", x, rounds, k, simple(x, k))
-  measure("manual SSE2", x, rounds, k, sse2(addr x[0], n, k))
-  measure("static 128", x, rounds, k, findByte(U8x16, x, k))
+  when not defined(nimNativeBackend):
+    measure("manual SSE2", x, rounds, k, sse2(addr x[0], n, k))
+  measure("static default", x, rounds, k, findByte(x, k))
   measure("dispatched", x, rounds, k, findByte(host, x, k))
 run(65, 200000)
 run(4099, 10000)

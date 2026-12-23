@@ -2,6 +2,7 @@
 ## N is the number of lanes (1..64), never a byte count. default is all-zero.
 import std/[math, assertions]
 import simdfony/private/accelerate
+when nativeWords: import simdfony/private/wordbytes
 
 type
   Lane* = uint8 | int8 | uint16 | int16 | uint32 | int32 | uint64 | int64 | float32 | float64

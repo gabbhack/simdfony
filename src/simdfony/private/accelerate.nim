@@ -5,3 +5,6 @@ const accelerateBytes* = not defined(simdfonyScalar) and not defined(nimNativeBa
 when accelerateBytes:
   func compareBytes*(a, b: ptr byte; n: int; ge: cint): uint64
     {.importc: "sf_compare", header: "${path}/bytes.h".}
+
+const nativeWords* = defined(nimNativeBackend) and not defined(simdfonyScalar) and
+  (defined(amd64) or defined(arm64))

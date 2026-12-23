@@ -36,17 +36,26 @@ unary(round, SomeFloat)
 func andNot*[N: static[int]; T: SomeInteger](a, b: Pack[N, T]): Pack[N, T] {.inline.} =
   a and not b
 
-template comparison(name, op, byteMode: untyped) {.untyped.} =
+# All six unsigned comparisons reduce to `==` or `>=` with optional
+# operand exchange and mask inversion. Invert only the active lane bits.
+template comparison(name, op, left, right, mode, invert: untyped) {.untyped.} =
   func name*[N: static[int]; T: Lane](a, b: Pack[N, T]): Mask[N] {.inline, untyped.} =
-    when accelerateBytes and T is uint8 and byteMode >= 0 and N >= 16 and N <= 64:
-      return Mask[N](bits: compareBytes(addr a.data[0], addr b.data[0], N, byteMode))
-    result = default(Mask[N])
-    for i in 0 ..< N:
-      if op(a.data[i], b.data[i]): result.bits = result.bits or (1'u64 shl i)
+    when T is uint8 and N <= 64 and ((accelerateBytes and N >= 16) or (nativeWords and N >= 8)):
+      var raw = 0'u64
+      when nativeWords:
+        raw = compareWords(left.data, right.data, mode == 1)
+      else:
+        raw = compareBytes(addr left.data[0], addr right.data[0], N, mode)
+      when invert: result = Mask[N](bits: lowBits(N) xor raw)
+      else: result = Mask[N](bits: raw)
+    else:
+      result = default(Mask[N])
+      for i in 0 ..< N:
+        if op(a.data[i], b.data[i]): result.bits = result.bits or (1'u64 shl i)
 
-comparison(eq, `==`, 0)
-comparison(ne, `!=`, -1)
-comparison(lt, `<`, -1)
-comparison(le, `<=`, -1)
-comparison(gt, `>`, -1)
-comparison(ge, `>=`, 1)
+comparison(eq, `==`, a, b, 0, false)
+comparison(ne, `!=`, a, b, 0, true)
+comparison(lt, `<`, a, b, 1, true)
+comparison(le, `<=`, b, a, 1, false)
+comparison(gt, `>`, b, a, 1, true)
+comparison(ge, `>=`, a, b, 1, false)

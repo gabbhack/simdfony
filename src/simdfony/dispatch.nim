@@ -76,11 +76,11 @@ template choose(level, one, base, mid, wide: untyped): untyped {.untyped.} =
     else: base
 
 func findByte*(level: SimdLevel; x: openArray[byte]; k: byte): int =
-  choose(level, findByte(Pack[1, byte], x, k), findByte(U8x16, x, k), find32(x, k), find64(x, k))
+  choose(level, findByte(Pack[1, byte], x, k), findByte(x, k), find32(x, k), find64(x, k))
 func countByte*(level: SimdLevel; x: openArray[byte]; k: byte): int =
-  choose(level, countByte(Pack[1, byte], x, k), countByte(U8x16, x, k), count32(x, k), count64(x, k))
+  choose(level, countByte(Pack[1, byte], x, k), countByte(x, k), count32(x, k), count64(x, k))
 func isAscii*(level: SimdLevel; x: openArray[byte]): bool =
-  choose(level, isAscii(Pack[1, byte], x), isAscii(U8x16, x), ascii32(x), ascii64(x))
+  choose(level, isAscii(Pack[1, byte], x), isAscii(x), ascii32(x), ascii64(x))
 func dot*(level: SimdLevel; x, y: openArray[float32]): float32 {.requires: x.len == y.len.} =
   choose(level, dot(Pack[1, float32], x, y), dot(x, y), dot32(x, y), dot64(x, y))
 func axpy*(level: SimdLevel; y: var openArray[float32]; x: openArray[float32]; a: float32) {.requires: x.len == y.len.} =

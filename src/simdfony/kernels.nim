@@ -1,6 +1,8 @@
 ## Statically specialized kernels. Input and output of axpy must be disjoint
 ## or the same span. For a partially overlapping input take a copy first.
 import simdfony/[vectors, concepts]
+import simdfony/private/accelerate
+when nativeWords: import simdfony/private/wordbytes
 const nativeVectors = defined(nimNativeBackend) and defined(release) and not defined(simdfonyScalar) and
   (defined(amd64) or defined(arm64))
 when nativeVectors:
@@ -42,9 +44,15 @@ func dot*[V: Float32Vector](t: typedesc[V]; x, y: openArray[float32]): float32
     result += x[i] * y[i]
     inc i
 
-func findByte*(xs: openArray[byte]; key: byte): int = findByte(U8s, xs, key)
-func countByte*(xs: openArray[byte]; key: byte): int = countByte(U8s, xs, key)
-func isAscii*(xs: openArray[byte]): bool = isAscii(U8s, xs)
+func findByte*(xs: openArray[byte]; key: byte): int =
+  when nativeWords: wordFind(xs, key)
+  else: findByte(U8s, xs, key)
+func countByte*(xs: openArray[byte]; key: byte): int =
+  when nativeWords: wordCount(xs, key)
+  else: countByte(U8s, xs, key)
+func isAscii*(xs: openArray[byte]): bool =
+  when nativeWords: wordAscii(xs)
+  else: isAscii(U8s, xs)
 func dot*(x, y: openArray[float32]): float32 {.requires: x.len == y.len.} =
   when nativeVectors: nativeDot(x, y)
   else: dot(F32s, x, y)

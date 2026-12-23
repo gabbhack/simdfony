@@ -42,13 +42,13 @@ No external code generator, plugin executable or pre-build step is required.
 | `nimony c` amd64 / arm64 | 128 | SSE2 / NEON |
 | `nimony c --cpu:x86v3 -d:simdfonyV3` | 256 | AVX2 |
 | `nimony c --cc:/path/to/v4-cc -d:simdfonyV4` | 512 | compiler wrapper adding `-march=x86-64-v4` |
-| `nimony n -d:release` amd64 / arm64 | 128 | direct SSE / NEON `dot` and `axpy` |
+| `nimony n -d:release` amd64 / arm64 | 128 | SSE / NEON `dot` and `axpy`, word-parallel byte kernels |
 | `-d:simdfonyScalar` | 128 | reference loops, compiler auto-vectorization still possible |
 
 Static flags set requirements for the **whole program**. The library definitions
 select preferred pack sizes; the C compiler's actual feature macros select
 instructions. Smaller targets split wide packs. The explicit C intrinsics are
-for `uint8` equality and unsigned `>=`; arithmetic uses compiler vectorization.
+for all six `uint8` comparisons; arithmetic uses compiler vectorization.
 Other ops can be scalar. Debug native avoids an allocator limitation in the
 pinned compiler. Neither C intrinsics nor `nimony n` require a patched compiler.
 `nimony l/j/w` are not supported targets; `tools/wasm.sh` tests the SIMD128
@@ -115,7 +115,7 @@ use the explicit `loadPart`/`firstN` interface. See [tests](tests/blocks.nim).
 ## Measuring a kernel
 
 On Linux x86-64, compare an ordinary Nimony search, hand-written SSE2, a
-static 16-byte specialization and a runtime-selected search on the same buffers:
+static default specialization and a runtime-selected search on the same buffers:
 
 ```sh
 mkdir -p build
@@ -128,3 +128,10 @@ warm-up, with a checked checksum. Three of four keys are absent; one is at
 the last byte. The working set is reused. This is not a cache-cold benchmark
 or a prediction of which width is best for every length. In particular,
 dispatch and tail costs can dominate very short spans.
+
+On Linux amd64/arm64, use `nimony n -d:release --path:src -o:./build/bench-native bench/search.nim`
+to measure the same search without the C-only SSE2 control.
+Both native modes use **SWAR**, not a vector ISA, for the default byte kernels
+and byte comparisons: operate on eight bytes in a `uint64` and process the tail
+without reading past the end. This relies on little-endian unaligned word loads
+on the two native targets. `-d:simdfonyScalar` disables the fast paths.

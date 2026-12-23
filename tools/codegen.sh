@@ -45,3 +45,10 @@ for id in 2 3; do
   objdump -d -Mintel --disassemble="$name" "$exe" >"$exe-$id.s"
   grep -m1 -E "v(mul|fmadd[0-9]+)ps .*$reg" "$exe-$id.s"
 done
+
+exe="$PWD/build/cg-half"
+"${NIMONY:-nimony}" c -d:release --cc:gcc --path:src --nimcache:"$exe.cache" \
+  --cpu:x86v3 -d:simdfonyV3 --silentMake -o:"$exe" tests/half.nim
+objdump -d -Mintel "$exe" >"$exe.s"
+grep -m1 -E 'vcvtph2ps +ymm' "$exe.s"
+grep -m1 -E 'vcvtps2ph .*ymm' "$exe.s"

@@ -61,3 +61,23 @@ whole functions; it never synthesizes names by parsing source text.
 [example](../README.md#in-place-transforms)). The supplied identifier names
 the input pack. Use a stable, mutable slice; the block must not resize or
 otherwise invalidate it. `simdfony/dispatch` is an explicit separate import.
+
+### IEEE 754 binary16 storage
+
+```nim
+let bits = load(U16x8, input, 0)   # 8 binary16 encodings in native byte order
+let v = fromHalfBits(bits)         # F32x8
+let scaled = v * splat(F32x8, 2'f32)
+store(output, 0, toHalfBits(scaled))
+```
+
+`fromHalfBits` and `toHalfBits` also accept individual `uint16` and `float32`
+values. Do arithmetic in float32; `+` on two `U16x8` values still adds integers.
+The conversion uses round-to-nearest, ties-to-even (overflow to signed infinity),
+preserves signed zeros and subnormals, and quiets NaNs, retaining sign and high
+payload bits. Assume the default IEEE floating point environment (including on
+Arm: no alternate half mode, flush-to-zero, default-NaN mode or enabled traps).
+Hardware paths can set floating-point status flags. Scalar overloads, native,
+`simdfonyScalar` and non-accelerated lanes use the integer implementation.
+The C backend uses F16C on static x86 v3/v4 targets with `__F16C__` and NEON on
+AArch64. This is a storage conversion, not native half-precision computation.

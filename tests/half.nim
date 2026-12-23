@@ -1,0 +1,62 @@
+import simdfony, std/[assertions, syncio]
+
+func asBits(x: float32): uint32 =
+  result = 0'u32
+  copyMem(cast[pointer](addr result), cast[pointer](addr x), 4)
+
+proc exhaustive() =
+  for blockId in 0 ..< 4096:
+    let input = iota(U16x16) + splat(U16x16, uint16(blockId * 16))
+    let full = fromHalfBits(input)
+    let back = toHalfBits(full)
+    for j in 0 ..< 16:
+      var h = input[j]
+      assert asBits(full[j]) == asBits(fromHalfBits(h))
+      if (h and 0x7fff'u16) > 0x7c00'u16: h = h or 0x200'u16
+      assert back[j] == h
+      assert toHalfBits(full[j]) == h
+
+func asFloat(u: uint32): float32 =
+  result = 0'f32
+  copyMem(cast[pointer](addr result), cast[pointer](addr u), 4)
+
+proc rounding() =
+  # Every positive adjacent pair has a midpoint representable in binary32.
+  # 65536 is the virtual upper neighbour at the overflow threshold.
+  for i in 0 ..< 0x7c00:
+    let h = uint16(i)
+    let next = h + 1'u16
+    let lo = fromHalfBits(h)
+    let hi = if next == 0x7c00'u16: 65536'f32 else: fromHalfBits(next)
+    assert hi > lo
+    let middle = (lo + hi) * 0.5'f32
+    let below = asFloat(asBits(middle) - 1'u32)
+    let above = asFloat(asBits(middle) + 1'u32)
+    let tie = if (i and 1) == 0: h else: next
+    let input = [below, middle, above, lo, -below, -middle, -above, -lo]
+    let expected = [h, tie, next, h, h or 0x8000'u16, tie or 0x8000'u16,
+                    next or 0x8000'u16, h or 0x8000'u16]
+    let v = toHalfBits(load(F32x8, input, 0))
+    for j in 0 ..< 8:
+      assert v[j] == expected[j]
+      assert toHalfBits(input[j]) == expected[j]
+
+proc special() =
+  assert asBits(fromHalfBits(0x8000'u16)) == 0x80000000'u32
+  assert asBits(fromHalfBits(1'u16)) == 0x33800000'u32
+  assert fromHalfBits(0x3c00'u16) == 1'f32
+  assert fromHalfBits(0xfbff'u16) == -65504'f32
+  assert asBits(fromHalfBits(0xfc00'u16)) == 0xff800000'u32
+  let words = [0x7f800001'u32, 0xffbfffff'u32, 0x7f7fffff'u32, 1'u32, 0x80000001'u32]
+  let input = reinterpret(Pack[5, float32], load(Pack[5, uint32], words, 0))
+  let v = toHalfBits(input)
+  assert v[0] == 0x7e00'u16 and v[1] == 0xffff'u16 and v[2] == 0x7c00'u16
+  assert v[3] == 0'u16 and v[4] == 0x8000'u16
+  let decoded = fromHalfBits(v)
+  assert asBits(decoded[4]) == 0x80000000'u32
+  assert fromHalfBits(toHalfBits(splat(Pack[1, float32], 2'f32)))[0] == 2'f32
+
+exhaustive()
+rounding()
+special()
+echo "half ok"

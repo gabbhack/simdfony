@@ -11,6 +11,7 @@ simdKernel(int32, V):
     x[0] += lanes(V)
     return x[0]
 
+func `==`(x, y: int32): bool = false
 func len(x: openArray[float32]): int = 2
 func `-`(x: float32): float32 = 23'f32
 func `+`(x, y: float32): float32 = 23'f32

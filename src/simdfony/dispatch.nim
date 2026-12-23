@@ -32,7 +32,7 @@ when multiX86:
       let blocks = x.len div width
       var sum = 0'f32
       if blocks != 0: sum = product(addr x[0], addr y[0], blocks)
-      for i in blocks * width ..< x.len: sum += x[i] * y[i]
+      for i in blocks * width ..< x.len: sum = sum + x[i] * y[i]
       sum
 
   # Reuse the portable loop. The comparison and the whole surrounding loop

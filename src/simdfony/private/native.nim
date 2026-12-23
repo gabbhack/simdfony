@@ -49,5 +49,5 @@ func nativeDot*(x, y: openArray[float32]): float32 {.requires: x.len == y.len.} 
   else:
     result = 0'f32
   while i < n:
-    result += x[i] * y[i]
+    result = result + x[i] * y[i]
     inc i

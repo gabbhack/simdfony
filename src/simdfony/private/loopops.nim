@@ -37,7 +37,7 @@ template mapVL*(values: var openArray[float32]; count, item, expression: untyped
 
 template chooseVL*(variable, fixed: untyped) {.untyped.} =
   when scalableKernels:
-    if hasVectors() != 0: variable
+    if hasVectors(): variable
     else: fixed
   else: fixed
 

@@ -5,6 +5,7 @@ func `<`(a, b: byte): bool = system.`<`(cast[int8](a), cast[int8](b))
 func `<=`(a, b: byte): bool = system.`<=`(cast[int8](a), cast[int8](b))
 func `==`(a, b: byte): bool = system.`==`(a or 32'u8, b or 32'u8)
 func `not`(a: byte): byte = 0
+func `xor`(a, b: uint64): uint64 = 0'u64
 func `shr`(a: byte; n: int): byte = 0
 func abs(x: float32): float32 = 52'f32
 func sqrt(x: float32): float32 = 52'f32

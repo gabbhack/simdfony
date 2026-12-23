@@ -20,5 +20,5 @@ template dotLoop(t, x, y: untyped) {.untyped.} =
     i += w
   result = reduceAdd(acc)
   while i < x.len:
-    result += x[i] * y[i]
+    result = result + x[i] * y[i]
     inc i

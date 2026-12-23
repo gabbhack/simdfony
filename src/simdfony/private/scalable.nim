@@ -2,7 +2,10 @@
 ## even the address of element zero on a zero-length openArray.
 import std/assertions
 
-func hasVectors*(): cint {.importc: "sf_has_vectors", header: "${path}/scalable.h".}
+func vectorSupport(): cint {.importc: "sf_has_vectors", header: "${path}/scalable.h".}
+# Keep the C integer comparison out of untyped client-side templates.
+func hasVectors*(): bool {.inline.} = vectorSupport() != 0
+
 func vectorBytes*(): int {.importc: "sf_vector_bytes", header: "${path}/scalable.h".}
 func scan(p: ptr byte; n: int; k: byte; count, high: cint): int
     {.importc: "sf_scan", header: "${path}/scalable.h".}

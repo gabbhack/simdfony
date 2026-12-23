@@ -42,6 +42,15 @@ proc rounding() =
       assert toHalfBits(input[j]) == expected[j]
 
 proc special() =
+  # Check the binary32 result before a round trip can quiet the NaN.
+  assert asBits(fromHalfBits(0x7c01'u16)) == 0x7fc02000'u32
+  # F16C processes 8 + 4 + 1 lanes. Each block needs distinct inputs.
+  let mixed = iota(Pack[13, uint16]) + splat(Pack[13, uint16], 0x3c00'u16)
+  let floats = fromHalfBits(mixed)
+  let roundTrip = toHalfBits(floats)
+  for i in 0 ..< 13:
+    assert asBits(floats[i]) == asBits(fromHalfBits(mixed[i]))
+    assert roundTrip[i] == mixed[i]
   assert asBits(fromHalfBits(0x8000'u16)) == 0x80000000'u32
   assert asBits(fromHalfBits(1'u16)) == 0x33800000'u32
   assert fromHalfBits(0x3c00'u16) == 1'f32

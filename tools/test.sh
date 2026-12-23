@@ -35,14 +35,17 @@ suite() {
   local name=$1; shift
   local cases=() src actual
   for src in "${test_cases[@]}"; do cases+=("tests/$src.nim"); done
-  cases+=(examples/search.nim examples/runtime.nim)
+  cases+=(examples/search.nim examples/runtime.nim examples/affine.nim examples/loop.nim)
   for src in "${cases[@]}"; do
     local exe="$PWD/build/$name-${src%/*}-$(basename "$src" .nim)"
     echo "$name: $src"
     "$n" "$@" --silentMake --path:src --nimcache:"$exe.cache" -o:"$exe" "$src"
     if [[ $src == examples/*.nim ]]; then
       actual=$(${RUNNER:-} "$exe")
-      [[ $actual == 2 ]]
+      case $src in
+        examples/affine.nim|examples/loop.nim) [[ $actual == 7.0 ]] ;;
+        *) [[ $actual == 2 ]] ;;
+      esac
     else
       ${RUNNER:-} "$exe"
     fi

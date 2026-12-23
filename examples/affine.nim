@@ -2,8 +2,8 @@ import simdfony/multiversion, std/syncio
 
 simdKernel(float32, V):
   func affine*(samples: var openArray[float32]; gain, bias: float32) =
-    let scale = splat(V, gain)
-    let offset = splat(V, bias)
+    let scale = V.splat(gain)
+    let offset = V.splat(bias)
     simdMap(V, samples, x):
       x * scale + offset
 

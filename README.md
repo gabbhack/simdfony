@@ -312,7 +312,9 @@ directly. The same script is used by GitHub Actions for PRs and pushes to main.
 `tools/headers.sh` also compiles ARM without NEON and runs a big-endian ARM
 mask test (`QEMU_ARM_BE` overrides `qemu-aarch64_be`). If `clang-15` or
 `aarch64-linux-gnu-gcc-12` is on PATH it checks the baseline FP16 headers
-with those compilers too.
+with those compilers too. A separate Debian 12 job runs `tools/compat.sh`
+with **both** compilers required. It checks that GCC rejects fixed SVE widths
+in an otherwise baseline build and retains a runtime width when scalable.
 It does not assume AVX2, AVX-512 or FP16 on the host. A failing check aborts
 CI; instruction checks on unsupported hardware compile but never run that ISA.
 

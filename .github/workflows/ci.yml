@@ -27,3 +27,17 @@ jobs:
           echo "$PWD/.tools/zig" >> "$GITHUB_PATH"
       - name: Native, C, sanitizers, assembly, dispatch, WebAssembly, SVE and RVV
         run: tools/ci.sh
+  compiler-compatibility:
+    runs-on: ubuntu-24.04
+    container: debian:bookworm-slim
+    timeout-minutes: 10
+    steps:
+      - name: Install Clang 15 and AArch64 GCC 12
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends git ca-certificates clang-15 gcc-12-aarch64-linux-gnu libc6-dev-arm64-cross
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check FP16 and fixed versus scalable SVE targets
+        run: tools/compat.sh

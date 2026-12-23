@@ -6,9 +6,18 @@
 /* The scalable registers are strictly local. No sizeless values pass through
    the Nimony ABI. In scan, both mode flags are constants at the call site. */
 #if defined(__aarch64__)
-/* A constant svcntb() can disagree with the actual predicated load width. */
+/* A constant svcntb() can disagree with the actual predicated load width.
+   GCC exposes SVE_BITS only inside an SVE target, even when the baseline
+   TU specifies -msve-vector-bits=256. Restore the caller's target below. */
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC target("+sve")
+#endif
 #if defined(__ARM_FEATURE_SVE_BITS) && __ARM_FEATURE_SVE_BITS > 0
 #error "simdfonyScalable requires -msve-vector-bits=scalable"
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
 #endif
 /* Target just these functions; the rest of the application remains baseline. */
 #if defined(__clang__)

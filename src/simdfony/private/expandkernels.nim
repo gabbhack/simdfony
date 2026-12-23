@@ -34,13 +34,17 @@ proc emitBody(t: var NifBuilder; r: Routine; lane, pack: NifCursor; width: int) 
         t.addSubtree lane
     for s in r.body.children: t.addSubtree s
 
+type KernelTarget = enum baseline, mid, wide
+
 proc emitKernel(t: var NifBuilder; kind: NimonyStmt; r: Routine;
-                sym: SymId; lane, pack: NifCursor; width: int; target = "") =
-  if target.len != 0:
+                sym: SymId; lane, pack: NifCursor; width: int; target = baseline) =
+  case target
+  of baseline: discard
+  of mid, wide:
     t.withTree CallS, r.name.info:
       t.bindSym "specialize"
       t.addSymUse sym, r.name.info
-      if target == "SF_MID": t.bindSym "midTarget"
+      if target == mid: t.bindSym "midTarget"
       else: t.bindSym "wideTarget"
   t.withTree kind, r.name.info:
     t.addSymDef sym, r.name.info
@@ -220,8 +224,8 @@ proc expand(n: NifCursor): NifBuilder =
       result.withTree ElifU, info:
         result.bindSym "multiX86"
         result.withTree StmtsS, info:
-          result.emitKernel kind, r, v.mid, lane, pack, 32 div size, "SF_MID"
-          result.emitKernel kind, r, v.wide, lane, pack, 64 div size, "SF_WIDE"
+          result.emitKernel kind, r, v.mid, lane, pack, 32 div size, mid
+          result.emitKernel kind, r, v.wide, lane, pack, 64 div size, wide
     if not autoLoop:
       result.emitEntry kind, wrapper, v, kernelEntry, pack
     else:

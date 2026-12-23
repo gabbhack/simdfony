@@ -14,7 +14,8 @@ func detectSimd*(): SimdLevel =
     of 64: avx512
     of 32: avx2
     else: simd128
-  elif (defined(arm64) or defined(amd64)) and not defined(simdfonyScalar): simd128
+  elif not defined(simdfonyScalar) and (defined(arm64) or defined(amd64) or
+      (defined(riscv64) and defined(simdfonyScalable))): simd128
   else: scalar
 
 func supported*(ceiling: SimdLevel): SimdLevel {.inline.} =

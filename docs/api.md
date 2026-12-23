@@ -81,3 +81,11 @@ Hardware paths can set floating-point status flags. Scalar overloads, native,
 `simdfonyScalar` and non-accelerated lanes use the integer implementation.
 The C backend uses F16C on static x86 v3/v4 targets with `__F16C__` and NEON on
 AArch64. This is a storage conversion, not native half-precision computation.
+
+### Scalable kernels
+
+`scalableBytes()` is the current byte width of the **default kernels** on a
+[scalable build](../README.md#variable-hardware-widths-sve-and-rvv), or zero
+when unavailable. It is not a valid replacement for `lanes(V)`. In particular,
+the vector length can be thread-specific on Linux SVE. Do not cache it as an
+ABI constant. The returned width is not used to size any public pack or mask.

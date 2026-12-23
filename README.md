@@ -69,6 +69,39 @@ A cross-compiler wrapper can be `exec zig cc -target aarch64-linux-musl "$@"`.
 Linux C runs also put buffers against a protected page. Start with a fresh
 `build/` after changing a C header; Nimony does not track header dependencies.
 
+## Variable hardware widths (SVE and RVV)
+
+`-d:simdfonyScalable` on the **C backend** enables vector-length agnostic
+versions of the five default kernels: `findByte`, `countByte`, `isAscii`, `dot`
+and `axpy`. `scalableBytes()` reports the current byte width or zero for a
+non-scalable path. Widths greater than 64 bytes are supported: scalable
+predicates and registers never need to fit a fixed `Pack` or `Mask`.
+
+* AArch64 Linux: build with a baseline compiler supporting the SVE intrinsics
+  and per-function target attributes. A `getauxval(AT_HWCAP)` check precedes
+  the first SVE instruction. If SVE is absent the ordinary arm64 paths run.
+  Do **not** enable SVE globally: doing so loses the baseline guarantee and
+  some compilers assume power-of-two lengths for unrelated vectorized loops.
+* RISC-V Linux: the toolchain must enable V including FP32 (e.g. `rv64gcv`).
+  This is a static target; **the whole binary requires V**. RVV advances by
+  the *returned* VL, not a constant, with tail-undisturbed dot accumulators.
+* Both use predicated loads/stores or a bounded VL even on the last block.
+  Their reductions can change order; do not expect bitwise-identical floats.
+  `simdfonyScalar` takes priority. Explicit `Pack` overloads, `SimdLevel`
+  ceilings and plugin-generated kernels retain fixed logical widths.
+
+Run `tools/scalable.sh` with Zig, LLVM objdump and QEMU user mode (overrides:
+`ZIG`, `LLVM_OBJDUMP`, `QEMU_ARM`, `QEMU_RV`). It generates baseline Arm and V
+cross-compiler wrappers in `build/`, checks the machine code and runs actual
+Nimony applications with several vector lengths and with SVE disabled.
+For example, after running the script:
+
+```sh
+nimony c --cpu:arm64 --cc:"$PWD/build/sve-cc" -d:simdfonyScalable \
+  -d:release --path:src -o:./build/search-arm examples/search.nim
+qemu-aarch64 -cpu max,sve=off ./build/search-arm
+```
+
 ## Optional runtime dispatch
 
 Use `import simdfony/dispatch` for the extra overloads. For example:

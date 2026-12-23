@@ -52,3 +52,23 @@ proc numeric() =
   echo "numeric checks ok"
 bytes()
 numeric()
+echo "scalable bytes: ", scalableBytes()
+
+# Cross multiple full vectors even on a 2048-bit SVE implementation.
+proc longTails() =
+  var x, y = default(array[521, float32])
+  var text = default(array[521, byte])
+  for n in 1 .. 521:
+    for i in 0 ..< n:
+      x[i] = 2'f32
+      y[i] = 1'f32
+      text[i] = 127'u8
+    text[n-1] = 128'u8
+    let data = text.toOpenArray(0, n-1)
+    assert findByte(data, 128'u8) == n-1 and countByte(data, 127'u8) == n-1
+    assert not isAscii(data)
+    let input = x.toOpenArray(0, n-1)
+    assert dot(input, y.toOpenArray(0, n-1)) == float32(2*n)
+    axpy(y.toOpenArray(0, n-1), input, 4'f32)
+    for i in 0 ..< n: assert y[i] == 9'f32
+longTails()

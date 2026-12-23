@@ -8,3 +8,7 @@ when accelerateBytes:
 
 const nativeWords* = defined(nimNativeBackend) and not defined(simdfonyScalar) and
   (defined(amd64) or defined(arm64))
+
+const scalableKernels* = defined(simdfonyScalable) and not defined(simdfonyScalar)
+when scalableKernels and (defined(nimNativeBackend) or not (defined(arm64) or defined(riscv64))):
+  {.error: "simdfonyScalable requires the C backend targeting arm64 or riscv64".}

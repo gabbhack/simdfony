@@ -3,6 +3,14 @@
 import simdfony/[vectors, concepts]
 import simdfony/private/accelerate
 when nativeWords: import simdfony/private/wordbytes
+when scalableKernels: import simdfony/private/scalable
+
+func scalableBytes*(): int {.inline.} =
+  ## Current hardware width in bytes, or zero when scalable kernels are off.
+  when scalableKernels:
+    if hasVectors() != 0: return vectorBytes()
+  0
+
 const nativeVectors = defined(nimNativeBackend) and defined(release) and not defined(simdfonyScalar) and
   (defined(amd64) or defined(arm64))
 when nativeVectors:
@@ -45,17 +53,29 @@ func dot*[V: Float32Vector](t: typedesc[V]; x, y: openArray[float32]): float32
     inc i
 
 func findByte*(xs: openArray[byte]; key: byte): int =
+  when scalableKernels:
+    if hasVectors() != 0: return scalableFind(xs, key)
   when nativeWords: wordFind(xs, key)
   else: findByte(U8s, xs, key)
 func countByte*(xs: openArray[byte]; key: byte): int =
+  when scalableKernels:
+    if hasVectors() != 0: return scalableCount(xs, key)
   when nativeWords: wordCount(xs, key)
   else: countByte(U8s, xs, key)
 func isAscii*(xs: openArray[byte]): bool =
+  when scalableKernels:
+    if hasVectors() != 0: return scalableAscii(xs)
   when nativeWords: wordAscii(xs)
   else: isAscii(U8s, xs)
 func dot*(x, y: openArray[float32]): float32 {.requires: x.len == y.len.} =
+  when scalableKernels:
+    if hasVectors() != 0: return scalableDot(x, y)
   when nativeVectors: nativeDot(x, y)
   else: dot(F32s, x, y)
 func axpy*(y: var openArray[float32]; x: openArray[float32]; a: float32) {.requires: x.len == y.len.} =
+  when scalableKernels:
+    if hasVectors() != 0:
+      scalableAxpy(y, x, a)
+      return
   when nativeVectors: nativeAxpy(y, x, a)
   else: axpy(F32s, y, x, a)

@@ -83,22 +83,33 @@ proc parseLoop(r: Routine; x: var LoopParts): string =
   if not x.valid(x.rhs): return "use only span[i], parameters, f32 literals and + - * /"
   ""
 
-proc packExpr(t: var NifBuilder; x: LoopParts; pack, n: NifCursor) =
+proc packExpr(t: var NifBuilder; x: LoopParts; pack, n: NifCursor; variable = false) =
   case n.exprKind
   of AtX: t.addSubtree x.index
-  of ParX: t.packExpr x, pack, n.firstChild
+  of ParX: t.packExpr x, pack, n.firstChild, variable
   of PrefixX, InfixX:
     t.withTree CallX, n.info:
-      case n.firstChild.identText
-      of "+": t.bindSym "+"
-      of "-": t.bindSym "-"
-      of "*": t.bindSym "*"
-      else: t.bindSym "/"
-      t.packExpr x, pack, n.childAt(1)
-      if n.exprKind == InfixX: t.packExpr x, pack, n.childAt(2)
+      if variable:
+        case n.firstChild.identText
+        of "+": t.bindSym "vlPlus"
+        of "-":
+          if n.exprKind == PrefixX: t.bindSym "vlNegate"
+          else: t.bindSym "vlMinus"
+        of "*": t.bindSym "vlTimes"
+        else: t.bindSym "vlRatio"
+        t.addSubtree pack # active lane count, not a type
+      else:
+        case n.firstChild.identText
+        of "+": t.bindSym "+"
+        of "-": t.bindSym "-"
+        of "*": t.bindSym "*"
+        else: t.bindSym "/"
+      t.packExpr x, pack, n.childAt(1), variable
+      if n.exprKind == InfixX: t.packExpr x, pack, n.childAt(2), variable
   else:
     t.withTree CallX, n.info:
-      t.bindSym "splat"
+      if variable: t.bindSym "vlFill"
+      else: t.bindSym "splat"
       t.addSubtree pack
       t.addSubtree n
 
@@ -111,3 +122,30 @@ proc packLoop(x: LoopParts; pack: NifCursor): NifBuilder =
       result.addSubtree x.span
       result.addSubtree x.index
       result.packExpr x, pack, x.rhs
+
+proc emitVariable(t: var NifBuilder; kind: NimonyStmt; r: Routine;
+                  sym: SymId; x: LoopParts; count: NifCursor) =
+  # The same fresh name used for the fixed-width type is available here
+  # for the number of active lanes. Neither ever leaves its specialization.
+  let info = r.name.info
+  t.withTree WhenS, info:
+    t.withTree ElifU, info:
+      t.bindSym "scalableKernels"
+      t.withTree StmtsS, info:
+        t.withTree CallS, info:
+          t.bindSym "vectorTarget"
+          t.addSymUse sym, info
+        t.withTree kind, info:
+          t.addSymDef sym, info
+          t.addEmptyNode3()
+          t.addSubtree r.params
+          t.addSubtree r.retType
+          t.withTree PragmasU, info: t.addIdent "noinline"
+          t.addEmptyNode()
+          t.withTree StmtsS, info:
+            t.withTree CallS, x.rhs.info:
+              t.bindSym "mapVL"
+              t.addSubtree x.span
+              t.addSubtree count
+              t.addSubtree x.index
+              t.packExpr x, count, x.rhs, true

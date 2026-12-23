@@ -73,7 +73,8 @@ Linux C runs also put buffers against a protected page. Start with a fresh
 
 `-d:simdfonyScalable` on the **C backend** enables vector-length agnostic
 versions of the five default kernels: `findByte`, `countByte`, `isAscii`, `dot`
-and `axpy`. `scalableBytes()` reports the current byte width or zero for a
+and `axpy`, as well as `simdLoop` functions called without an explicit level.
+`scalableBytes()` reports the current byte width or zero for a
 non-scalable path. Widths greater than 64 bytes are supported: scalable
 predicates and registers never need to fit a fixed `Pack` or `Mask`.
 
@@ -88,7 +89,7 @@ predicates and registers never need to fit a fixed `Pack` or `Mask`.
 * Both use predicated loads/stores or a bounded VL even on the last block.
   Their reductions can change order; do not expect bitwise-identical floats.
   `simdfonyScalar` takes priority. Explicit `Pack` overloads, `SimdLevel`
-  ceilings and plugin-generated kernels retain fixed logical widths.
+  ceilings and explicit `simdKernel` functions retain fixed logical widths.
 
 Run `tools/scalable.sh` with Zig, LLVM objdump and QEMU user mode (overrides:
 `ZIG`, `LLVM_OBJDUMP`, `QEMU_ARM`, `QEMU_RV`). It generates baseline Arm and V
@@ -235,7 +236,14 @@ calls, captured globals, reductions, index arithmetic and extra statements
 are rejected at compile time. Use `simdKernel` for more general algorithms.
 
 The plugin generates `simdMap` and the same fixed-width specializations as
-`simdKernel`. Ordinary imports stay plugin-free. Floating-point contraction
+`simdKernel`. A second overload without a ceiling uses a scalable loop on
+SVE or RVV with `-d:simdfonyScalable`. Only the active lanes are loaded and
+stored. Even an explicit `avx512` ceiling selects fixed-width dispatch, since
+a variable-length vector can be wider than 512 bits. If SVE is disabled the
+same binary falls back to fixed width. The plugin binds typed intrinsics in
+the NIF tree; it does not interpolate identifiers or expressions in C.
+
+Ordinary imports stay plugin-free. Floating-point contraction
 may differ between targets; like `simdMap`, the fixed-width tail may compute
 on padded lanes. Do not use this API with trapping FP exceptions.
 

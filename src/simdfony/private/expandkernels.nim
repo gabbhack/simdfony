@@ -4,6 +4,7 @@
 import plugins
 import ".." / vectors
 import selection
+import accelerate, loopops
 include loopgen
 
 proc laneSize(lane: NifCursor): int =
@@ -99,6 +100,7 @@ proc expand(n: NifCursor): NifBuilder =
   let base = genSym()
   let mid = genSym()
   let wide = genSym()
+  let variable = genSym()
   let info = r.name.info
   result = createTree()
   result.withTree StmtsS, info:
@@ -120,7 +122,8 @@ proc expand(n: NifCursor): NifBuilder =
           result.addIdent "simdfonyMax"
           result.addEmptyNode2()
           result.bindSym "SimdLevel"
-          result.bindSym "avx512"
+          if autoLoop: result.addEmptyNode()
+          else: result.bindSym "avx512"
       result.addSubtree r.retType
       result.addEmptyNode2()
       result.withTree StmtsS, info:
@@ -131,5 +134,28 @@ proc expand(n: NifCursor): NifBuilder =
           result.emitCall r, base
           result.emitCall r, mid
           result.emitCall r, wide
+
+    # Distinguish an unrestricted call from an explicit ceiling (even
+    # avx512): scalable vectors can be wider than every fixed version.
+    if autoLoop:
+      result.emitVariable kind, r, variable, x, pack
+      result.withTree kind, info:
+        result.addSubtree r.name
+        result.addSubtree r.exported
+        result.addEmptyNode2()
+        result.addSubtree r.params
+        result.addSubtree r.retType
+        result.addEmptyNode2()
+        result.withTree StmtsS, info:
+          result.withTree CallX, info:
+            result.bindSym "chooseVL"
+            result.emitCall r, variable
+            result.withTree CallX, info:
+              result.bindSym "choose"
+              result.bindSym "avx512"
+              result.emitCall r, one
+              result.emitCall r, base
+              result.emitCall r, mid
+              result.emitCall r, wide
 
 saveTree expand(loadPluginInput())

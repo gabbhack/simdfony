@@ -6,43 +6,16 @@ const nativeVectors = defined(nimNativeBackend) and defined(release) and not def
 when nativeVectors:
   import simdfony/private/native
 
+include private/byteloops
+
 func findByte*[M: SearchMask; V: ByteVector[M]](t: typedesc[V]; xs: openArray[byte]; key: byte): int =
-  ## Return the first matching zero-based index, or -1.
-  let w = lanes(t)
-  let needle = splat(t, key)
-  var i = 0
-  while i <= xs.len - w:
-    let j = firstTrue(eq(load(t, xs, i), needle))
-    if j >= 0: return i + j
-    i += w
-  while i < xs.len:
-    if xs[i] == key: return i
-    inc i
-  return -1
+  findLoop(t, xs, key, eq)
 
 func countByte*[M: SearchMask; V: ByteVector[M]](t: typedesc[V]; xs: openArray[byte]; key: byte): int =
-  let w = lanes(t)
-  let needle = splat(t, key)
-  result = 0
-  var i = 0
-  while i <= xs.len - w:
-    result += countTrue(eq(load(t, xs, i), needle))
-    i += w
-  while i < xs.len:
-    if xs[i] == key: inc result
-    inc i
+  countLoop(t, xs, key, eq)
 
 func isAscii*[M: SearchMask; V: ByteVector[M]](t: typedesc[V]; xs: openArray[byte]): bool =
-  let w = lanes(t)
-  let limit = splat(t, 128'u8)
-  var i = 0
-  while i <= xs.len - w:
-    if any(ge(load(t, xs, i), limit)): return false
-    i += w
-  while i < xs.len:
-    if xs[i] >= 128: return false
-    inc i
-  return true
+  asciiLoop(t, xs, ge)
 
 func axpy*[V: Float32Vector](t: typedesc[V]; y: var openArray[float32]; x: openArray[float32]; a: float32)
     {.requires: x.len == y.len.} =

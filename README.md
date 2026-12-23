@@ -67,3 +67,29 @@ RUNNER=qemu-aarch64 tools/test.sh neon c --cpu:arm64 --cc:/path/to/arm-cc -d:rel
 A cross-compiler wrapper can be `exec zig cc -target aarch64-linux-musl "$@"`.
 Linux C runs also put buffers against a protected page. Start with a fresh
 `build/` after changing a C header; Nimony does not track header dependencies.
+
+## Optional runtime dispatch
+
+Use `import simdfony/dispatch` for the extra overloads. For example:
+
+```nim
+import simdfony/dispatch
+let data = [1'u8, 2'u8, 3'u8]
+let host = detectSimd()
+let found = findByte(host, data, 3'u8)
+```
+
+Pass a level first to `findByte`, `countByte`, `isAscii`, `dot` or `axpy`.
+It is an **upper bound**: `supported(avx512)` returns at most the host level.
+`scalar` requests a one-lane loop, not a ban on compiler auto-vectorization.
+The static overloads in `simdfony` do not dispatch. Wide logical types alone
+never constitute permission to execute a hardware instruction.
+
+For one redistributable x86 binary use `nimony c -d:release` and a baseline
+C toolchain and runtime. Do not pass global `-march=native`, `--cpu:x86v3`
+or link against a runtime requiring newer hardware. The x86 dispatcher caches
+a CPUID + XCR0 check, then branches **outside** the loop. Its AVX2 and
+AVX-512F/BW entry points have per-function C target attributes. On arm64 and
+native the ceiling is `simd128`; the actual backend of each operation is as
+above. Other platforms fall back to `scalar`. Test the x86-64 binary against
+Nehalem and Haswell using `tools/dispatch.sh` (Zig and QEMU user mode).

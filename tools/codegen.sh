@@ -21,3 +21,14 @@ inspect() {
 inspect native n
 inspect sse2 c --cc:gcc
 inspect avx2 c --cc:gcc --cpu:x86v3 -d:simdfonyV3
+# Verify the named kernels rather than an unrelated vectorized loop.
+exe="$PWD/build/cg-runtime"
+"${NIMONY:-nimony}" c -d:release --cc:gcc --path:src --nimcache:"$exe.cache" \
+  --silentMake -o:"$exe" tests/runtime.nim
+for width in 32 64; do
+  name=$(nm "$exe" | awk -v prefix="^find${width}_" '$3 ~ prefix {print $3}' | head -1)
+  [[ -n "$name" ]]
+  reg=ymm; if [[ $width == 64 ]]; then reg=zmm; fi
+  objdump -d -Mintel --disassemble="$name" "$exe" >"$exe-$width.s"
+  grep -m1 -E "vpcmpeqb .*$reg" "$exe-$width.s"
+done

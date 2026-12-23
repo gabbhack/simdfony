@@ -1,4 +1,4 @@
-import simdfony, std/[assertions, syncio]
+import simdfony, simdfony/dispatch, std/[assertions, syncio]
 {.compile: "guard.c".}
 proc allocGuard(): ptr UncheckedArray[byte] {.importc: "sf_guard_alloc".}
 proc freeGuard(p: ptr UncheckedArray[byte]) {.importc: "sf_guard_free".}
@@ -9,6 +9,9 @@ proc main() =
     assert findByte(x, 1'u8) == -1
     assert countByte(x, 0'u8) == n
     assert isAscii(x)
+    assert findByte(avx2, x, 1'u8) == -1
+    assert countByte(avx512, x, 0'u8) == n
+    assert isAscii(avx512, x)
     let part = loadPart(U8x64, x, 0)
     assert part.count == min(64, n)
     storePart(x, 0, part.value, part.count)

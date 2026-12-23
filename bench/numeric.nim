@@ -1,6 +1,6 @@
 ## In-place x <- x * gain + bias. Alternate bias so passes depend on all
 ## preceding results and each pair adds exactly 1 even with FP contraction.
-import simdfony/multiversion, std/[syncio, assertions]
+import simdfony/multiversion, std/[syncio, assertions, volatile]
 when defined(nimNativeBackend):
   import std/monotimes
   proc now(): float64 = float64(ticks(getMonoTime())) * 1.0e-9
@@ -52,19 +52,24 @@ template measure(name, data, rounds, bias, operation: untyped) {.untyped.} =
       let elapsed = now() - start
       if trial != 0: samples[trial-1] = elapsed
       for i in 0 ..< data.len:
-        assert data[i] == float32((i mod 127) + (rounds div 2))
+        if data[i] != float32((i mod 127) + (rounds div 2)):
+          failedAssertImpl("numeric benchmark result mismatch")
     echo name, " (ns/pass): ", median(samples) * 1.0e9 / float64(rounds)
 
 proc run(n, rounds: int) =
-  assert (rounds and 1) == 0
+  if (rounds and 1) != 0: failedAssertImpl("expected an even pass count")
+  # Read once outside the timed region. Without this, GCC can fold only
+  # some implementations into a subtraction rather than a multiply-add.
+  var slope = -1'i32
+  let gain = float32(volatileLoad(addr slope))
   var data = newSeq[float32](n)
   echo "length: ", n, " target: ", detectSimd()
-  measure("Nimony loop", data, rounds, b, plain(data, -1'f32, b))
+  measure("Nimony loop", data, rounds, b, plain(data, gain, b))
   when defined(amd64) and not defined(nimNativeBackend):
-    measure("manual SSE2", data, rounds, b, manual(addr data[0], n, -1'f32, b))
-  measure("static simdMap", data, rounds, b, fixed(data, -1'f32, b))
-  measure("simdKernel + simdMap", data, rounds, b, mapped(data, -1'f32, b))
-  measure("simdLoop", data, rounds, b, lifted(data, -1'f32, b))
+    measure("manual SSE2", data, rounds, b, manual(addr data[0], n, gain, b))
+  measure("static simdMap", data, rounds, b, fixed(data, gain, b))
+  measure("simdKernel + simdMap", data, rounds, b, mapped(data, gain, b))
+  measure("simdLoop", data, rounds, b, lifted(data, gain, b))
 
 run(17, 100000)
 run(4099, 1000)

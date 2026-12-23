@@ -22,7 +22,8 @@ template measure(name, data, rounds, needle, operation: untyped) {.untyped.} =
         let needle = byte(252 + (j and 3))
         checksum += operation
       let elapsed = now() - start
-      assert checksum == (data.len-4) * (rounds div 4)
+      if checksum != (data.len-4) * (rounds div 4):
+        failedAssertImpl("search benchmark checksum mismatch")
       if trial > 0 and elapsed < best: best = elapsed
     echo name, " (ns/scan): ", best * 1.0e9 / float64(rounds)
 

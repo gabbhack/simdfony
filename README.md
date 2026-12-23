@@ -164,6 +164,8 @@ Run `tools/bench.sh` for native and C release builds. The [numeric
 benchmark](bench/numeric.nim) compares an ordinary loop, static `simdMap`,
 `simdKernel` with `simdMap`, `simdLoop` and (on amd64 C) explicit SSE2. It
 reports median ns per in-place pass, five timed trials after a warm-up.
+The gain is loaded once with a volatile read outside timing to prevent
+constant folding into subtraction in only some implementations.
 Every pass uses the previous output: alternate `-x` and `-x + 1` so the exact
 result after each pair is `x + 1`. All elements are checked outside the timer.
 These are warm-buffer measurements, not guarantees about speedup.
@@ -178,7 +180,8 @@ nimony c -d:release --path:src -o:./build/bench bench/search.nim
 ```
 
 Results are nanoseconds per full scan, best of three timed runs after one
-warm-up, with a checked checksum. Three of four keys are absent; one is at
+warm-up, with a checked checksum. Checks in both benchmarks remain active
+with `-d:noAssertions`. Three of four keys are absent; one is at
 the last byte. The working set is reused. This is not a cache-cold benchmark
 or a prediction of which width is best for every length. In particular,
 dispatch and tail costs can dominate very short spans.

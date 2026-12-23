@@ -85,8 +85,33 @@ proc expressions() =
     sum = sum - part.value.reduceAdd
   assert sum == 9'f32 and calls == 2
 
+proc controlFlow() =
+  # Skipping the first pack must advance; breaking in the second must not
+  # resume at the tail. Test both direct and destructured tuple access.
+  let xs = [1'u8, 2'u8, 3'u8, 4'u8, 5'u8, 6'u8, 7'u8]
+  var visited = 0
+  for offset, v, active in xs.packs(Pack[3, byte]):
+    inc visited
+    assert visited <= 2 and offset == (visited - 1) * 3
+    assert active.all and v[0] == xs[offset]
+    if offset == 0: continue
+    break
+  assert visited == 2
+  var total = 0
+  for part in xs.fullPacks(Pack[3, byte]):
+    if part.offset == 0: continue
+    inc total, int(part.value.reduceAdd)
+  assert total == 15
+  var first = -1
+  for i in U8x64.fromBitMask(0x8000000000000001'u64).trueLanes:
+    if i == 0: continue
+    first = i
+    break
+  assert first == 63
+
 checkMasks()
 checkValues()
 slices()
 expressions()
+controlFlow()
 echo "iteration ok"

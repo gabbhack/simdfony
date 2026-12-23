@@ -1,5 +1,5 @@
 ## Linux amd64 and native arm64. Cycle through absent and late-match needles.
-import simdfony, simdfony/dispatch, std/[syncio, assertions]
+import simdfony, simdfony/dispatch, std/[syncio, assertions, volatile]
 when defined(nimNativeBackend):
   import std/monotimes
   proc now(): float64 = float64(ticks(getMonoTime())) * 1.0e-9
@@ -27,7 +27,11 @@ template measure(name, data, rounds, needle, operation: untyped) {.untyped.} =
       if trial > 0 and elapsed < best: best = elapsed
     echo name, " (ns/scan): ", best * 1.0e9 / float64(rounds)
 
-proc run(n, rounds: int) =
+proc run(length, rounds: int) =
+  # Keep the same runtime length for all contenders. Otherwise GCC clones
+  # and unrolls the noinline SSE2 reference for each constant buffer size.
+  var requested = length
+  let n = volatileLoad(addr requested)
   var x = newSeq[byte](n)
   for i in 0 ..< n: x[i] = byte(i mod 251)
   x[n-1] = 255'u8

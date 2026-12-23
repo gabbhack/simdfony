@@ -1,63 +1,82 @@
-## Expand once at module scope. Clients call real, constrained overloads;
-## their operands are never substituted into a loop or evaluated twice.
-template wrapping(op, signedOp: untyped) {.untyped.} =
-  func op*[N: static[int]; T: Lane](a, b: Pack[N, T]): Pack[N, T] {.inline, untyped.} =
+## Only scalar primitives need deferred overload resolution on this Nimony.
+## Keep indexing, iteration and calls to private helpers in checked generics:
+## even a client with its own `[]` or `..<` must get the same lane semantics.
+template wrapping(op, laneOp, signedOp: untyped) {.untyped.} =
+  func laneOp[T: Lane](a, b: T): T {.inline, untyped.} =
+    when T is SomeSignedInt: system.signedOp(a, b)
+    else: system.op(a, b)
+  func op*[N: static[int]; T: Lane](a, b: Pack[N, T]): Pack[N, T] {.inline.} =
+    result = default(Pack[N, T])
+    for i in 0 ..< N: result.data[i] = laneOp(a.data[i], b.data[i])
+
+wrapping(`+`, laneAdd, `+%`)
+wrapping(`-`, laneSub, `-%`)
+wrapping(`*`, laneMul, `*%`)
+
+template binary(op, laneOp, constraint: untyped) {.untyped.} =
+  func laneOp[T: constraint](a, b: T): T {.inline, untyped.} = system.op(a, b)
+  func op*[N: static[int]; T: constraint](a, b: Pack[N, T]): Pack[N, T] {.inline.} =
+    result = default(Pack[N, T])
+    for i in 0 ..< N: result.data[i] = laneOp(a.data[i], b.data[i])
+
+binary(`/`, laneDiv, SomeFloat)
+binary(`and`, laneAnd, SomeInteger)
+binary(`or`, laneOr, SomeInteger)
+binary(`xor`, laneXor, SomeInteger)
+
+func laneNot[T: SomeInteger](a: T): T {.inline, untyped.} = system.`not`(a)
+func `not`*[N: static[int]; T: SomeInteger](a: Pack[N, T]): Pack[N, T] {.inline.} =
+  result = default(Pack[N, T])
+  for i in 0 ..< N: result.data[i] = laneNot(a.data[i])
+
+# Resolve math overloads at definition time with concrete float operands.
+template unary(op: untyped) {.untyped.} =
+  func op*[N: static[int]; T: SomeFloat](a: Pack[N, T]): Pack[N, T] {.inline.} =
     result = default(Pack[N, T])
     for i in 0 ..< N:
-      when T is SomeSignedInt: result.data[i] = system.signedOp(a.data[i], b.data[i])
-      else: result.data[i] = system.op(a.data[i], b.data[i])
+      when T is float32: result.data[i] = T(op(float32(a.data[i])))
+      else: result.data[i] = T(op(float64(a.data[i])))
 
-wrapping(`+`, `+%`)
-wrapping(`-`, `-%`)
-wrapping(`*`, `*%`)
-
-template binary(op, constraint: untyped) {.untyped.} =
-  func op*[N: static[int]; T: constraint](a, b: Pack[N, T]): Pack[N, T] {.inline, untyped.} =
-    result = default(Pack[N, T])
-    for i in 0 ..< N: result.data[i] = system.op(a.data[i], b.data[i])
-
-binary(`/`, SomeFloat)
-binary(`and`, SomeInteger)
-binary(`or`, SomeInteger)
-binary(`xor`, SomeInteger)
-
-template unary(op, constraint: untyped) {.untyped.} =
-  func op*[N: static[int]; T: constraint](a: Pack[N, T]): Pack[N, T] {.inline, untyped.} =
-    result = default(Pack[N, T])
-    for i in 0 ..< N: result.data[i] = op(a.data[i])
-
-unary(`not`, SomeInteger)
-
-# Like the binary operators, bind negation even when the caller provides
-# a float32 overload. The generic body is instantiated in the caller.
-func `-`*[N: static[int]; T: SomeFloat](a: Pack[N, T]): Pack[N, T] {.inline, untyped.} =
-  result = default(Pack[N, T])
-  for i in 0 ..< N: result.data[i] = system.`-`(a.data[i])
-
-unary(abs, SomeFloat)
-unary(sqrt, SomeFloat)
+unary(`-`)
+unary(abs)
+unary(sqrt)
 when defined(nimNativeBackend) and defined(amd64):
   include rounding
 else:
-  unary(floor, SomeFloat)
-  unary(ceil, SomeFloat)
-  unary(round, SomeFloat)
+  unary(floor)
+  unary(ceil)
+  unary(round)
 
 func andNot*[N: static[int]; T: SomeInteger](a, b: Pack[N, T]): Pack[N, T] {.inline.} =
   a and not b
 
+# Do not call even system.!=, > or >=: these are templates that expand
+# unqualified ==, < or <= at the call site. Preserve unordered NaN behavior.
+func laneEq[T: Lane](a, b: T): bool {.inline, untyped.} = system.`==`(a, b)
+func laneLt[T: Lane](a, b: T): bool {.inline, untyped.} = system.`<`(a, b)
+func laneLe[T: Lane](a, b: T): bool {.inline, untyped.} = system.`<=`(a, b)
+func laneNe[T: Lane](a, b: T): bool {.inline.} = not laneEq(a, b)
+func laneGt[T: Lane](a, b: T): bool {.inline.} = laneLt(b, a)
+func laneGe[T: Lane](a, b: T): bool {.inline.} = laneLe(b, a)
+
+# Only instantiated for bytes. The type checker does not narrow T inside
+# `when T is uint8` in the checked comparison below.
+func byteMask[N: static[int]; T: Lane](a, b: Pack[N, T]; ge: bool): uint64 {.inline.} =
+  when T is uint8:
+    when nativeWords:
+      let x = cast[ptr array[N, byte]](addr a.data)
+      let y = cast[ptr array[N, byte]](addr b.data)
+      when arkhamSse2 and N >= 16: result = compareRegisters(x[], y[], ge)
+      else: result = compareWords(x[], y[], ge)
+    elif accelerateBytes:
+      result = compareBytes(cast[ptr byte](addr a.data[0]), cast[ptr byte](addr b.data[0]), N, cint(ge))
+
 # All six unsigned comparisons reduce to `==` or `>=` with optional
 # operand exchange and mask inversion. Invert only the active lane bits.
-template comparison(name, op, left, right, mode, invert: untyped) {.untyped.} =
-  func name*[N: static[int]; T: Lane](a, b: Pack[N, T]): Mask[N] {.inline, untyped.} =
-    when T is uint8 and N <= 64 and ((accelerateBytes and N >= 16) or (nativeWords and N >= 8)):
-      var raw = 0'u64
-      when arkhamSse2 and N >= 16:
-        raw = compareRegisters(left.data, right.data, mode == 1)
-      elif nativeWords:
-        raw = compareWords(left.data, right.data, mode == 1)
-      else:
-        raw = compareBytes(addr left.data[0], addr right.data[0], N, mode)
+template comparison(name, op, left, right, ge, invert: untyped) {.untyped.} =
+  func name*[N: static[int]; T: Lane](a, b: Pack[N, T]): Mask[N] {.inline.} =
+    when T is uint8 and ((accelerateBytes and N >= 16) or (nativeWords and N >= 8)):
+      let raw = byteMask(left, right, ge)
       when invert: result = Mask[N](bits: lowBits(N) xor raw)
       else: result = Mask[N](bits: raw)
     else:
@@ -65,9 +84,9 @@ template comparison(name, op, left, right, mode, invert: untyped) {.untyped.} =
       for i in 0 ..< N:
         if op(a.data[i], b.data[i]): result.bits = result.bits or (1'u64 shl i)
 
-comparison(eq, `==`, a, b, 0, false)
-comparison(ne, `!=`, a, b, 0, true)
-comparison(lt, `<`, a, b, 1, true)
-comparison(le, `<=`, b, a, 1, false)
-comparison(gt, `>`, b, a, 1, true)
-comparison(ge, `>=`, a, b, 1, false)
+comparison(eq, laneEq, a, b, false, false)
+comparison(ne, laneNe, a, b, false, true)
+comparison(lt, laneLt, a, b, true, true)
+comparison(le, laneLe, b, a, true, false)
+comparison(gt, laneGt, b, a, true, true)
+comparison(ge, laneGe, a, b, true, false)

@@ -22,16 +22,14 @@ func integralBits(bits: uint64; fractionBits, bias: int; mode: RoundMode): uint6
     return base + unit
   base
 
-template integralLane(name, F, U, precision, bias: untyped) {.untyped.} =
-  func name(x: F; mode: RoundMode): F {.inline.} =
-    let word = cast[U](x)
-    result = cast[F](U(integralBits(uint64(word), precision, bias, mode)))
-
-integralLane(integral, float32, uint32, 23, 127)
-integralLane(integral, float64, uint64, 52, 1023)
+func integral[T: SomeFloat](x: T; mode: RoundMode): T {.inline.} =
+  when T is float32:
+    result = cast[T](uint32(integralBits(uint64(cast[uint32](x)), 23, 127, mode)))
+  else:
+    result = cast[T](integralBits(cast[uint64](x), 52, 1023, mode))
 
 template integralPack(op, mode: untyped) {.untyped.} =
-  func op*[N: static[int]; T: SomeFloat](a: Pack[N, T]): Pack[N, T] {.inline, untyped.} =
+  func op*[N: static[int]; T: SomeFloat](a: Pack[N, T]): Pack[N, T] {.inline.} =
     result = default(Pack[N, T])
     for i in 0 ..< N: result.data[i] = integral(a.data[i], mode)
 

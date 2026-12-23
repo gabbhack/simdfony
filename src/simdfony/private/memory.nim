@@ -8,7 +8,7 @@ func splat*[N: static[int]; T: Lane](_: typedesc[Pack[N, T]]; k: T): Pack[N, T] 
   result = default(Pack[N, T])
   for i in 0 ..< N: result.data[i] = k
 
-func iota*[N: static[int]; T: Lane](_: typedesc[Pack[N, T]]): Pack[N, T] {.inline, untyped.} =
+func iota*[N: static[int]; T: Lane](_: typedesc[Pack[N, T]]): Pack[N, T] {.inline.} =
   result = default(Pack[N, T])
   for i in 0 ..< N: result.data[i] = T(i)
 

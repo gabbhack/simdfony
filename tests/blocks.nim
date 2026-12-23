@@ -1,5 +1,7 @@
 import simdfony, std/[assertions, syncio]
 
+func len(x: openArray[byte]): int = 2
+
 proc amplify(values: var openArray[float32]; factor: float32) =
   let gain = splat(F32s, factor)
   simdMap(F32s, values, sample):

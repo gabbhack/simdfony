@@ -25,9 +25,18 @@ build() {
   "$objdump" -d "build/$isa-kernels" >"build/$isa-kernels.s"
   # The second simdLoop in userloops contains all five operators. Isolate
   # its variable-width specialization from unrelated auto-vectorized code.
-  "$objdump" -d "build/$isa-multiversion" | awk '
-    /^[0-9a-f]+ </ { printBody = ($0 ~ /<tmp_9_use.*>:/) }
-    printBody' >"build/$isa-expression.s"
+  # LLVM 18 labels individual RVV instructions with <.L0 >. A label is
+  # not a function boundary; use the address and size of each ELF function.
+  local addr size binary="build/$isa-multiversion"
+  "$objdump" -t "$binary" >"$binary.symbols"
+  while read -r addr size; do
+    "$objdump" -d --start-address="0x$addr" --stop-address="$((16#$addr + 16#$size))" "$binary"
+  done < <(awk '$3=="F" && $4==".text" && $NF ~ /^tmp_9_use/ {print $1,$5}' \
+    "$binary.symbols") >"build/$isa-expression.s"
+  if [[ ! -s build/$isa-expression.s ]]; then
+    echo "Missing $isa user loop in $binary.symbols" >&2
+    exit 1
+  fi
 }
 check() {
   local isa=$1 runner=$2 cpu=$3 bytes=$4

@@ -209,7 +209,37 @@ force inlining of callees or guarantee a particular instruction sequence.
 Expect extra build time and code size. See [example](examples/affine.nim),
 [other kernels](tests/deps/userkernels.nim) and [cross-module tests](tests/multiversion.nim).
 
-### Reproducing CI
+## Vectorizing a scalar loop (optional plugin)
+
+```nim
+import simdfony/multiversion
+
+simdLoop:
+  func affine*(xs: var openArray[float32]; gain, bias: float32) =
+    for i in 0 ..< xs.len:
+      xs[i] = xs[i] * gain + bias
+
+var samples = [1'f32, 2'f32, 3'f32]
+affine(samples, 2'f32, 1'f32)          # [3, 5, 7]
+affine(samples, 2'f32, 1'f32, simd128) # explicit ceiling
+```
+
+[simdLoop](examples/loop.nim) accepts a single `func` or `proc` returning
+nothing, without defaults, generics or pragmas. Its first parameter must be
+`var openArray[float32]`, followed by zero or more `float32` parameters.
+It checks the exact full-span range shown above, with one write to the current
+element. The RHS may use that element repeatedly, scalar parameters, `f32`
+literals, parentheses, unary minus and binary `+ - * /`. Names may vary.
+These are built-in operations, not user-defined overloads. Neighbour accesses,
+calls, captured globals, reductions, index arithmetic and extra statements
+are rejected at compile time. Use `simdKernel` for more general algorithms.
+
+The plugin generates `simdMap` and the same fixed-width specializations as
+`simdKernel`. Ordinary imports stay plugin-free. Floating-point contraction
+may differ between targets; like `simdMap`, the fixed-width tail may compute
+on padded lanes. Do not use this API with trapping FP exceptions.
+
+## Reproducing CI
 
 On Linux x86-64, install Git, curl, xz, a C build toolchain (including GCC 12+
 for AVX-512 FP16 inspection), binutils, Clang, LLVM, Node and QEMU user-mode

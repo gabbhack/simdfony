@@ -1,3 +1,4 @@
+import deps/userloops
 import simdfony, simdfony/dispatch, std/[assertions, syncio]
 {.compile: "guard.c".}
 proc allocGuard(): ptr UncheckedArray[byte] {.importc: "sf_guard_alloc".}
@@ -29,9 +30,10 @@ proc main() =
     var y = dst.toOpenArray(64-n, 63)
     assert dot(x, y) == float32(n * 6)
     axpy(y, x, -1'f32)
+    linear(y, 3'f32, 2'f32)
     for i in 0 ..< 64:
       if i < 64-n: assert dst[i] == 3'f32
-      else: assert dst[i] == 1'f32
+      else: assert dst[i] == 5'f32
   freeGuard(q)
   freeGuard(p)
   echo "guard page ok"

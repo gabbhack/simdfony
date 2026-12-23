@@ -1,5 +1,5 @@
 import std/[syncio, assertions]
-import simdfony/dispatch, deps/userkernels
+import simdfony/dispatch, deps/userkernels, deps/userloops
 
 func lanes16(level: SimdLevel): int =
   case level
@@ -33,3 +33,24 @@ assert data[0] == 3'f32 and data[1] == 5'f32
 assert howWide() == lanes16(detectSimd())
 for level in scalar .. avx512: check(level)
 echo "plugin lanes: ", howWide()
+
+
+proc testLoops(level: SimdLevel) =
+  var x = default(array[261, float32])
+  for n in 0 .. 259:
+    for i in 0 ..< x.len: x[i] = float32(i)
+    linear(x.toOpenArray(1, n), 3'f32, 1'f32, level)
+    nested(x.toOpenArray(1, n), 2'f32, 3'f32, level)
+    for i in 0 ..< x.len:
+      let v = float32(i*3+1)
+      let expected = if i > 0 and i <= n: -(v*v - 2'f32)/4'f32 else: float32(i)
+      assert x[i] == expected
+    constant(x.toOpenArray(1, n), level)
+    for i in 0 ..< x.len:
+      let expected = if i > 0 and i <= n: 3.25'f32 else: float32(i)
+      assert x[i] == expected
+
+for level in scalar .. avx512: testLoops(level)
+linear(data, 4'f32, -1'f32)
+assert data[0] == 11'f32 and data[1] == 19'f32
+echo "loop plugin ok"

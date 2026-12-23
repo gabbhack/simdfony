@@ -39,11 +39,15 @@ exe="$PWD/build/cg-plugin"
 "${NIMONY:-nimony}" c -d:release --cc:gcc --path:src --nimcache:"$exe.cache" \
   --silentMake -o:"$exe" tests/multiversion.nim
 for id in 2 3; do
-  name=$(nm "$exe" | awk -v prefix="^tmp_${id}_use" '$3 ~ prefix {print $3; exit}')
-  [[ -n "$name" ]]
   reg=ymm; if [[ $id == 3 ]]; then reg=zmm; fi
-  objdump -d -Mintel --disassemble="$name" "$exe" >"$exe-$id.s"
-  grep -m1 -E "v(mul|fmadd[0-9]+)ps .*$reg" "$exe-$id.s"
+  # Two modules start with the same specialization: hand-written simdMap
+  # (userkernels) and the simdLoop lift (userloops). Check both functions.
+  mapfile -t names < <(nm "$exe" | awk -v prefix="^tmp_${id}_use" '$3 ~ prefix {print $3}')
+  [[ ${#names[@]} == 2 ]]
+  for name in "${names[@]}"; do
+    objdump -d -Mintel --disassemble="$name" "$exe" >"$exe-$name.s"
+    grep -m1 -E "v(mul|fmadd[0-9]+)ps .*$reg" "$exe-$name.s"
+  done
 done
 
 exe="$PWD/build/cg-half"

@@ -6,6 +6,7 @@ mkdir -p build
 n=${NIMONY:-nimony}
 for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
   case $f in
+    *loop*) expect='simdLoop:' ;;
     *badBody*) expect='undeclared identifier: V' ;;
     *badLane*) expect='built-in SIMD lane' ;;
     *badName*) expect='conflicting simdKernel parameter' ;;

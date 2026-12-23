@@ -4,6 +4,7 @@
 import plugins
 import ".." / vectors
 import selection
+include loopgen
 
 proc laneSize(lane: NifCursor): int =
   if lane.kind != Ident: return 0
@@ -48,19 +49,28 @@ proc emitCall(t: var NifBuilder; r: Routine; sym: SymId) =
 
 proc expand(n: NifCursor): NifBuilder =
   var arg = callArgs(n)
-  let lane = arg
+  let autoLoop = n.arity(2)
+  if not autoLoop and not n.arity(4): return errorTree("expected a kernel block", n)
+  var lane = arg
+  var pack = arg
+  var laneName = createTree()
+  var packName = createTree()
+  if not autoLoop:
+    skip arg
+    pack = arg
+    if pack.kind != Ident: return errorTree("expected an identifier for the pack", pack)
+    skip arg
+  else:
+    laneName.addIdent "float32"
+    lane = laneName.snapshot()
   let size = laneSize(lane)
   if size == 0: return errorTree("simdKernel needs a built-in SIMD lane type", lane)
-  skip arg
-  let pack = arg
-  if pack.kind != Ident: return errorTree("expected an identifier for the pack", pack)
-  skip arg
   if arg.stmtKind != StmtsS: return errorTree("simdKernel expects a routine block", arg)
   var c = arg.firstChild
   if not c.hasMore or c.stmtKind notin {FuncS, ProcS}:
     return errorTree("expected one func or proc", arg)
   let kind = c.stmtKind
-  let r = asRoutine(c)
+  var r = asRoutine(c)
   skip c
   if c.hasMore: return errorTree("expected one func or proc", c)
   if r.name.kind != Ident or r.typevars.kind != DotToken or r.pragmas.kind != DotToken or
@@ -70,8 +80,20 @@ proc expand(n: NifCursor): NifBuilder =
     let param = asLocal(p)
     if param.name.kind != Ident or param.val.kind != DotToken or param.pragmas.kind != DotToken:
       return errorTree("expected plain parameters without defaults", p)
-    if param.name.identText == "simdfonyMax" or param.name.identText == pack.identText:
+    if param.name.identText == "simdfonyMax" or (not autoLoop and param.name.identText == pack.identText):
       return errorTree("conflicting simdKernel parameter", p)
+
+  var x = default(LoopParts)
+  var body = createTree()
+  if autoLoop:
+    let problem = parseLoop(r, x)
+    if problem.len != 0: return errorTree("simdLoop: " & problem, r.body)
+    var name = "simdfonyVector"
+    while r.params.parameter(name) or x.index.named(name): name.add "X"
+    packName.addIdent name
+    pack = packName.snapshot()
+    body = packLoop(x, pack)
+    r.body = body.snapshot()
 
   let one = genSym()
   let base = genSym()

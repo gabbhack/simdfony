@@ -27,6 +27,7 @@ template unary(op, constraint: untyped) {.untyped.} =
     for i in 0 ..< N: result.data[i] = op(a.data[i])
 
 unary(`not`, SomeInteger)
+unary(`-`, SomeFloat)
 unary(abs, SomeFloat)
 unary(sqrt, SomeFloat)
 unary(floor, SomeFloat)

@@ -3,3 +3,6 @@ import simdfony, simdfony/dispatch
 export simdfony, dispatch
 
 template simdKernel*(lane, V, body: untyped) {.plugin: "private/expandkernels".}
+
+## Lift a checked elementwise float32 loop into the same dispatch machinery.
+template simdLoop*(body: untyped) {.plugin: "private/expandkernels".}

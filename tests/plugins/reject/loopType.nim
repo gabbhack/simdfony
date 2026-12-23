@@ -1,0 +1,5 @@
+import simdfony/multiversion
+simdLoop:
+  func invalid(xs: var openArray[float32]; k: float64) =
+    for i in 0 ..< xs.len:
+      xs[i] = xs[i]

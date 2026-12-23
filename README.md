@@ -50,7 +50,9 @@ The core requires no external code generator, plugin or pre-build step.
 Static flags set requirements for the **whole program**. The library definitions
 select preferred pack sizes; the C compiler's actual feature macros select
 instructions. Smaller targets split wide packs. The explicit C intrinsics are
-for all six `uint8` comparisons and FP16 storage and arithmetic. Other pack arithmetic uses compiler vectorization.
+for all six `uint8` comparisons, FP16 storage and arithmetic, and full blocks
+of `dot` in the AVX2/AVX-512 dispatcher. Other pack arithmetic uses compiler
+vectorization.
 Other ops can be scalar. Debug native avoids an allocator limitation in the
 pinned compiler. Neither C intrinsics nor `nimony n` require a patched compiler.
 `nimony l/j/w` are not supported targets; `tools/wasm.sh` tests the SIMD128

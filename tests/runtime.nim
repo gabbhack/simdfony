@@ -30,7 +30,7 @@ verify(avx512)
 
 # Cancellation within a 4-lane accumulator gives 1; reducing eight
 # independent products gives 0. A static V3/V4 preference is not a ceiling.
-when not defined(nimNativeBackend) and not defined(simdfonyScalar):
+when not defined(simdfonyScalar):
   if supported(simd128) == simd128:
     let a = [1.0e20'f32, 1'f32, 0'f32, 0'f32, -1.0e20'f32, 0'f32, 0'f32, 0'f32]
     let b = [1'f32, 1'f32, 1'f32, 1'f32, 1'f32, 1'f32, 1'f32, 1'f32]

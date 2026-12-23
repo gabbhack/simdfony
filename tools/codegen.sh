@@ -12,7 +12,7 @@ inspect() {
   if (( ${#matches[@]} != 1 )); then
     echo "Expected one $prefix in $exe, found ${#matches[@]}" >&2; exit 1
   fi
-  objdump -d -Mintel --disassemble="${matches[0]}" "$exe" >"$out"
+  objdump -d -Mintel --no-show-raw-insn --disassemble="${matches[0]}" "$exe" >"$out"
 }
 compile() {
   local name=$1 src=$2; shift 2
@@ -49,10 +49,28 @@ for op in find count ascii dot axpy; do
   done >"$exe-$op.s"
   for width in 32 64; do
     reg=ymm; if [[ $width == 64 ]]; then reg=zmm; fi
-    grep -m1 -E "(call|jmp) +[0-9a-f]+ <${op}${width}_" "$exe-$op.s"
-    inspect "${op}${width}_" "$exe-$op$width.s"
+    symbol="${op}${width}_"
+    if [[ $op == dot ]]; then symbol="sf_dot$width"; fi
+    grep -m1 -E "(call|jmp) +[0-9a-f]+ <${symbol}" "$exe-$op.s"
+    inspect "$symbol" "$exe-$op$width.s"
     case $op in
-      dot|axpy) insn='v(mul|fmadd[0-9]+)ps' ;;
+      dot)
+        # Only the first loop processes full blocks. A packed multiply
+        # in a compiler-generated cleanup loop proves nothing about it.
+        awk -v reg="$reg" '
+          $1 ~ /^[0-9a-f]+:$/ { line[$1] = NR }
+          $2 == "vmulps" && $3 ~ reg { mul = NR }
+          $2 == "vaddps" && $3 ~ reg { add = NR }
+          $2 ~ /^vfmadd[0-9]+ps$/ && $3 ~ reg { fused = NR }
+          $2 ~ /^j/ && ($3 ":") in line {
+            start = line[$3 ":"]
+            ok = fused >= start || (mul >= start && add >= start)
+            exit
+          }
+          END { if (!ok) {print "Missing " reg " dot accumulation in " FILENAME; exit 1} }
+        ' "$exe-$op$width.s"
+        continue ;;
+      axpy) insn='v(mul|fmadd[0-9]+)ps' ;;
       ascii) insn='vpcmp(eq|[a-z]*)u?b' ;;
       *) insn=vpcmpeqb ;;
     esac
@@ -104,13 +122,13 @@ if (( $(gcc -dumpversion | cut -d. -f1) >= 12 )); then
   for op in add sub mul div; do grep -m1 -E "v${op}ph +xmm" "$exe.s"; done
 fi
 
-# A successful native simdLoop lift must leave recognizable array code for
-# Arkham. Only inspect the affine functions of the two plugin test modules.
-exe="$PWD/build/cg-native-plugin"
-"${NIMONY:-nimony}" n --silentMake --path:src --nimcache:"$exe.cache" \
-  -d:release -o:"$exe" tests/multiversion.nim
-for name in $(nm "$exe" | awk '$3 ~ /^tmp\.1\.use/ {print $3}'); do
-  objdump -d -Mintel --disassemble="$name" "$exe"
-done >"$exe.s"
-grep -m1 -E '\bmulps\b' "$exe.s"
-grep -m1 -E '\baddps\b' "$exe.s"
+# Both userkernels.affine and userloops.linear have a tmp.1 specialization.
+# Anchor the module suffix to the exported simdLoop, not the manual simdMap.
+compile native-plugin multiversion n
+mapfile -t modules < <(nm "$exe" | awk '$3 ~ /^linear[.][0-9]+[.]use/ {
+  sub(/^linear[.][0-9]+[.]/, "", $3); print $3
+}')
+[[ ${#modules[@]} == 1 ]]
+inspect "tmp[.]1[.]${modules[0]}$" "$exe.s"
+grep -m1 -w mulps "$exe.s"
+grep -m1 -w addps "$exe.s"

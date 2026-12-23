@@ -2,6 +2,7 @@
 #define SIMDFONY_TARGETS_H
 #include <immintrin.h>
 #include <stdint.h>
+#include <stddef.h>
 /* Clang 19–21 can disable EVEX-512 separately (e.g. Zig -mcpu=baseline). */
 #if defined(__clang__) && __clang_major__ >= 19 && __clang_major__ <= 21
 #define SF_WIDE "avx2,avx512f,avx512bw,evex512"
@@ -46,5 +47,36 @@ static inline __attribute__((target(SF_WIDE)))
 uint64_t sf_mask64(const void *a, const void *b, int ge) {
     __m512i x = _mm512_loadu_si512(a), y = _mm512_loadu_si512(b);
     return ge ? _mm512_cmpge_epu8_mask(x, y) : _mm512_cmpeq_epi8_mask(x, y);
+}
+
+/* Only complete blocks enter these functions. GCC can scalarize a loop
+   over arrays of lanes while still emitting packed multiplies in an
+   unreachable cleanup path. Keep the accumulator in a register here;
+   reduce lanes in order, then let Nimony handle the partial block. */
+static __attribute__((target(SF_MID), noinline, unused))
+float sf_dot32(const float *x, const float *y, size_t blocks) {
+    __m256 sum = _mm256_setzero_ps();
+    for (size_t i = 0; i < blocks; ++i) {
+        __m256 a = _mm256_loadu_ps(x + 8*i), b = _mm256_loadu_ps(y + 8*i);
+        sum = _mm256_add_ps(sum, _mm256_mul_ps(a, b));
+    }
+    float lanes[8];
+    _mm256_storeu_ps(lanes, sum);
+    float result = lanes[0];
+    for (int i = 1; i < 8; ++i) result += lanes[i];
+    return result;
+}
+static __attribute__((target(SF_WIDE), noinline, unused))
+float sf_dot64(const float *x, const float *y, size_t blocks) {
+    __m512 sum = _mm512_setzero_ps();
+    for (size_t i = 0; i < blocks; ++i) {
+        __m512 a = _mm512_loadu_ps(x + 16*i), b = _mm512_loadu_ps(y + 16*i);
+        sum = _mm512_add_ps(sum, _mm512_mul_ps(a, b));
+    }
+    float lanes[16];
+    _mm512_storeu_ps(lanes, sum);
+    float result = lanes[0];
+    for (int i = 1; i < 16; ++i) result += lanes[i];
+    return result;
 }
 #endif

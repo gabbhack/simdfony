@@ -46,6 +46,8 @@ proc main() =
     let x = src.toOpenArray(64-n, 63)
     var y = dst.toOpenArray(64-n, 63)
     assert dot(x, y) == float32(n * 6)
+    assert dot(avx2, x, y) == float32(n * 6)
+    assert dot(avx512, x, y) == float32(n * 6)
     axpy(y, x, -1'f32)
     linear(y, 3'f32, 2'f32)
     for i in 0 ..< 64:

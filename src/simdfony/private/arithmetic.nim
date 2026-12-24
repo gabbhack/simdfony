@@ -98,12 +98,12 @@ func reduceAddAs*[N: static[int]; T, U: SomeInteger](_: typedesc[U]; v: Pack[N, 
       (N > 1 or (T is SomeUnsignedInt and U is SomeSignedInt))):
     {.error: "accumulator cannot hold the full pack sum".}
   result = U(v.data[0])
-  for i in 1 ..< N: result = laneAdd(result, U(v.data[i]))
+  for i in laneIndices(1, N): result = laneAdd(result, U(v.data[i]))
 
 func narrowSat*[N: static[int]; T, U: SomeInteger](_: typedesc[Pack[N, U]]; v: Pack[N, T]): Pack[N, U] {.inline.} =
   when sizeof(U) >= sizeof(T): {.error: "narrowSat requires smaller destination lanes".}
   result = default(Pack[N, U])
-  for i in 0 ..< N:
+  for i in laneIndices(0, N):
     let x = v.data[i]
     # Compare in the source type; do not convert an out-of-range lane.
     when T is SomeSignedInt:

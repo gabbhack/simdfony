@@ -35,3 +35,8 @@ let split = simdPartition(Pack[3, byte], bytes, scratch, x): x.eq(Pack[3, byte].
 assert split == 1 and scratch[0] == 1 and scratch[4] == 5
 assert bytes[0] == 0 and bytes[1] == 1 and bytes[2] == 2 and
   bytes[3] == 3 and bytes[4] == 4 and bytes[5] == 5, "partition lost its suffix"
+
+assert reduceAddAs(int64, a) == 51, "wide sum skipped lanes"
+assert Pack[5, byte].narrowSat(a)[4] == 17
+for part in input.activePacks(V):
+  assert part.reduceAdd == 51, "active sum skipped lanes"

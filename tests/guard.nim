@@ -1,4 +1,4 @@
-import deps/userloops
+import deps/userloops, simdfony/experimental
 import simdfony, simdfony/dispatch, simdfony/multiversion, std/[assertions, syncio, options]
 when defined(nimNativeBackend):
   import std/posix/posix
@@ -35,6 +35,9 @@ proc readPacks[N: static[int]](xs: openArray[byte]; V: typedesc[Pack[N, byte]]) 
 func blend(dst: var openArray[float32]; a, b: openArray[float32]; gain: float32) {.simdLoop.} =
   for i in 0 ..< dst.len: dst[i] = a[i] * gain + b[i]
 
+func highBytes(xs: var openArray[byte]): int {.simdFilter.} =
+  for v in xs: keep v >= 128'u8
+
 proc main() =
   let p = allocGuard()
   for n in 0 .. 256:
@@ -69,6 +72,14 @@ proc main() =
     let kept = x.removeByte(0'u8)
     assert kept == n div 2
     for i in 0 ..< kept: assert x[i] == 1
+    for i in 0 ..< n: x[i] = byte(i)
+    let highCount = highBytes(x)
+    assert highCount == max(0, n-128)
+    for i in 0 ..< highCount: assert x[i] == byte(i+128)
+    # Mixed masks right up to the guard, including the first 64-byte block.
+    for i in 0 ..< n: x[i] = byte((i mod 2)*128 + i div 2)
+    assert highBytes(x) == n div 2
+    for i in 0 ..< n div 2: assert x[i] == byte(128+i)
     for i in 0 ..< n: x[i] = 0
   let q = allocGuard()
   let src = cast[ptr UncheckedArray[float32]](p)

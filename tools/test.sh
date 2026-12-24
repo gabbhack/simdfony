@@ -9,6 +9,8 @@ reject() {
   for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
     case $f in
       *varargs*) expect="varargs would conflict" ;;
+      *predicateType*) expect="simdFilter: expected built-in" ;;
+      *predicate*) expect="simdFilter:" ;;
       *loopDiscardIndex*) expect="expected a named loop index" ;;
       *loopDiscardSpan*) expect="expected a named span" ;;
       *loopPragmaExtra*) expect="additional routine pragmas are not supported" ;;

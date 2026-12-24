@@ -42,6 +42,7 @@ SH
       tools/loopplans.sh
       tools/differential.sh
       tools/compaction.sh
+      tools/predicates.sh
       tools/profile.sh --smoke
       tools/profile.sh --smoke --loops
       BACKEND=n tools/profile.sh --smoke --loops

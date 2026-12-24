@@ -31,7 +31,7 @@ dump_function() {
 
 build() {
   local isa=$1 cpu=$2 src exe op helper target
-  for src in kernels guard compaction activePacks checkedWrites runtime multiversion pluginbindings forbiddenBindings signatures loopInputs vlprobe; do
+  for src in kernels guard compaction activePacks checkedWrites runtime multiversion pluginbindings forbiddenBindings signatures loopInputs bytePredicates vlprobe; do
     exe="$PWD/build/$isa-$src"
     "$n" c --cpu:"$cpu" --cc:"$PWD/build/$isa-cc" -d:simdfonyScalable \
       --silentMake --path:src --nimcache:"$exe.cache" -d:release -o:"$exe" "tests/$src.nim"
@@ -104,6 +104,7 @@ check() {
   "$runner" -cpu "$cpu" "build/$isa-activePacks"
   "$runner" -cpu "$cpu" "build/$isa-checkedWrites"
   "$runner" -cpu "$cpu" "build/$isa-loopInputs"
+  "$runner" -cpu "$cpu" "build/$isa-bytePredicates"
   "$runner" -cpu "$cpu" "build/$isa-runtime"
   "$runner" -cpu "$cpu" "build/$isa-multiversion"
   "$runner" -cpu "$cpu" "build/$isa-pluginbindings"

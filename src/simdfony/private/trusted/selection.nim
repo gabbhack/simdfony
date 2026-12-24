@@ -4,18 +4,18 @@
 type SimdLevel* = enum
   scalar, simd128, avx2, avx512
 
-const multiX86* = defined(amd64) and not defined(nimNativeBackend) and not defined(simdfonyScalar)
+import capabilities
+import simdfony/private/policy
+const multiX86* = x86Kernels
 # The attribute itself must keep targets.h reachable, even if an unused
-# wrapper (and its call to cpuWidth) is eliminated before generating C.
+# wrapper (and its feature query) is eliminated before generating C.
 when multiX86 or defined(nimonyPlugin):
   var midTarget* {.importc: "SF_MID", header: "${path}/targets.h".}: cstring
   var wideTarget* {.importc: "SF_WIDE", header: "${path}/targets.h".}: cstring
-when multiX86:
-  func cpuWidth(): cint {.importc: "sf_x86_width", header: "${path}/targets.h".}
 
 func detectSimd*(): SimdLevel =
   when multiX86:
-    case cpuWidth()
+    case fixedBytes(usableFeatures())
     of 64: avx512
     of 32: avx2
     else: simd128

@@ -1,5 +1,5 @@
 import deps/userloops
-import simdfony, simdfony/dispatch, std/[assertions, syncio, options]
+import simdfony, simdfony/dispatch, simdfony/multiversion, std/[assertions, syncio, options]
 when defined(nimNativeBackend):
   import std/posix/posix
   # A multiple of the page size on Linux amd64 and arm64. Keep the second
@@ -32,6 +32,9 @@ proc readPacks[N: static[int]](xs: openArray[byte]; V: typedesc[Pack[N, byte]]) 
     inc valid, (not part.ne(V.zero)).countTrue
   assert valid == xs.len
 
+func blend(dst: var openArray[float32]; a, b: openArray[float32]; gain: float32) {.simdLoop.} =
+  for i in 0 ..< dst.len: dst[i] = a[i] * gain + b[i]
+
 proc main() =
   let p = allocGuard()
   for n in 0 .. 256:
@@ -58,6 +61,15 @@ proc main() =
     if n >= 64:
       assert all(eq(load(U8x64, x, n-64), zero(U8x64)))
       store(x, n-64, zero(U8x64))
+    # No vector tail may cross the unreadable page. Exercise empty/full,
+    # mixed and tail-only selections on all alignments, then restore zeros.
+    assert x.removeByte(1'u8) == n
+    assert x.removeByte(0'u8) == 0
+    for i in 0 ..< n: x[i] = byte(i mod 2)
+    let kept = x.removeByte(0'u8)
+    assert kept == n div 2
+    for i in 0 ..< kept: assert x[i] == 1
+    for i in 0 ..< n: x[i] = 0
   let q = allocGuard()
   let src = cast[ptr UncheckedArray[float32]](p)
   let dst = cast[ptr UncheckedArray[float32]](q)
@@ -75,6 +87,12 @@ proc main() =
     for i in 0 ..< 64:
       if i < 64-n: assert dst[i] == 3'f32
       else: assert dst[i] == 5'f32
+    # Both reads and the exact-alias write end at an unreadable page.
+    blend(y, x, y, 2'f32)
+    for i in 0 ..< 64:
+      assert src[i] == 2'f32
+      if i < 64-n: assert dst[i] == 3'f32
+      else: assert dst[i] == 9'f32
   freeGuard(q)
   freeGuard(p)
   echo "guard page ok"

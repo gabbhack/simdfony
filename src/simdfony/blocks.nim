@@ -1,5 +1,7 @@
 ## Read-only block iterators and in-place lane-local transforms.
 import simdfony/vectors
+from simdfony/private/trusted/capabilities import x86Kernels
+when x86Kernels: from simdfony/private/trusted/filter import tryFilter64
 from simdfony/private/lanes import laneIndices
 import std/options
 

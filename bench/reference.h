@@ -18,6 +18,19 @@ static __attribute__((noinline)) void sf_affine(float *x, ptrdiff_t n, float gai
     for (; i < n; ++i) x[i] = x[i] * gain + bias;
 }
 
+/* Separate spans, like the paired simdLoop profile. No restrict or
+   alignment assumptions, even though the timed rows are disjoint. */
+static __attribute__((noinline,unused)) void sf_blend(float *dst, const float *a,
+        const float *b, ptrdiff_t n, float gain) {
+    __m128 weight = _mm_set1_ps(gain);
+    ptrdiff_t i = 0;
+    for (; i <= n - 4; i += 4) {
+        __m128 x = _mm_loadu_ps(a + i), y = _mm_loadu_ps(b + i);
+        _mm_storeu_ps(dst + i, _mm_add_ps(_mm_mul_ps(x, weight), y));
+    }
+    for (; i < n; ++i) dst[i] = a[i] * gain + b[i];
+}
+
 static __attribute__((noinline)) ptrdiff_t sf_sse2(const uint8_t *p, ptrdiff_t n, uint8_t k) {
     __m128i needle = _mm_set1_epi8((char)k);
     ptrdiff_t i = 0;

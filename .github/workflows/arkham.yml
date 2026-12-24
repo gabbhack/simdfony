@@ -1,0 +1,20 @@
+name: Experimental Arkham SSE2
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  arkham:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build pinned compiler and isolated patched copy
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user
+          tools/bootstrap.sh
+          experimental/arkham/build.sh
+      - name: Verify experimental lowering
+        run: NIMONY="$PWD/build/nimony-arkham/bin/nimony" experimental/arkham/check.sh

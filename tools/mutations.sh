@@ -26,6 +26,7 @@ control() (
   tools/allocations.sh
   tools/compaction.sh
   tools/codegen.sh
+  tools/loopplans.sh
   tools/profile.sh --smoke
 )
 mutate() {
@@ -63,19 +64,30 @@ mutate extraCopy "$p/byteloops.nim" \
   "'findByte' is not available for type <typedesc\[Bytes\]>" client moveOnlyBackend
 mutate loopRange "$p/loopgen.nim" 's/t.bindSym "laneIndices"/t.bindSym "..<"/' \
   'simdLoop skipped lanes' client indexBindings
+# Correct results, but the fixed C entry never selects either wide kernel.
+mutate narrowLoop "$p/loopplan.nim" \
+  '/when requestedPlan == scalarLoop: one/a\  elif requestedPlan == fixedLoop and multiX86:\n    if level == scalar: one\n    else: base' \
+  'simdLoop c Fixed: missing blend avx2 -> Pack\[8\]' tools/loopplans.sh
 mutate owner src/simdfony/vectors.nim \
   's|import simdfony/private/lanes as laneTypes|import simdfony/private/lanes\nexport Lane|; /Lane\* = laneTypes.Lane/d' \
   'ambiguous identifier' client laneImports
 mutate unsafe src/simdfony/kernels.nim '$a when false:\n  let raw = cast[uint32](1.0\x27f32)' \
   'out of boundary:.*kernels.nim cast' tools/audit.sh
 mutate effect src/simdfony/kernels.nim 's/^func dotOrdered\*/proc dotOrdered*/' \
-  '^\+kernels.dotOrdered proc ' tools/api.sh
+  'Unexpected proc for func API: kernels.dotOrdered' tools/api.sh
 mutate allocation tests/contracts/noAlloc.nim '/^  assertNoAlloc:/a\    let extra = newSeq[byte](data.len)\n    assert extra[0] == 0' \
   'unexpected kernel allocation' tools/allocations.sh
 # Simulate losing the SSSE3 bit in the register probe, not the decoder:
 # the independent raw CPUID fixture must not mask this QEMU check.
 mutate feature "$p/trusted/targets.h" '/if (!__get_cpuid(1,/a\    if (!(c1 & bit_AVX)) c1 &= ~bit_SSSE3;' \
   'Wrong compaction profile: Nehalem expected ssse3' tools/compaction.sh
+# Decoder stays correct; the 64-byte SSSE3 path silently falls back.
+mutate skippedShuffle "$p/trusted/compact.nim" '/if ssse3 notin features: return false/a\      if fma notin features: return false' \
+  'Wrong executed compaction path: Nehalem expected pshufb' tools/compaction.sh
+# The fallback gives correct bytes for a single full block, but it should
+# still enter the whole-span kernel when the feature reader permits it.
+mutate skippedFilter "$p/policy.nim" 's/length >= filterBlock/length > filterBlock/' \
+  'wrong number of whole-span filter calls' tools/compaction.sh
 # BW does not authorize byte/word compression. The register checks run
 # before any compaction kernel, even on a host without AVX-512.
 mutate vbmi2 "$p/trusted/targets.h" 's/if (c7 \& (1u << 6))/if (b7 \& bit_AVX512BW)/' \

@@ -92,7 +92,7 @@ iterator partitionPacks[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; xs, sc
     yield part.value
     appendSelected(xs, written, part.value, hits and part.active)
     appendSelected(scratch, rejected, part.value, (not hits) and part.active)
-  for i in 0 ..< rejected: xs[written+i] = scratch[i]
+  for i in laneIndices(0, rejected): xs[written+i] = scratch[i]
 
 template simdPartition*(V, xs, scratch, item, predicate: untyped): untyped {.untyped.} =
   block:

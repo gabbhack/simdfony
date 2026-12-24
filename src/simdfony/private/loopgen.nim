@@ -1,9 +1,11 @@
 ## Validate the *entire* scalar grammar before replacing one subexpression.
 ## In particular a read of a neighbour must never turn into a broadcast.
 import ".." / blocks
+import loopmaps
 
 type LoopParts = object
   params, span, loop, index, rhs: NifCursor
+  multi: bool
 
 proc arity(n: NifCursor; count: int): bool =
   var k = 0
@@ -27,11 +29,26 @@ proc parameter(params: NifCursor; name: string): bool =
     if asLocal(p).name.named(name): return true
   false
 
+proc inputSpan(typ: NifCursor): bool =
+  typ.typeKind == AtT and typ.arity(2) and typ.firstChild.named("openArray") and
+    typ.childAt(1).named("float32")
+
+proc parameterOfKind(x: LoopParts; name: NifCursor; span: bool): bool =
+  if name.kind != Ident or name.named("_"): return false
+  for p in x.params.children:
+    let arg = asLocal(p)
+    if arg.name.named(name.identText):
+      if span: return inputSpan(arg.typ)
+      return arg.typ.named("float32")
+  false
+
 proc valid(x: LoopParts; n: NifCursor): bool =
   if n.kind == Ident:
-    return not n.named("_") and not n.named(x.span.identText) and x.params.parameter(n.identText)
+    return x.parameterOfKind(n, false)
   case n.exprKind
-  of AtX: x.current(n)
+  of AtX:
+    x.current(n) or (n.arity(2) and n.childAt(1).named(x.index.identText) and
+      x.parameterOfKind(n.firstChild, true))
   of SufX:
     n.arity(2) and n.firstChild.kind == FloatLit and n.childAt(1).kind == StrLit and
       n.childAt(1).stringValue == "f32"
@@ -65,13 +82,16 @@ proc parseLoop(r: Routine; x: var LoopParts): string =
   if first.typ.typeKind != MutT or not first.typ.arity(1):
     return "first argument must be var openArray[float32]"
   let shape = first.typ.firstChild
-  if shape.typeKind != AtT or not shape.arity(2) or not shape.firstChild.named("openArray") or
-      not shape.childAt(1).named("float32"):
+  if not inputSpan(shape):
     return "first argument must be var openArray[float32]"
   var rest = r.params.firstChild
   skip rest
   while rest.hasMore:
-    if not asLocal(rest).typ.named("float32"): return "only float32 scalar parameters are allowed"
+    let param = asLocal(rest)
+    if inputSpan(param.typ):
+      x.multi = true
+      if param.name.named("_"): return "expected a named input span"
+    elif not param.typ.named("float32"): return "expected float32 or openArray[float32] input"
     skip rest
   if not onlyStatement(r.body, ForS, x.loop): return "expected one for loop"
   let loop = asForStmt(x.loop)
@@ -104,7 +124,14 @@ proc emitExpr(t: var NifBuilder; x: LoopParts; pack, n: NifCursor; mode: LoopMod
     if mode == nativeArray:
       t.withTree CallX, n.info:
         t.bindSym "[]"
-        t.addSubtree x.span
+        t.addSubtree n.firstChild
+        t.addSubtree x.index
+    elif x.multi:
+      t.withTree CallX, n.info:
+        if mode == scalablePack: t.bindSym "vlInput"
+        else: t.bindSym "loopRead"
+        t.addSubtree pack
+        t.addSubtree n.firstChild
         t.addSubtree x.index
     else: t.addSubtree x.index
   of ParX: t.emitExpr x, pack, n.firstChild, mode
@@ -173,7 +200,8 @@ proc emitArrayLoop(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
 proc emitMap(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
   t.withTree StmtsS, x.rhs.info:
     t.withTree CallS, x.rhs.info:
-      t.bindSym "simdMap"
+      if x.multi: t.bindSym "mapInputs"
+      else: t.bindSym "simdMap"
       t.addSubtree pack
       t.addSubtree x.span
       t.addSubtree x.index
@@ -209,7 +237,8 @@ proc emitVariable(t: var NifBuilder; kind: NimonyStmt; r: Routine;
     t.addEmptyNode()
     t.withTree StmtsS, info:
       t.withTree CallS, x.rhs.info:
-        t.bindSym "mapVL"
+        if x.multi: t.bindSym "mapVLInputs"
+        else: t.bindSym "mapVL"
         t.addSubtree x.span
         t.addSubtree count
         t.addSubtree x.index

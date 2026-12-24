@@ -4,6 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
+# Exercise the real decoder independently of both host CPUID and the
+# instruction-selection test doubles below.
+gcc -O2 tests/contracts/cpuid.c -o build/compact-cpuid
+build/compact-cpuid
 exe="$PWD/build/compact-x86"
 "${NIMONY:-nimony}" c --cc:gcc --path:src --silentMake --nimcache:"$exe.cache" \
   -d:release -o:"$exe" tests/compaction.nim

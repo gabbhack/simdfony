@@ -66,7 +66,7 @@ mutate loopRange "$p/loopgen.nim" 's/t.bindSym "laneIndices"/t.bindSym "..<"/' \
   'simdLoop skipped lanes' client indexBindings
 # Correct results, but the fixed C entry never selects either wide kernel.
 mutate narrowLoop "$p/loopplan.nim" \
-  '/when requestedPlan == scalarLoop: one/a\  elif requestedPlan == fixedLoop:\n    if level == scalar: one\n    else: base' \
+  '/when requestedPlan == scalarLoop: one/a\  elif requestedPlan == fixedLoop and multiX86:\n    if level == scalar: one\n    else: base' \
   'simdLoop c Fixed: missing blend avx2 -> Pack\[8\]' tools/loopplans.sh
 mutate owner src/simdfony/vectors.nim \
   's|import simdfony/private/lanes as laneTypes|import simdfony/private/lanes\nexport Lane|; /Lane\* = laneTypes.Lane/d' \

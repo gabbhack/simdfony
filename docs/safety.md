@@ -85,8 +85,10 @@ reader against conditional exclusions, concept inheritance and globals.
 The full diff is advisory (also printed in the Actions summary); changing
 private representation does not require updating the snapshot. `--strict`
 opts into exact matching and `--list` prints a new inventory. The mandatory
-policy rejects new `proc` overloads under names recorded as `func` and
-unexpected re-exports from private modules. Type, borrowing, allocation and
+policy rejects unexpected private re-exports and new `proc` overloads under
+names recorded as `func`. It compares the module, name and normalized generic
+and parameter signature (not parameter names or result types). Removing one
+`proc` cannot hide the weakening of a different overload. Type, borrowing, allocation and
 negative compilation checks run independently. Recheck after compiler upgrades:
 concrete generic instantiation keys are compiler-specific. This inventory isn't
 an ABI or source compatibility proof: it ignores routine bodies and pragmas,

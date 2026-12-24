@@ -39,6 +39,41 @@ proc aliasing() =
     update(data, 2'f32, data, level)
     for i in 0 ..< 64: assert data[i] == float32(3*(3*i+196))
 
+func triple(dst: var openArray[float32]; a, b, c: openArray[float32]) {.simdLoop.} =
+  for i in 0 ..< dst.len:
+    dst[i] = a[i] * b[i] - c[i]
+
+# Forced native array mode deliberately rejects expressions over budget.
+when not (defined(nimNativeBackend) and defined(simdfonyLoopArray)):
+  func repeated(dst: var openArray[float32]; a, b, c: openArray[float32]) {.simdLoop.} =
+    for i in 0 ..< dst.len:
+      dst[i] = a[i] * b[i] - c[i] + a[i] + dst[i]
+
+proc threeInputs() =
+  var x, y, z, dst = default(array[66, float32])
+  for n in 0 .. 65:
+    for i in 0 .. 65:
+      x[i] = float32(i)
+      y[i] = 3'f32
+      z[i] = float32(i+1)
+      dst[i] = -7'f32
+    let a = x.toOpenArray(0,n-1)
+    let b = y.toOpenArray(0,n-1)
+    let c = z.toOpenArray(0,n-1)
+    var d = dst.toOpenArray(0,n-1)
+    triple(d, a, b, c)
+    for i in 0 ..< n: assert d[i] == float32(2*i-1)
+    when not (defined(nimNativeBackend) and defined(simdfonyLoopArray)):
+      repeated(d, a, b, c)
+      for i in 0 ..< n: assert d[i] == float32(5*i-2)
+      repeated(d, d, d, d)
+      for i in 0 ..< n: assert d[i] == float32((5*i-2)*(5*i-1))
+    for i in 0 ..< n: d[i] = float32(i)
+    triple(d, d, d, d)
+    for i in 0 ..< n: assert d[i] == float32(i*i-i)
+    assert dst[n] == -7'f32
+
 check()
 aliasing()
+threeInputs()
 echo "multi-input loops ok"

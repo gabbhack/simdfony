@@ -1,6 +1,7 @@
 ## Opt in to compiler-driven specialization of user-defined kernels.
 import simdfony/[vectors, concepts, kernels, blocks, half, dispatch]
 import simdfony/private/accelerate
+from simdfony/private/lanes import laneIndices
 import simdfony/private/trusted/[loopops, selection]
 
 # Export from the defining modules: diamond re-exports make qualified

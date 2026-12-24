@@ -17,6 +17,7 @@ the expected diagnostic fails the check. The original source is never edited.
 | Select max instead of min ISA | Dispatch postcondition |
 | Copy the needle per iteration | Move-only backend |
 | Generate generic `..<` in `simdLoop` | Native client with an overloaded integer `<` |
+| Force fixed `simdLoop` to ignore AVX2 and AVX-512 | Resolve each `blend` dispatch arm to its pack width in semantic NIF |
 | Re-export `Lane` via a private module | Combined import client |
 | Insert a cast in a disabled branch | Boundary audit |
 | Change `func` to `proc` | Mandatory effect policy |

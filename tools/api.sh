@@ -59,6 +59,18 @@ for change in 'sample.foo proc . (params) .' 'sample (export simdfony/private/tr
     echo "API policy accepted $change" >&2; exit 1
   fi
 done
+# Dropping one proc and weakening a different overload keeps the count
+# unchanged. Conversely, renaming a parameter is only snapshot drift.
+cat >"$tmp/base" <<'API'
+sample.foo func . (params (param x . . (i 64) .)) (i 64)
+sample.foo proc . (params (param x . . (f 32) .)) (f 32)
+API
+echo 'sample.foo proc . (params (param y . . (f 32) .)) (f 32)' >"$tmp/change"
+policy "$tmp/base" "$tmp/change"
+echo 'sample.foo proc . (params (param y . . (i 64) .)) (f 32)' >"$tmp/change"
+if policy "$tmp/base" "$tmp/change" 2>"$tmp/error" || ! grep -Fq 'Unexpected proc for func API: sample.foo' "$tmp/error"; then
+  echo 'Effect policy accepted a replaced overload' >&2; exit 1
+fi
 snapshot=tools/audit/api.txt
 if diff -u "$snapshot" "$tmp/signatures" >"$tmp/diff"; then
   :

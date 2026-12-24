@@ -11,20 +11,7 @@ for backend in n c; do
     "$n" "$backend" -d:release --path:src --silentMake --nimcache:"$exe.cache" \
       -d:"simdfonyLoop$plan" -o:"$exe" tests/loopInputs.nim
     tree=$(grep -lE '^\(stmts@,[^,]*,tests/loopInputs.nim' "$exe.cache"/*.s.nif)
-    # The first kernel is blend: tmp.0 = one lane, tmp.1 = baseline,
-    # tmp.2/3 = x86 wide versions. Count calls, not definitions.
-    grep -Eq '\(call[^ ]* tmp\.0\.' "$tree"
-    if grep -Eq '\(call[^ ]* tmp\.[123]\.' "$tree"; then
-      [[ $plan != Scalar ]] || { echo 'Scalar loop reaches a wide entry' >&2; exit 1; }
-    elif [[ $plan != Scalar ]]; then
-      echo "Missing baseline entry in $plan" >&2; exit 1
-    fi
-    if [[ $plan == Array ]]; then
-      grep -Eq '\(call[^ ]* laneIndices\.' "$tree"
-      if grep -Eq '\(call[^ ]* loopRead\.' "$tree"; then echo 'Array loop uses packs' >&2; exit 1; fi
-    else
-      grep -Eq '\(call[^ ]* loopRead\.' "$tree"
-    fi
+    awk -v backend="$backend" -v plan="$plan" -f tools/audit/loopplans.awk "$tree"
     echo "simdLoop $backend: $plan"
     "$exe"
   done

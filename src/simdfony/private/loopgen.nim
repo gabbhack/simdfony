@@ -157,7 +157,7 @@ proc emitArrayLoop(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
   t.withTree StmtsS, info:
     t.withTree ForS, info:
       t.withTree CallX, info:
-        t.bindSym "..<"
+        t.bindSym "laneIndices"
         t.addIntLit 0
         t.withTree CallX, info:
           t.bindSym "len"

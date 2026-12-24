@@ -152,3 +152,19 @@ returns a zero-padded value and can dispatch independently per value.
 `tools/compaction.sh` additionally traces the actual shuffle instruction PCs
 in a single-shape `U8x64` probe, with positive and negative checks on four
 virtual CPUs. The probe never infers execution from CPUID output alone.
+
+
+### Generated loop inputs
+
+`loopvalidate` accepts only same-index reads and a single same-index write.
+`loopplan` estimates native register pressure on the validated expression,
+but the **client** selects the plan, not the machine running the plugin.
+`loopgen` binds the operations for each lowering. `checkLoopInput` runs on
+every input in the entry wrapper, before dispatch and before any write.
+For equal nonempty spans identical start addresses are allowed. Otherwise
+the unsigned distance between start addresses divided by the element size
+must be at least the common element count.
+The check never computes an end address or takes an address for an empty span.
+Read-only inputs need not be mutually disjoint. Each block consumes all its
+inputs before the store; the fixed tail uses bounded loads/stores and the
+scalable version advances by the hardware's actual active count.

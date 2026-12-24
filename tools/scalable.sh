@@ -26,7 +26,7 @@ dump_function() {
   fi
   read -r addr size <<<"${matches[0]}"
   "$objdump" -d --start-address="0x$addr" --stop-address="$((16#$addr + 16#$size))" "$bin" >"$dest"
-  if [[ $bin == *-vlprobe ]]; then echo "0x$addr" >"$bin.entry"; fi
+  if [[ $bin == *-vlprobe* ]]; then echo "0x$addr" >"$bin.entry"; fi
 }
 
 build() {
@@ -39,6 +39,24 @@ build() {
   exe="build/$isa-vlprobe"
   "$objdump" -t "$exe" >"$exe.symbols"
   dump_function "$exe" tmp_4_vlp "build/$isa-expression.s"
+  # Compare the same expression with an explicit request. Scalable is
+  # still gated at runtime; Fixed must not reach the variable-width body.
+  for target in Scalable Fixed; do
+    exe="build/$isa-vlprobe-$target"
+    "$n" c --cpu:"$cpu" --cc:"$PWD/build/$isa-cc" -d:simdfonyScalable -d:"simdfonyLoop$target" \
+      --silentMake --path:src --nimcache:"$exe.cache" -d:release -o:"$exe" tests/vlprobe.nim
+    if [[ $target == Scalable ]]; then
+      "$objdump" -t "$exe" >"$exe.symbols"
+      dump_function "$exe" tmp_4_vlp "$exe.s"
+    else
+      local tree
+      tree=$(grep -lE '^\(stmts@,[^,]*,tests/vlprobe.nim' "$exe.cache"/*.s.nif)
+      grep -Eq '\(call[^ ]* tmp\.1\.' "$tree"
+      if grep -Eq '\(call[^ ]* tmp\.4\.' "$tree"; then
+        echo 'Fixed plan reaches the scalable specialization' >&2; exit 1
+      fi
+    fi
+  done
   "$objdump" -d "build/$isa-compaction" >"build/$isa-compaction.s"
   if [[ $isa == sve ]]; then
     grep -m1 -w tbl "build/$isa-compaction.s"
@@ -64,7 +82,7 @@ build() {
 # Trace translation of the single specialization's entry in a fresh QEMU
 # process. An unused implementation can pass an instruction-only check.
 probe() {
-  local isa=$1 runner=$2 cpu=$3 bytes=$4 exe="build/$1-vlprobe"
+  local isa=$1 runner=$2 cpu=$3 bytes=$4 exe="build/$1-vlprobe${5:-}"
   local addr; addr=$(cat "$exe.entry")
   # QEMU 8.2 writes its RVV default-version warning to the trace, even if
   # the filtered entry never runs. Keep an unused entry's trace empty.
@@ -92,6 +110,8 @@ check() {
   "$runner" -cpu "$cpu" "build/$isa-forbiddenBindings"
   "$runner" -cpu "$cpu" "build/$isa-signatures"
   probe "$isa" "$runner" "$cpu" "$bytes"
+  probe "$isa" "$runner" "$cpu" "$bytes" -Scalable
+  "$runner" -cpu "$cpu" "build/$isa-vlprobe-Fixed"
 }
 # Per-function attributes cannot undo fixed vector-length assumptions.
 if echo '#include "scalable.h"' | build/sve-cc -I src/simdfony/private/trusted -msve-vector-bits=256 \

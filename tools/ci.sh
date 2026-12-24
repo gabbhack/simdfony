@@ -39,6 +39,7 @@ SH
     x86)
       tools/noopt.sh
       tools/codegen.sh
+      tools/loopplans.sh
       tools/compaction.sh
       tools/profile.sh --smoke
       tools/dispatch.sh

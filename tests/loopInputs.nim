@@ -13,7 +13,14 @@ proc check() =
     for i in 0 ..< output.len: output[i] = -1'f32
     blend(output.toOpenArray(0,n-1), x.toOpenArray(0,n-1), y.toOpenArray(0,n-1), 2'f32)
     for i in 0 ..< n: assert output[i] == float32(5*i+1)
-    if n < x.len: assert output[n] == -1'f32
+    for i in n ..< output.len: assert output[i] == -1'f32
+    # No ceiling: exercise identical and overlapping inputs on SVE/RVV too.
+    blend(output.toOpenArray(0,n-1), output.toOpenArray(0,n-1), y.toOpenArray(0,n-1), 2'f32)
+    for i in 0 ..< n: assert output[i] == float32(13*i+3)
+    if n < x.len:
+      blend(output.toOpenArray(0,n-1), x.toOpenArray(0,n-1), x.toOpenArray(1,n), 2'f32)
+      for i in 0 ..< n: assert output[i] == float32(3*i+1)
+    for i in n ..< output.len: assert output[i] == -1'f32
 
 proc update(dst: var openArray[float32]; gain: float32; src: openArray[float32]) {.simdLoop.} =
   for i in 0 ..< dst.len:

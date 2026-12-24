@@ -6,6 +6,7 @@ from lanes import laneIndices
 import ".." / vectors
 import trusted/selection
 import accelerate, trusted/loopops
+include loopvalidate
 include loopgen
 
 # Resolve the spelling and size together, before entering the caller's scope.
@@ -143,11 +144,12 @@ proc emitEntry(t: var NifBuilder; kind: NimonyStmt; r: Routine; v: Variants;
           t.bindSym "chooseVL"
           t.emitCall r, v.variable
           t.withTree CallX, info:
-            t.bindSym "choose"
+            t.bindSym "chooseLoop"
+            t.addSubtree span
             t.bindSym "avx512"
             t.emitChoices r, v
         else:
-          if entry == loopEntry:
+          if entry != kernelEntry:
             t.bindSym "chooseLoop"
             t.addSubtree span
           else: t.bindSym "choose"
@@ -209,7 +211,7 @@ proc expand(n: NifCursor): NifBuilder =
     while r.params.parameter(name) or x.index.named(name): name.add "X"
     packName.addIdent name
     pack = packName.snapshot()
-    body = packLoop(x, pack)
+    body = packLoop(x, pack, nativeCost(x.rhs))
     r.body = body.snapshot()
 
   var wrapper = r
@@ -231,7 +233,8 @@ proc expand(n: NifCursor): NifBuilder =
     result.emitKernel kind, r, v.base, lane, pack, 16 div size
     result.withTree WhenS, info:
       result.withTree ElifU, info:
-        result.bindSym "multiX86"
+        if autoLoop: result.bindSym "wideLoops"
+        else: result.bindSym "multiX86"
         result.withTree StmtsS, info:
           result.emitKernel kind, r, v.mid, lane, pack, 32 div size, mid
           result.emitKernel kind, r, v.wide, lane, pack, 64 div size, wide

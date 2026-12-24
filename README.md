@@ -346,6 +346,9 @@ on padded lanes. Do not use this API with trapping FP exceptions.
 
 ## Reproducing CI
 
+See [mutation checks and paired host profiles](docs/validation.md) for
+`tools/mutations.sh` and `tools/profile.sh` (`--smoke`, `--full`, `--perf`).
+
 On Linux x86-64, install Git, curl, xz, a C build toolchain (including GCC 12+
 for AVX-512 FP16 inspection), binutils, Clang, LLVM, Node and QEMU user-mode
 emulators (`qemu-user`). In a fresh checkout:

@@ -19,6 +19,7 @@ chmod +x build/asan-cc
 tools/test.sh sanitize c -d:release --cc:"$PWD/build/asan-cc"
 tools/codegen.sh
 tools/compaction.sh
+tools/profile.sh --smoke
 tools/dispatch.sh
 tools/wasm.sh
 tools/headers.sh

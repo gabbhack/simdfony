@@ -19,7 +19,7 @@ proc check[N: static[int]](xs: openArray[byte]; V: typedesc[Pack[N, byte]]) =
         if first < 0: first = i
         last = i
       if xs[offset+i] == 1: inc ones
-    assert n > 0 and z.countTrue == zeros and nz.countTrue == n - zeros
+    assert n > 0 and z.countTrue == zeros and nz.countTrue == n - zeros, "active prefix mismatch"
     assert z.firstTrue == first and z.lastTrue == last
     assert part.ne(zero).countTrue == n - zeros
     assert part.lt(one).countTrue == zeros

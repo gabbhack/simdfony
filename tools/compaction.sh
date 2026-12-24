@@ -23,7 +23,7 @@ exe="$PWD/build/compact-musl"
   --nimcache:"$exe.cache" -d:release -o:"$exe" tests/compaction.nim
 check() {
   "${QEMU:-qemu-x86_64}" -cpu "$1" "$exe" | tee "$exe.log"
-  grep -qx "bytes: $2" "$exe.log"
+  grep -qx "bytes: $2" "$exe.log" || { echo "Wrong compaction profile: $1 expected $2" >&2; exit 1; }
 }
 check qemu64,-ssse3 portable
 check Nehalem ssse3

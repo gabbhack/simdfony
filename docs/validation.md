@@ -1,0 +1,65 @@
+# Testing the tests and profiling the host
+
+## Mutation checks
+
+On the Linux amd64 CI toolchain (`tools/bootstrap.sh`, Clang, GCC and QEMU),
+run `tools/mutations.sh`. The script copies the current `src`, `tests`, `tools`
+and `bench` trees **including local edits** into disposable directories under
+`build`. It first runs the unmodified controls. Each mutant gets its own tree
+and compilation cache; a missing edit, a surviving mutant, or a failure without
+the expected diagnostic fails the check. The original source is never edited.
+
+| Mutation | Expected detector |
+| --- | --- |
+| Drop the tail mask | Active-prefix differential test |
+| Skip an exactly full last block | Full-pack coverage test |
+| Increment a native loop by five instead of four | Loop invariant |
+| Select max instead of min ISA | Dispatch postcondition |
+| Copy the needle per iteration | Move-only backend |
+| Re-export `Lane` via a private module | Combined import client |
+| Insert a cast in a disabled branch | Boundary audit |
+| Change `func` to `proc` | Semantic API snapshot |
+| Allocate a temporary sequence | Allocator hook |
+| Require AVX in addition to SSSE3 to shuffle | Nehalem profile under QEMU |
+| Scalarize full search blocks but keep a SIMD tail | Assembly loop check |
+
+The `SIMD mutation checks` workflow is manual or weekly (Monday 04:17 UTC)
+once the workflow is on the default branch. The curated edits are coupled to
+implementation details and compiler diagnostics; update them when intentional
+refactors invalidate an edit. This isn't an exhaustive mutation score.
+
+## Paired performance profiles
+
+```sh
+# Fast correctness run; also part of tools/ci.sh
+tools/profile.sh --smoke
+# Default sweep on the C backend, including offsets and short inputs
+tools/profile.sh >gcc.csv
+# Pin to an available logical CPU, include large working sets
+CPU=3 CC=clang tools/profile.sh --full --perf >clang.csv
+BACKEND=n tools/profile.sh >native.csv
+```
+
+Run after other builds have finished. The default sizes are 15/16/17,
+31/32/33, 63/64/65 bytes, 16 KiB and 256 KiB. `--full` adds 4 MiB and 64 MiB.
+These are working set **proxies** for L1/L2/L3/DRAM, not a way to force cache
+placement or cold misses. Compare them to the host cache sizes. Offsets 0, 1
+and 7 are relative to the allocation, not promises of absolute alignment.
+
+* `dependent`: the previous count feeds the next key, a latency-oriented chain.
+* `independent`: four interleaved chains for throughput. Both use a simple loop,
+  one pack accumulator and four independent pack accumulators. The simple loop
+  may itself be autovectorized. This measures whole passes, not instruction latency.
+* `filter`: simple stable filtering versus `removeByte(U8x64, ...)`. Rows are
+  reset **outside** the timer. `offset` for batches is the start of the first
+  row; subsequent rows are tightly packed. The count and every retained byte
+  must agree with the reference. The benchmark uses roughly 1/16 zeros.
+
+Variants get identical inputs in reproducibly shuffled order (fixed seed).
+The first trial warms up; the remaining nine contribute per-pass nanoseconds.
+The CSV reports median and IQR (seventh minus third sorted sample). All scans
+check each chain checksum, including in release mode. Hardware counters via
+`--perf` are optional and aggregate the **whole process**, including setup and
+checks. They go to stderr, as does a warning when `perf` is unavailable. Never
+use timing thresholds on shared CI runners. The existing `tools/bench.sh`
+search and numeric comparisons remain available.

@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Test the tests on independent, disposable source copies. Never edit the
+# working tree or share generated objects between the control and a mutant.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+ulimit -c 0
+root=$PWD
+mkdir -p build
+tmp=$(mktemp -d "$root/build/mutants.XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+n=${NIMONY:-nimony}
+client() {
+  "$n" n -d:release --path:src --silentMake --nimcache:"build/$1.cache" -o:"$PWD/build/$1" "tests/$1.nim" &&
+    timeout 30 "build/$1"
+}
+copy_sources() {
+  mkdir -p "$tmp/$1/build"
+  cp -R src tests tools bench "$tmp/$1/"
+}
+control() (
+  cd "$tmp/control"
+  for test in activePacks iteration runtime moveOnlyBackend laneImports; do client "$test"; done
+  tools/audit.sh
+  tools/api.sh
+  tools/allocations.sh
+  tools/compaction.sh
+  tools/codegen.sh
+)
+mutate() {
+  local name=$1 file=$2 script=$3 diagnostic=$4 log="$tmp/$1.log"
+  shift 4
+  copy_sources "$name"
+  (
+    cd "$tmp/$name"
+    sed -i "$script" "$file"
+    if cmp -s "$root/$file" "$file"; then echo "Stale mutation: $name" >&2; exit 1; fi
+    if "$@" >"$log" 2>&1 || ! grep -Eq "$diagnostic" "$log"; then
+      tail -25 "$log" >&2
+      echo "Survived or failed for another reason: $name (expected $diagnostic)" >&2
+      exit 1
+    fi
+    echo "Detected $name: $(grep -Em1 "$diagnostic" "$log" | cut -c1-160)"
+  )
+}
+copy_sources control
+trap 'tail -30 "$tmp/control.log"' ERR
+control >"$tmp/control.log" 2>&1
+trap - ERR
+echo 'Control passed'
+p=src/simdfony/private
+mutate padding "$p/activepacks.nim" 's/op(a.value, b) and a.active/op(a.value, b)/' \
+  'active prefix mismatch' client activePacks
+mutate boundary src/simdfony/blocks.nim 's/while i <= xs.len - N:/while i < xs.len - N:/' \
+  'missing full pack' client iteration
+mutate stride "$p/trusted/native.nim" '0,/i += 4/s//i += 5/' \
+  'cannot prove loop invariant' client runtime
+mutate ceiling "$p/trusted/selection.nim" 's/if ceiling < host/if host < ceiling/' \
+  'postcondition violated|cannot prove postcondition' client runtime
+mutate extraCopy "$p/byteloops.nim" \
+  's/let j = firstTrue(equals(load(t, xs, i), needle))/let copy = needle\n    let j = firstTrue(equals(load(t, xs, i), copy))/' \
+  "'findByte' is not available for type <typedesc\[Bytes\]>" client moveOnlyBackend
+mutate owner src/simdfony/vectors.nim \
+  's|import simdfony/private/lanes as laneTypes|import simdfony/private/lanes\nexport Lane|; /Lane\* = laneTypes.Lane/d' \
+  'ambiguous identifier' client laneImports
+mutate unsafe src/simdfony/kernels.nim '$a when false:\n  let raw = cast[uint32](1.0\x27f32)' \
+  'out of boundary:.*kernels.nim cast' tools/audit.sh
+mutate effect src/simdfony/kernels.nim 's/^func dotOrdered\*/proc dotOrdered*/' \
+  '^\+kernels.dotOrdered proc ' tools/api.sh
+mutate allocation tests/contracts/noAlloc.nim '/^  assertNoAlloc:/a\    let extra = newSeq[byte](data.len)\n    assert extra[0] == 0' \
+  'unexpected kernel allocation' tools/allocations.sh
+# Nehalem must not silently lose its shuffles to an extra AVX gate.
+mutate feature "$p/trusted/targets.h" 's/if (c & bit_SSSE3) usable |= SF_SSSE3;/if ((c \& bit_SSSE3) \&\& (c \& bit_AVX)) usable |= SF_SSSE3;/' \
+  'Wrong compaction profile: Nehalem expected ssse3' tools/compaction.sh
+mutate scalarLoop bench/search.nim \
+  '/^func iterMask(/,/^  -1$/c\
+func iterMask(xs: openArray[byte]; key: byte): int {.noinline.} =\
+  var i = 0\
+  while i <= xs.len - U8s.lanes:\
+    for j in 0 ..< U8s.lanes:\
+      if xs[i+j] == key: return i+j\
+    inc i, U8s.lanes\
+  if i < xs.len:\
+    let (tail, n) = U8s.loadPart(xs, i)\
+    let j = (tail.eq(U8s.splat(key)) and U8s.firstN(n)).firstTrue\
+    if j >= 0: return i+j\
+  -1' \
+  'Missing pcmpeqb/pmovmskb in full-pack loop of .*iterMask' tools/codegen.sh
+echo 'All mutations detected'

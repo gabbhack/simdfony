@@ -33,7 +33,7 @@ proc check[N: static[int]](xs: openArray[byte]; V: typedesc[Pack[N, byte]]) =
     assert offset == full and v.len == N
     for i, lane in v: assert lane == xs[offset+i]
     inc full, N
-  assert full == xs.len - xs.len mod N
+  assert full == xs.len - xs.len mod N, "missing full pack"
 
   var covered = 0
   var zeros = 0

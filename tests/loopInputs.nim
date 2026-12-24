@@ -4,6 +4,11 @@ func blend(dst: var openArray[float32]; a, b: openArray[float32]; weight: float3
   for i in 0 ..< dst.len:
     dst[i] = a[i] * weight + b[i]
 
+# Deliberately no second span: even an unused input would select mapInputs.
+func affine(x: var openArray[float32]; gain, bias: float32) {.simdLoop.} =
+  for i in 0 ..< x.len:
+    x[i] = x[i] * gain + bias
+
 proc check() =
   var x, y, output = default(array[131, float32])
   for i in 0 ..< x.len:
@@ -14,9 +19,12 @@ proc check() =
     blend(output.toOpenArray(0,n-1), x.toOpenArray(0,n-1), y.toOpenArray(0,n-1), 2'f32)
     for i in 0 ..< n: assert output[i] == float32(5*i+1)
     for i in n ..< output.len: assert output[i] == -1'f32
+    affine(output.toOpenArray(0,n-1), -2'f32, 3'f32)
+    for i in 0 ..< n: assert output[i] == float32(1-10*i)
+    for i in n ..< output.len: assert output[i] == -1'f32
     # No ceiling: exercise identical and overlapping inputs on SVE/RVV too.
     blend(output.toOpenArray(0,n-1), output.toOpenArray(0,n-1), y.toOpenArray(0,n-1), 2'f32)
-    for i in 0 ..< n: assert output[i] == float32(13*i+3)
+    for i in 0 ..< n: assert output[i] == float32(3-17*i)
     if n < x.len:
       blend(output.toOpenArray(0,n-1), x.toOpenArray(0,n-1), x.toOpenArray(1,n), 2'f32)
       for i in 0 ..< n: assert output[i] == float32(3*i+1)

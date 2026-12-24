@@ -36,10 +36,11 @@ tools/test.sh quick n -d:release
 
 `tools/audit.sh` parses the unexpanded NIF of `src` before conditional branches
 are discarded. It watches a [list of tokens](../tools/audit/audit.nim) including
-style variants, not comments or strings. No watched operation or foreign source
-file is allowed outside `trusted`. Inside, compare `tools/audit.sh --list` with
-[the reviewed inventory](../tools/audit/baseline.txt); justify any count or
-file changes in review. Do not refresh it blindly. This is a syntactic check,
+style variants, not comments or strings. Outside `trusted`, `src` may contain
+only regular `.nim` files with no watched operations. Everything else, including
+symlinks, is inventoried by path as `foreign` regardless of extension. Inside
+`trusted`, compare `tools/audit.sh --list` with the [reviewed inventory](../tools/audit/baseline.txt);
+justify any count or file changes in review. Do not refresh it blindly. This is a syntactic check,
 not analysis of aliases, generated code, C contents or substitutions that leave
 counts unchanged.
 

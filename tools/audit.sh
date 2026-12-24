@@ -27,13 +27,26 @@ NIM
 scan "$tmp/sample.nim" sample | sort >"$tmp/seen"
 printf 'sample addr\nsample cast\nsample copymem\n' | diff -u - "$tmp/seen"
 
-# Review foreign sources by file, not just the imports referencing them.
-find src -type f -print0 | while IFS= read -r -d '' src; do
-  case $src in
-    *.nim) scan "$src" "$src" ;;
-    *.h|*.hpp|*.c|*.cc|*.cpp|*.s|*.S|*.asm) echo "$src foreign" ;;
-  esac
-done | sort | uniq -c >"$tmp/current"
+# Only .nim is parsed. Inventory everything else by path so an unfamiliar
+# extension cannot silently escape review.
+inventory() {
+  local src
+  find "$1" ! -type d -print0 | while IFS= read -r -d '' src; do
+    if [[ $src == *.nim && ! -L $src && -f $src ]]; then
+      scan "$src" "$src"
+    else
+      printf '%s foreign\n' "$src"
+    fi
+  done | sort
+}
+
+mkdir "$tmp/foreign"
+touch "$tmp/foreign"/sample.{C,cxx,hh,hxx,unknown}
+ln -s sample.hh "$tmp/foreign/alias.nim"
+inventory "$tmp/foreign" >"$tmp/seen"
+printf '%s foreign\n' "$tmp/foreign"/* | diff -u - "$tmp/seen"
+
+inventory src | uniq -c >"$tmp/current"
 if [[ ${1:-} == --list ]]; then cat "$tmp/current"; exit; fi
 # Updating the inventory must never be enough to allow operations elsewhere.
 awk '$2 !~ /^src\/simdfony\/private\/trusted\// {print "out of boundary:", $0; bad=1}

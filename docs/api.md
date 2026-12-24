@@ -247,9 +247,11 @@ expression, or invalidate the backing storage during traversal.
 
 * `ActivePack` supports `+`, `-`, `*` and floating `/` with another active
   pack (intersection of prefixes) or a `Pack` in either order. Use `V.splat`
-  for scalars. Inactive inputs are replaced by zeros (one for a denominator)
-  **before** arithmetic. This is not hardware predication or trapping FP support.
-  The active domain is unchanged for an ordinary right or left operand.
+  for scalars. The active domain is unchanged for an ordinary right or left
+  operand. Results are as if inactive inputs were zero (one for a denominator).
+  This is a guarantee about values, not hardware predication: an optimizer
+  may evaluate inactive lanes before masking (e.g. `Inf * 0`). Floating-point
+  exception flags are unspecified; trapping FP is not supported.
 * `part.reduceMin` and `part.reduceMax` return `Option[T]` (`none` on a
   default empty pack); `part.reduceAdd` and `part.reduceAddOrdered` return T,
   zero for empty. No padded zero participates. Integer addition still wraps.

@@ -50,9 +50,8 @@ func lastTrue*[N: static[int]](m: ActiveMask[N]): int {.inline.} = m.hits.lastTr
 iterator trueLanes*[N: static[int]](m: ActiveMask[N]): int =
   for i in m.hits.trueLanes: yield i
 
-# Active packs always describe a prefix. Neutralize *both* operands before
-# arithmetic, not just the result (e.g. padded 0*Inf or 1/0). This does not
-# turn invalid operations on real lanes into valid operations.
+# Express neutral operands for padding. This specifies lane values, not
+# instruction order: optimizers may still evaluate inactive FP operations.
 template activeBinary(op, constraint, fallback: untyped) {.untyped.} =
   func op*[N: static[int]; T: constraint](a: ActivePack[N, T]; b: Pack[N, T]): ActivePack[N, T] {.inline.} =
     let rhs = select(a.active, b, Pack[N, T].splat(T(fallback)))
@@ -79,7 +78,8 @@ func reduceAddOrdered*[N: static[int]; T: Lane](part: ActivePack[N, T]): T {.inl
   let n = part.active.countTrue
   if n == 0: return T(0)
   var sum = Pack[1, T].splat(part.value[0])
-  for i in 1 ..< n: sum = sum + Pack[1, T].splat(part.value[i])
+  when N > 1: # Nimony checks even unreachable indexed expressions.
+    for i in 1 ..< n: sum = sum + Pack[1, T].splat(part.value[i])
   sum[0]
 
 func reduceAdd*[N: static[int]; T: Lane](part: ActivePack[N, T]): T {.inline.} =

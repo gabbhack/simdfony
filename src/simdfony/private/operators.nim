@@ -7,7 +7,7 @@ template wrapping(op, laneOp, signedOp: untyped) {.untyped.} =
     else: system.op(a, b)
   func op*[N: static[int]; T: Lane](a, b: Pack[N, T]): Pack[N, T] {.inline.} =
     result = default(Pack[N, T])
-    for i in 0 ..< N: result.data[i] = laneOp(a.data[i], b.data[i])
+    for i in laneIndices(0, N): result.data[i] = laneOp(a.data[i], b.data[i])
 
 wrapping(`+`, laneAdd, `+%`)
 wrapping(`-`, laneSub, `-%`)
@@ -17,7 +17,7 @@ template binary(op, laneOp, constraint: untyped) {.untyped.} =
   func laneOp[T: constraint](a, b: T): T {.inline, untyped.} = system.op(a, b)
   func op*[N: static[int]; T: constraint](a, b: Pack[N, T]): Pack[N, T] {.inline.} =
     result = default(Pack[N, T])
-    for i in 0 ..< N: result.data[i] = laneOp(a.data[i], b.data[i])
+    for i in laneIndices(0, N): result.data[i] = laneOp(a.data[i], b.data[i])
 
 binary(`/`, laneDiv, SomeFloat)
 binary(`and`, laneAnd, SomeInteger)
@@ -27,13 +27,13 @@ binary(`xor`, laneXor, SomeInteger)
 func laneNot[T: SomeInteger](a: T): T {.inline, untyped.} = system.`not`(a)
 func `not`*[N: static[int]; T: SomeInteger](a: Pack[N, T]): Pack[N, T] {.inline.} =
   result = default(Pack[N, T])
-  for i in 0 ..< N: result.data[i] = laneNot(a.data[i])
+  for i in laneIndices(0, N): result.data[i] = laneNot(a.data[i])
 
 # Resolve math overloads at definition time with concrete float operands.
 template unary(op: untyped) {.untyped.} =
   func op*[N: static[int]; T: SomeFloat](a: Pack[N, T]): Pack[N, T] {.inline.} =
     result = default(Pack[N, T])
-    for i in 0 ..< N:
+    for i in laneIndices(0, N):
       when T is float32: result.data[i] = T(op(float32(a.data[i])))
       else: result.data[i] = T(op(float64(a.data[i])))
 
@@ -81,7 +81,7 @@ template comparison(name, op, left, right, ge, invert: untyped) {.untyped.} =
       else: result = Mask[N](bits: raw)
     else:
       result = default(Mask[N])
-      for i in 0 ..< N:
+      for i in laneIndices(0, N):
         if op(a.data[i], b.data[i]): result.bits = result.bits or (1'u64 shl i)
 
 comparison(eq, laneEq, a, b, false, false)

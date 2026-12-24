@@ -1,5 +1,6 @@
 ## Opt in to compiler-driven specialization of user-defined kernels.
 import simdfony, simdfony/dispatch
+from simdfony/private/lanes import laneIndices
 import simdfony/private/[loopops, accelerate]
 export simdfony, dispatch
 

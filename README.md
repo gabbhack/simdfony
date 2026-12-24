@@ -330,7 +330,23 @@ The `{.simdLoop.}` annotation and the original `simdLoop:` block invoke
 the same plugin and generate the same overloads. Use either form, not both.
 See the [example](examples/loop.nim). The declaration must be a `func` or `proc`
 returning nothing, without defaults, generics or additional pragmas. Its first parameter must be
-`var openArray[float32]`, followed by zero or more `float32` parameters.
+`var openArray[float32]`, followed by scalar `float32` parameters and/or
+read-only `openArray[float32]` inputs. For example:
+
+```nim
+import simdfony/multiversion
+
+func blend(dst: var openArray[float32]; a, b: openArray[float32];
+           weight: float32) {.simdLoop.} =
+  for i in 0 ..< dst.len:
+    dst[i] = a[i] * weight + b[i]
+```
+
+All spans must have the same length. Each input must either be identical to
+or disjoint from the destination. Read-only inputs may overlap each other.
+Lengths and overlaps are checked before dispatch, even with `-d:noAssertions`.
+Empty spans are valid. Reads of the destination and inputs are at `i` only.
+
 The span and loop index must be named. Unused scalar parameters may be `_`.
 Documentation comments (`##`) are allowed in the function and loop bodies.
 The plugin checks the exact full-span range shown above, with one write to the current
@@ -340,7 +356,8 @@ These are built-in operations, not user-defined overloads. Neighbour accesses,
 calls, captured globals, reductions, index arithmetic and extra statements
 are rejected at compile time. Use `simdKernel` for more general algorithms.
 
-On the C backend the plugin emits `simdMap` specializations. Ordinary builds
+On the C backend the plugin emits `simdMap` specializations for one span
+and a shared block offset with separate loads for multiple spans. Ordinary builds
 have a single wrapper with a default `avx512` ceiling: `let callback = affine`
 works and `callback(samples, 2'f32, 1'f32, simd128)` passes an explicit level.
 

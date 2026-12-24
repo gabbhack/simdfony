@@ -130,6 +130,14 @@ proc emitEntry(t: var NifBuilder; kind: NimonyStmt; r: Routine; v: Variants;
     t.addSubtree r.retType
     t.addEmptyNode2()
     t.withTree StmtsS, info:
+      if entry != kernelEntry:
+        for p in r.params.children:
+          let input = asLocal(p)
+          if inputSpan(input.typ):
+            t.withTree CallS, info:
+              t.bindSym "checkLoopInput"
+              t.addSubtree span
+              t.addSubtree input.name
       t.withTree CallX, info:
         if entry == scalableEntry:
           t.bindSym "chooseVL"

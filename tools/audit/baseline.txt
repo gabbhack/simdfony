@@ -29,11 +29,12 @@
       7 src/simdfony/private/trusted/halfblocks.nim ptr
       1 src/simdfony/private/trusted/halfops.h foreign
       1 src/simdfony/private/trusted/loopops.h foreign
-      1 src/simdfony/private/trusted/loopops.nim addr
+      4 src/simdfony/private/trusted/loopops.nim addr
+      2 src/simdfony/private/trusted/loopops.nim cast
       1 src/simdfony/private/trusted/loopops.nim cstring
      11 src/simdfony/private/trusted/loopops.nim header
      11 src/simdfony/private/trusted/loopops.nim importc
-      3 src/simdfony/private/trusted/loopops.nim ptr
+      4 src/simdfony/private/trusted/loopops.nim ptr
       9 src/simdfony/private/trusted/native.nim addr
       4 src/simdfony/private/trusted/native.nim cast
       6 src/simdfony/private/trusted/native.nim instruction

@@ -24,18 +24,32 @@ template vectorTarget*(name: untyped) {.untyped.} =
 
 when scalableKernels or defined(nimonyPlugin):
   # Bind pointer calculation and progress before expanding the user expression.
-  iterator segments(values: var openArray[float32]): tuple[start: ptr float32, active: int] =
+  iterator segments(values: var openArray[float32]): tuple[start: ptr float32, active, offset: int] =
     var i = 0
     while i < values.len:
       let n = step(values.len - i)
       if n <= 0 or n > values.len - i: failedAssertImpl("Simdfony: invalid hardware step")
-      yield (start: addr values[i], active: n)
+      yield (start: addr values[i], active: n, offset: i)
       inc i, n
 
 template mapVL*(values: var openArray[float32]; count, item, expression: untyped) {.untyped.} =
   for segment in segments(values):
     let count = segment.active
     let item = read(count, segment.start)
+    write(count, segment.start, expression)
+
+when scalableKernels or defined(nimonyPlugin):
+  func inputAddress(src: openArray[float32]; i, n: int): ptr float32 {.inline.} =
+    if n <= 0 or i < 0 or i > src.len - n: failedAssertImpl("simdLoop: short vector input")
+    addr src[i]
+
+  template vlInput*(count, src, index: untyped): untyped {.untyped.} =
+    read(count, inputAddress(src, index, count))
+
+template mapVLInputs*(values: var openArray[float32]; count, index, expression: untyped) {.untyped.} =
+  for segment in segments(values):
+    let count = segment.active
+    let index = segment.offset
     write(count, segment.start, expression)
 
 template chooseVL*(variable, fixed: untyped) {.untyped.} =
@@ -66,3 +80,16 @@ template chooseLoop*(span, level, one, base, mid, wide: untyped): untyped {.unty
     else: choose(level, one, base, mid, wide)
   else:
     choose(level, one, base, mid, wide)
+
+func checkLoopInput*(dst, src: openArray[float32]) {.inline.} =
+  # The wrapper checks every input before dispatching. Only the destination
+  # can introduce cross-iteration dependencies; sources may alias one another.
+  if dst.len != src.len: failedAssertImpl("simdLoop: unequal span lengths")
+  if dst.len == 0: return
+  let a = cast[uint](addr dst[0])
+  let b = cast[uint](addr src[0])
+  if a == b: return
+  let distance = if a < b: b - a else: a - b
+  # No end-address addition or unchecked length multiplication.
+  if distance div uint(sizeof(float32)) < uint(dst.len):
+    failedAssertImpl("simdLoop: partially overlapping input")

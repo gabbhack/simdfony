@@ -1,0 +1,37 @@
+import simdfony/multiversion, std/[assertions, syncio]
+
+func blend(dst: var openArray[float32]; a, b: openArray[float32]; weight: float32) {.simdLoop.} =
+  for i in 0 ..< dst.len:
+    dst[i] = a[i] * weight + b[i]
+
+proc check() =
+  var x, y, output = default(array[131, float32])
+  for i in 0 ..< x.len:
+    x[i] = float32(i)
+    y[i] = float32(3*i+1)
+  for n in 0 .. x.len:
+    for i in 0 ..< output.len: output[i] = -1'f32
+    blend(output.toOpenArray(0,n-1), x.toOpenArray(0,n-1), y.toOpenArray(0,n-1), 2'f32)
+    for i in 0 ..< n: assert output[i] == float32(5*i+1)
+    if n < x.len: assert output[n] == -1'f32
+
+proc update(dst: var openArray[float32]; gain: float32; src: openArray[float32]) {.simdLoop.} =
+  for i in 0 ..< dst.len:
+    dst[i] = dst[i] + src[i] * gain
+
+proc aliasing() =
+  for level in scalar .. avx512:
+    var data = default(array[130, float32])
+    for i in 0 ..< data.len: data[i] = float32(i)
+    # Adjacent spans, then an input identical to the output, and two
+    # overlapping read-only spans disjoint from the destination.
+    blend(data.toOpenArray(0,64), data.toOpenArray(65,129), data.toOpenArray(0,64), 2'f32, level)
+    for i in 0 ..< 65: assert data[i] == float32(3*i+130)
+    blend(data.toOpenArray(0,63), data.toOpenArray(65,128), data.toOpenArray(66,129), 2'f32, level)
+    for i in 0 ..< 64: assert data[i] == float32(3*i+196)
+    update(data, 2'f32, data, level)
+    for i in 0 ..< 64: assert data[i] == float32(3*(3*i+196))
+
+check()
+aliasing()
+echo "multi-input loops ok"

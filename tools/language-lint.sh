@@ -89,3 +89,21 @@ for mode in n c; do
   done
   echo "$mode: collection lengths checked before callbacks"
 done
+
+# Check default and explicitly capped entry points without ordinary asserts.
+for mode in n c; do
+  exe="$tmp/$mode-spans"
+  "$n" "$mode" -d:release -d:noAssertions --silentMake --path:src \
+    --nimcache:"$exe.cache" -o:"$exe" tests/contracts/loopSpans.nim
+  "$exe" ok | grep -qx finished
+  for action in short long before after; do
+    case $action in
+      short|long) expected='simdLoop: unequal span lengths' ;;
+      before|after) expected='simdLoop: partially overlapping input' ;;
+    esac
+    if "$exe" "$action" >"$exe.log" 2>&1 || ! grep -Fq "$expected" "$exe.log"; then
+      cat "$exe.log"; echo "Expected $expected for $mode/$action" >&2; exit 1
+    fi
+  done
+  echo "$mode: simdLoop rejects partial overlaps and unequal spans"
+done

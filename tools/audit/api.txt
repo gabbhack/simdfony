@@ -68,6 +68,7 @@ dispatch.countByte func . (params (param level . . SimdLevel .) (param x . . ope
 dispatch.dot func . (params (param level . . SimdLevel .) (param x . . openArray.Iiswxnf1 .) (param y . . openArray.Iiswxnf1 .)) (f 32)
 dispatch.findByte func . (params (param level . . SimdLevel .) (param x . . openArray.Is74e021 .) (param k . . (u 8) .)) (i 64)
 dispatch.isAscii func . (params (param level . . SimdLevel .) (param x . . openArray.Is74e021 .)) (bool)
+experimental.simdFilter template . (params (param body . . (untyped) .)) .
 half.addHalf func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Pack N (u 16)) .) (param b . . (at Pack N (u 16)) .)) (at Pack N (u 16))
 half.divHalf func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Pack N (u 16)) .) (param b . . (at Pack N (u 16)) .)) (at Pack N (u 16))
 half.fromHalfBits func (typevars (staticTypevar N . . (i 64) .)) (params (param bits . . (at Pack N (u 16)) .)) (at Pack N (f 32))

@@ -41,6 +41,12 @@
       1 src/simdfony/private/trusted/native.nim magic
       6 src/simdfony/private/trusted/native.nim ptr
       4 src/simdfony/private/trusted/native.nim uncheckedarray
+      1 src/simdfony/private/trusted/predicates.h foreign
+      2 src/simdfony/private/trusted/predicates.nim addr
+      1 src/simdfony/private/trusted/predicates.nim cstring
+      7 src/simdfony/private/trusted/predicates.nim header
+      7 src/simdfony/private/trusted/predicates.nim importc
+      4 src/simdfony/private/trusted/predicates.nim ptr
       1 src/simdfony/private/trusted/scalable.h foreign
       7 src/simdfony/private/trusted/scalable.nim addr
       5 src/simdfony/private/trusted/scalable.nim header

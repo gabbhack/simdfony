@@ -6,6 +6,7 @@ from lanes import laneIndices
 import ".." / vectors
 import trusted/selection
 import accelerate, trusted/loopops
+include pluginparts
 include loopvalidate
 include loopgen
 

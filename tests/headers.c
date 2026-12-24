@@ -4,6 +4,11 @@
 #include "../src/simdfony/private/trusted/compact.h"
 #if defined(__x86_64__)
 #include "../src/simdfony/private/trusted/filter.h"
+#include "../src/simdfony/private/trusted/predicates.h"
+__attribute__((target(SF_FILTER_TARGET))) void predicate(uint8_t *p, uint8_t key) {
+    __m512i v = _mm512_loadu_si512(p);
+    _mm512_storeu_si512(p, sf_pack_bytes(v, sf_keep_mask(v, key, 5)));
+}
 #endif
 #include "../src/simdfony/private/trusted/half.h"
 #include "../src/simdfony/private/trusted/halfops.h"

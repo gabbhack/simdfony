@@ -20,7 +20,7 @@ inventory() {
 
 # Compile a real client so these controls also exercise the compiler's lowering.
 cat >"$tmp/client.nim" <<'NIM'
-import simdfony, simdfony/multiversion, simdfony/concepts
+import simdfony, simdfony/multiversion, simdfony/concepts, simdfony/experimental
 when true:
   export concepts except DotVector
 var myVar*: int

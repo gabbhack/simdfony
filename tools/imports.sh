@@ -5,11 +5,13 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 tmp=$(mktemp -d build/imports.XXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
-modules=(simdfony simdfony/vectors simdfony/blocks simdfony/dispatch simdfony/multiversion)
+modules=(simdfony simdfony/vectors simdfony/blocks simdfony/dispatch simdfony/multiversion simdfony/experimental)
 probe() {
   local m=${1##*/}
   case $m in
     blocks) echo 'discard default(blocks.ActiveMask[4])' ;;
+    experimental) echo 'func zeros(xs: var openArray[byte]): int {.simdFilter.} ='
+                  echo "  for v in xs: keep v == 0'u8" ;;
     dispatch) ;;
     *) echo "func id$m[T: $m.Lane](x: T): T = $m.Pack[1, T].splat(x)[0]"
        echo "discard id$m(1'u8)" ;;

@@ -25,6 +25,7 @@ control() (
   tools/api.sh
   tools/allocations.sh
   tools/compaction.sh
+  tools/predicates.sh
   tools/codegen.sh
   tools/loopplans.sh
   tools/profile.sh --smoke
@@ -101,6 +102,12 @@ mutate skippedFilter "$p/policy.nim" 's/length >= filterBlock/length > filterBlo
 # before any compaction kernel, even on a host without AVX-512.
 mutate vbmi2 "$p/trusted/targets.h" 's/if (c7 \& (1u << 6))/if (b7 \& bit_AVX512BW)/' \
   'sf_decode_features\(c1, b7, 0, zmm\) == wide' tools/compaction.sh
+# Silent scalar fallback still gives the right prefix. Count generated blocks
+# independently of the real CPU, and verify an unsigned comparison immediate.
+mutate skippedPredicate "$p/filterloops.nim" 's/if useFilterTarget(xs):/if useFilterTarget(xs) and xs.len > 64:/' \
+  'wrong predicate block count' tools/predicates.sh
+mutate wrongComparison "$p/trusted/predicates.nim" 's/testGe: 5.cint/testGe: 6.cint/' \
+  'wrong predicate (prefix|length)' tools/predicates.sh
 mutate scalarLoop bench/search.nim \
   '/^func iterMask(/,/^  -1$/c\
 func iterMask(xs: openArray[byte]; key: byte): int {.noinline.} =\

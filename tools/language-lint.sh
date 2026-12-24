@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Nimony inserts ownership hooks and checks {.error.} overloads after `check`.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ulimit -c 0
+mkdir -p build
+n=${NIMONY:-nimony}
+tmp=$(mktemp -d build/contracts.XXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+
+reject() {
+  local mode=$1 src=$2 flag=$3 expected=$4
+  local dest="$tmp/$mode-$flag" args=()
+  if [[ $mode != check ]]; then args=(-d:release -o:"$dest"); fi
+  if "$n" "$mode" --path:src --silentMake --nimcache:"$dest.cache" -d:"$flag" "${args[@]}" \
+      "tests/$src.nim" >"$dest.log" 2>&1 || ! grep -Fq "$expected" "$dest.log"; then
+    cat "$dest.log"; echo "Expected $expected in $mode $src" >&2; exit 1
+  fi
+  echo "$mode rejected $flag: $expected"
+}
+
+# This feature is local to the strict client, not required of library users.
+"$n" check --path:src --silentMake --nimcache:"$tmp/static" tests/contracts/staticBounds.nim
+reject check contracts/staticBounds simdfonyTestShort 'cannot prove contract'
+for mode in n c; do
+  reject "$mode" moveOnlyBackend simdfonyTestCopy "'=dup' is not available"
+  reject "$mode" forbiddenBindings simdfonyTestBinding "'len' is not available"
+done
+
+# Dynamic bad offsets must stop before a raw memory access. A crash or an
+# unrelated nonzero exit is not a successful bounds check.
+for cc in gcc clang; do
+  exe="$tmp/bounds-$cc"
+  "$n" c --cc:"$cc" -d:release -d:noAssertions --silentMake --path:src \
+    --nimcache:"$exe.cache" -o:"$exe" tests/contracts/runtimeBounds.nim
+  for action in load store; do
+    "$exe" good "$action" >"$exe.log"
+    grep -qx finished "$exe.log"
+    for pos in negative high short; do
+      if "$exe" "$pos" "$action" >"$exe.log" 2>&1 ||
+          ! grep -Eq '0 <= i|i <= len\(xs\) - 16|Simdfony: short (read|write)' "$exe.log"; then
+        cat "$exe.log"; echo "Expected a bounds error for $cc $action $pos" >&2; exit 1
+      fi
+    done
+  done
+  echo "$cc: checked load/store with assertions disabled"
+done

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+tools/language-lint.sh
 tools/test.sh
 tools/noopt.sh
 tools/core2.sh native-debug

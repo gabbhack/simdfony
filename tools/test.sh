@@ -21,6 +21,8 @@ for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
     *default*) expect='plain parameters without defaults' ;;
     *mapImmutable*) expect="cannot pass data to var/out" ;;
     *map*Result*) expect="type mismatch: got: Pack" ;;
+    *borrow*) expect="borrowed and cannot be mutated" ;;
+    *effect*) expect="global/thread-local" ;;
     *privateCompare*) expect="undeclared identifier: 'rawCompare'" ;;
     *shortLoad*|*shortStorage*) expect='contract violated' ;;
     *byteMaskWidth*|*tooWide*|*zeroMask*|*zeroPack*) expect='1..64 lanes' ;;

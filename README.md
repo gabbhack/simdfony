@@ -303,6 +303,12 @@ func affine*(xs: var openArray[float32]; gain, bias: float32) {.simdLoop.} =
 var samples = [1'f32, 2'f32, 3'f32]
 affine(samples, 2'f32, 1'f32)          # [3, 5, 7]
 affine(samples, 2'f32, 1'f32, simd128) # explicit ceiling
+
+# Adapt to a callback type that has no ceiling parameter, on every backend.
+proc applyAffine(xs: var openArray[float32]; gain, bias: float32) =
+  affine(xs, gain, bias)
+let cb: proc(xs: var openArray[float32]; a, b: float32) = applyAffine
+cb(samples, 2'f32, 1'f32)
 ```
 
 The `{.simdLoop.}` annotation and the original `simdLoop:` block invoke
@@ -322,6 +328,14 @@ are rejected at compile time. Use `simdKernel` for more general algorithms.
 On the C backend the plugin emits `simdMap` specializations. Ordinary builds
 have a single wrapper with a default `avx512` ceiling: `let callback = affine`
 works and `callback(samples, 2'f32, 1'f32, simd128)` passes an explicit level.
+
+**Callback compatibility change:** on ordinary builds the generated routine
+no longer has a separate overload with just the original parameters. A default
+argument can be omitted at a call site, but is still part of the procedure type.
+For a callback without `SimdLevel`, assign `applyAffine` as above, not `affine`
+directly. The adapter omits the ceiling at the call site so it also preserves
+automatic dispatch on scalable targets.
+
 For fewer than 32 elements on amd64 with the default ceiling (omitted or
 explicit), it uses the baseline 128-bit loop to avoid dispatch and a wide
 partial block. Lower ceilings and `simdKernel` skip this heuristic. On native,

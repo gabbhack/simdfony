@@ -18,6 +18,9 @@ Packs and masks have value semantics;
   two channels in 2N elements. `gather(V,xs,indices)` / `scatter(xs,indices,v)` take an
   `array[N,int]` of valid indices. Scatter snapshots the indices before
   writing (even if they alias the destination); later lanes win at duplicates.
+  `xs.tryScatter(indices,v)` returns `false` without writing if any index is
+  negative or at least `xs.len`. Otherwise it performs the same scatter and
+  returns `true`. This is input validation, not synchronization between threads.
   Keep runtime checks on and satisfy contracts; `-d:danger` isn't supported.
 * `eq ne lt le gt ge` produce `Mask[N]`, **not** a numeric vector. Use `and or
   xor not`, `m[i]`, `any all none countTrue firstTrue lastTrue` (-1 if no match).
@@ -50,6 +53,11 @@ Packs and masks have value semantics;
   overlap). Prefix a vector type for explicit specialization, e.g.
   `U8x64.findByte(xs, key)`. Dot is not bit-reproducible across widths;
   both numeric kernels permit multiply-add contraction, even on part of a span.
+* `xs.tryAxpyWithin(dst,src,n,a)` applies `axpy` to two ranges of the same
+  float32 buffer. Offsets and `n` count elements, not bytes. Negative or
+  out-of-range arguments and partial overlap return `false` before any write.
+  Equal or disjoint ranges return `true`. For `n == 0`, both offsets must still
+  be in `0 .. xs.len`; no elements are accessed.
 
 ## Iteration
 
@@ -58,22 +66,37 @@ Packs and masks have value semantics;
 in ascending order. `for i in m.trueLanes` visits just the set indices, from
 low to high. An empty mask yields no indices.
 
-`import simdfony` adds two read-only iterators over `openArray[T]` for
-`V = Pack[N,T]`. Both evaluate the input once and retain the original start
+`import simdfony` adds three read-only iterators over `openArray[T]` for
+`V = Pack[N,T]`. All evaluate the input once and retain the original start
 and length, even if the caller rebinds the view during iteration. Elements
 are not copied up front; keep the backing storage valid until the loop ends.
-The tuples can be unpacked in the loop or accessed by name:
+The first two yield tuples; unpack them in the loop or access fields by name:
 
-| Call | Fields | Tail |
+| Call | Yields | Tail |
 |---|---|---|
 | `xs.fullPacks(V)` | `offset: int`, `value: V` | Skips the final `xs.len mod N` elements. |
 | `xs.packs(V)` | `offset: int`, `value: V`, `active: Mask[N]` | Yields any remaining elements in one zero-padded pack. |
+| `xs.activePacks(V)` | `ActivePack[N,T]` | Comparisons exclude padding automatically. |
 
-Offsets count **elements from the start of the supplied span**. Neither
+Offsets count **elements from the start of the supplied span**. No
 iterator yields a block for empty input. A complete block always has all
 lanes active. In a tail, only the first `xs.len - offset` lanes are active.
 Use `active` to exclude padding, e.g. `(v.eq(V.zero) and active).countTrue`.
 See [bounded search](../examples/search.nim) and [both tail strategies](../bench/search.nim).
+
+### Comparisons without padding
+
+`part.eq(v)` (also `ne`, `lt`, `le`, `gt`, `ge`) compares an `ActivePack[N,T]`
+with a `Pack[N,T]` and returns an `ActiveMask[N]`, not a `Mask[N]`. These types
+keep the active lanes private. `not` complements within the active prefix;
+`and`, `or`, `xor` retain only positions present in **both** inputs, even if
+one tail is shorter. Compare corresponding blocks, not unrelated offsets.
+
+`any`, `all`, `none`, `countTrue`, `firstTrue`, `lastTrue` and `trueLanes`
+operate only on active lanes. Positions are local to the block; the first/last
+index is -1 if nothing matches. For `default(ActiveMask[N])` the domain is
+empty: `all` and `none` are true; `any` is false. Use `packs` instead for
+explicit access to padding, arithmetic, offsets or raw masks.
 
 ## Kernel contracts
 
@@ -91,7 +114,9 @@ kernels on `float32`. Each requires only the following additional operations:
 | `axpy` | `AxpyVector` | `+`, `*`, `xs.store(i,v)` |
 
 `SearchMask`, `ByteVector[M]` and `Float32Vector` remain available as the
-combined contracts. See the [minimal backend examples](../tests/backendContracts.nim).
+combined contracts. See the [minimal backend examples](../tests/backendContracts.nim)
+and the [move-only backend](../tests/moveOnlyBackend.nim). `Pack` and `Mask`
+remain copyable; the kernels need not assume arbitrary backends are.
 
 Scalar overloads depending on `T` in the implementation use `.untyped.` for
 late resolution on Nimony 0.6.5; their public argument types stay constrained.

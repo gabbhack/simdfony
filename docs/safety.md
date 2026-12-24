@@ -1,0 +1,53 @@
+# Safety boundary
+
+Use `openArray`, `array[N,T]`, `Pack` and `Mask` in new algorithms. Keep direct
+pointer operations, bit casts, FFI and instruction declarations in
+[`private/trusted`](../src/simdfony/private/trusted/). The directory is a review
+boundary, not a sandbox: internal modules are not supported public entry points.
+
+* `storage.nim` only transfers numeric lanes. Width comes from the fixed array;
+  equal byte sizes are required for reinterpretation. Validate `0 <= i` and
+  `i <= len - N` **before** indexing, not `i + N <= len`. Snapshot one side
+  of each copy so `copyMem` gets disjoint storage, even for aliased inputs.
+* `bytes.nim` and `halfblocks.nim` hide pointer/count calls behind equal-sized
+  arrays. FP16 operations take an enum and check the returned prefix before
+  processing the rest. The C code must still respect its write bounds.
+* `bits.nim` handles representation changes; `bitcount.nim` handles zero before
+  `ctz`/`clz`. Native SWAR loads are for the supported little-endian native
+  targets only. Do not copy their unaligned typed reads into the C backend.
+* `selection.nim` caps a request at the detected host level. Its postcondition
+  proves the minimum of the two inputs, **not** CPU detection. `x86calls.nim`
+  is included by the dispatcher; only invoke its target-specific helpers from
+  the gated branches. Scalable loops validate progress before taking an address.
+  The plugin, generated code, native register rules and C headers still require
+  hardware, guard-page and assembly tests.
+
+## Reviewing a change
+
+Run from the repository root with the pinned compiler. `tools/ci.sh` runs all
+three checks below. For a nonstandard installation set `NIMONY_ROOT` to the
+compiler checkout containing `bin/nifler` and `src/lib/nifreader.nim`.
+
+```sh
+tools/audit.sh
+tools/language-lint.sh
+tools/test.sh quick n -d:release
+```
+
+`tools/audit.sh` parses the unexpanded NIF of `src` before conditional branches
+are discarded. It watches a [list of tokens](../tools/audit/audit.nim) including
+style variants, not comments or strings. No watched operation or foreign source
+file is allowed outside `trusted`. Inside, compare `tools/audit.sh --list` with
+[the reviewed inventory](../tools/audit/baseline.txt); justify any count or
+file changes in review. Do not refresh it blindly. This is a syntactic check,
+not analysis of aliases, generated code, C contents or substitutions that leave
+counts unchanged.
+
+`tools/test.sh` runs positive clients including a backend with forbidden copies
+and client overloads marked `{.error.}`. `tools/language-lint.sh` builds negative
+controls all the way through `nimony n` and `nimony c`: `check` alone misses
+hook insertion on the pinned version. The strict bounds client uses
+`staticContracts` locally; that feature is **not** required in user modules.
+Dynamic failures for full loads and stores are checked with `-d:noAssertions`.
+The checks do not certify arbitrary unchecked builds or prove zero allocations
+or zero machine-level copies. See [API preconditions](api.md) for user code.

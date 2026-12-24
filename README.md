@@ -29,6 +29,7 @@ tools/test.sh fast n -d:release        # one configuration (name, backend, flags
 ```
 
 - [API and numerical contracts](docs/api.md)
+- [Safety boundary and compiler checks](docs/safety.md)
 - [FP16 storage and arithmetic](docs/api.md#ieee-754-binary16-storage)
 - [Example: bounded CR/LF search](examples/search.nim)
 - [Five reusable kernels](src/simdfony/kernels.nim) and [structural concepts](src/simdfony/concepts.nim)
@@ -38,27 +39,45 @@ The core requires no external code generator, plugin or pre-build step.
 
 ## Iterating over packs
 
-For a custom search or reduction, `packs` covers the input in order, including
-one zero-padded tail if necessary. Only active lanes belong to the input:
+For comparisons, `activePacks` excludes the zero padding in the last block.
+Even `not` only inverts the lanes that belong to the input:
 
 ```nim
 import simdfony
 
 func countZeros(xs: openArray[byte]): int =
   result = 0
-  for _, v, active in xs.packs(U8s):
-    let zeros = v.eq(U8s.zero)
-    result = result + (zeros and active).countTrue
+  for part in xs.activePacks(U8s):
+    result = result + part.eq(U8s.zero).countTrue
 ```
 
-Without `and active`, padding would count as real zeros. For a ready-made
-byte count, just call `xs.countByte(0'u8)`. To visit matching indices, use
-`for i in (zeros and active).trueLanes` and add the pack's offset to `i`.
+For this particular operation you can also call `xs.countByte(0'u8)`.
+For raw vectors and offsets, `for offset, v, active in xs.packs(U8s)` gives
+explicit control. Mask comparisons that can match padding, for example
+`for i in (v.eq(U8s.zero) and active).trueLanes`, then add `offset` to `i`.
+Without `and active`, padding would count as real zeros.
 
-Use `for offset, v in xs.fullPacks(U8s)` when you want to handle the tail
-yourself. Both iterators yield **element** offsets, not byte addresses, and
-yield nothing for an empty input. See [iteration contracts](docs/api.md#iteration)
-and the [CR/LF example](examples/search.nim).
+Use `for offset, v in xs.fullPacks(U8s)` to handle the tail yourself.
+Offsets count **elements**, not bytes. No iterator yields a block for empty
+input. See [iteration contracts](docs/api.md#iteration) and the
+[CR/LF example](examples/search.nim).
+
+## Checked writes
+
+`tryScatter` validates every index before writing. `tryAxpyWithin` accepts
+only equal or disjoint ranges of one float32 buffer. Both return `false`
+without writing on invalid input. Use them when the indices come from data;
+`scatter` and `axpy` still accept prevalidated inputs.
+
+```nim
+import simdfony, std/assertions
+
+var samples = [1'f32, 2'f32, 3'f32, 4'f32]
+let ok = samples.tryAxpyWithin(dst = 2, src = 0, n = 2, a = 2'f32)
+assert ok and samples[2] == 5'f32 and samples[3] == 8'f32
+let written = samples.tryScatter([0, 1, 2, 4], F32x4.zero)
+assert not written and samples[0] == 1'f32
+```
 
 ## Target selection
 
@@ -208,8 +227,8 @@ nimony c -d:release --path:src -o:./build/bench bench/search.nim
 ```
 
 The [search benchmark](bench/search.nim) also compares `while` with `fullPacks`
-(scalar tail) and `while` with `packs` (masked tail), holding `U8s` and the
-input fixed. Results are nanoseconds per full scan, best of three timed runs after one
+(scalar tail), `packs` (explicit mask) and `activePacks` (automatic mask),
+holding `U8s` and the input fixed. Results are nanoseconds per full scan, best of three timed runs after one
 warm-up, with a checked checksum. Checks in both benchmarks remain active
 with `-d:noAssertions`. Three of four keys are absent; one is at
 the last byte. The working set is reused. This is not a cache-cold benchmark
@@ -338,7 +357,9 @@ tools/ci.sh
 ```
 
 If these tools are already installed, skip bootstrap and run the test script
-directly. The same script is used by GitHub Actions for PRs and pushes to main.
+directly. The [source audit](docs/safety.md) needs the pinned Nimony checkout,
+not just the driver binary. Set `NIMONY_ROOT` if its `bin/` is not the directory
+containing `nimony`. GitHub Actions runs the same script on PRs and main.
 `tools/headers.sh` also compiles ARM without NEON and runs a big-endian ARM
 mask test (`QEMU_ARM_BE` overrides `qemu-aarch64_be`). If `clang-15` or
 `aarch64-linux-gnu-gcc-12` is on PATH it checks the baseline FP16 headers

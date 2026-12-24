@@ -31,16 +31,21 @@ proc bounds[N: static[int]](V: typedesc[Pack[N, byte]]) =
   var data = default(array[66, byte])
   for n in 0 .. data.len:
     for i in [low(int), -1, 0, n-N, n-N+1, n, high(int)]:
-      for j in 0 ..< data.len: data[j] = 9'u8
+      for j in 0 ..< data.len: data[j] = byte(128 + j)
       let ok = i >= 0 and i <= n - N
       let got = V.tryLoad(data.toOpenArray(0,n-1), i)
       assert got.isSome == ok
-      assert got.get(V.zero)[N-1] == (if ok: 9'u8 else: 0'u8)
-      let written = data.toOpenArray(0,n-1).tryStore(i, V.zero)
+      if ok:
+        let loaded = got.get
+        for j in 0 ..< N:
+          assert loaded[j] == data[i+j], "wrong tryLoad offset"
+      let written = data.toOpenArray(0,n-1).tryStore(i, V.iota)
       assert written == ok
       for j in 0 ..< data.len:
-        if ok and j >= i and j < i+N: assert data[j] == 0
-        else: assert data[j] == 9
+        if ok and j >= i and j < i+N:
+          assert data[j] == byte(j-i), "wrong tryStore value"
+        else:
+          assert data[j] == byte(128+j), "tryStore modified a guard byte"
 
 checkGather()
 plans()

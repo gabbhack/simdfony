@@ -7,6 +7,7 @@ perf=0
 costs=0
 suite=normal
 src=profile
+tail=
 args=()
 runner=()
 for arg in "$@"; do
@@ -17,9 +18,10 @@ for arg in "$@"; do
     --density) suite=density ;;
     --loops|--loops=auto) suite=loops-auto ;;
     --loops=scalar|--loops=array|--loops=fixed) suite=loops-${arg#*=} ;;
+    --tails=padded|--tails=scalar) tail=${arg#*=} ;;
     --direct) suite=direct ;;
     --perf) perf=1 ;;
-    *) echo "Usage: $0 [--smoke|--full] [--density|--direct|--loops[=auto|scalar|array|fixed]] [--costs] [--perf]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--smoke|--full] [--density|--direct|--loops[=auto|scalar|array|fixed]] [--tails=padded|scalar] [--costs] [--perf]" >&2; exit 2 ;;
   esac
 done
 backend=${BACKEND:-c}
@@ -38,6 +40,13 @@ case $suite in
     [[ $backend == c && $(uname -m) == x86_64 ]] || { echo 'direct requires x86-64 C' >&2; exit 2; }
     args+=(-d:profileDirect) ;;
 esac
+if [[ -n $tail ]]; then
+  if [[ $suite == normal ]]; then suite=loops-auto; fi
+  [[ $suite == loops-* ]] || { echo '--tails requires a loop profile' >&2; exit 2; }
+  src=tails
+  suite+=-$tail
+  args+=(-d:"simdfony${tail^}Tail")
+fi
 mkdir -p build
 exe="$PWD/build/profile-${compiler##*/}-$mode-$suite"
 cache="$exe.cache"

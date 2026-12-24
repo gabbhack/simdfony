@@ -5,6 +5,9 @@ promise. The question is whether a checked, natural Nimony loop can approach
 a hand-written SIMD kernel. It depends on the operation, length, lowering
 and compiler. A logical pack alone is not a guarantee of machine code.
 
+See the [subsequent tail experiment](tails.md) for all short lengths and
+seven expressions. The measurements below predate that change.
+
 ## Reproduction
 
 - Source `797c04b` (the subsequent guard-page client does not change library

@@ -18,6 +18,9 @@ the expected diagnostic fails the check. The original source is never edited.
 | Copy the needle per iteration | Move-only backend |
 | Generate generic `..<` in `simdLoop` | Native client with an overloaded integer `<` |
 | Force fixed `simdLoop` to ignore AVX2 and AVX-512 | Resolve each `blend` dispatch arm to its pack width in semantic NIF |
+| Ignore a requested scalar tail without changing the result | Check reachable `tailStart` and `laneIndices` in the fixed pack body |
+| Ignore scalar suffix only for single-span loops | Check `affine` separately from `blend` in semantic NIF |
+| Replace SSE2 division by addition | Run nonidentity inputs through each timed implementation before emitting CSV |
 | Re-export `Lane` via a private module | Combined import client |
 | Insert a cast in a disabled branch | Boundary audit |
 | Change `func` to `proc` | Mandatory effect policy |
@@ -35,9 +38,29 @@ once the workflow is on the default branch. The curated edits are coupled to
 implementation details and compiler diagnostics; update them when intentional
 refactors invalidate an edit. This isn't an exhaustive mutation score.
 
+## Differential loop tests
+
+`tools/loopplans.sh` resolves calls from the `blend` and `affine` wrappers to their
+local pack aliases and widths in the semantic NIF. It checks all four arms,
+not just the presence of a wide function in the file. The scalar plan has
+one direct call. It also checks the fixed scalar suffix is emitted only when
+requested, and exercises guard pages and operator shadowing on that path.
+
+`tools/differential.sh` generates Nimony source with a reproducible 32-bit
+seed (`LOOP_SEED=42 tools/differential.sh` to change it). See the two clients
+in `build/differential/`. Each expression is compiled as a `noinline` scalar
+oracle and as a separate annotated kernel. The default 16 expressions use
+current-index reads, the old destination, scalar parameters, literals, unary
+minus, parentheses and `+ - * /`. Small dyadic values and nonzero power-of-two
+divisors keep the comparisons exact; this is not a test of rounding modes.
+Each kernel runs disjoint and fully aliased, with guards, four explicit
+ceilings and lengths 0–65, 127–129, 255–257. The forced native array client
+uses just the first eight expressions to respect the register budget. Auto
+and Fixed each run with both tails, Array and Scalar once, on both backends.
+
 ## Paired performance profiles
 
-See [one measured host](performance.md) for paired ratios, code sizes and limitations.
+See [one measured host](performance.md) and the [short-length sweep](tails.md) for paired ratios, code sizes and limitations.
 
 ```sh
 # Fast correctness run; also part of tools/ci.sh
@@ -55,6 +78,9 @@ CPU=3 tools/profile.sh --direct >direct.csv
 for plan in auto scalar array fixed; do
   CPU=3 CC=gcc tools/profile.sh --loops="$plan" --costs >"blend-$plan.csv"
 done
+# All lengths 0..257 and two larger controls. Default plan: auto.
+CPU=3 CC=clang tools/profile.sh --tails=scalar >scalar.csv
+CPU=3 CC=clang tools/profile.sh --tails=padded >padded.csv
 ```
 
 Run after other builds have finished. The default sizes are 15/16/17,

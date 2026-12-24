@@ -356,7 +356,7 @@ These are built-in operations, not user-defined overloads. Neighbour accesses,
 calls, captured globals, reductions, index arithmetic and extra statements
 are rejected at compile time. Use `simdKernel` for more general algorithms.
 
-On the C backend the plugin emits `simdMap` specializations for one span
+By default on C the plugin emits `simdMap` specializations for one span
 and a shared block offset with separate loads for multiple spans. Ordinary builds
 have a single wrapper with a default `avx512` ceiling: `let callback = affine`
 works and `callback(samples, 2'f32, 1'f32, simd128)` passes an explicit level.
@@ -401,6 +401,17 @@ These are source lowerings. In particular, a compiler may auto-vectorize a
 one-lane loop or leave an array loop scalar. `tools/loopplans.sh` checks
 which code is reached in the semantic NIF, then runs the same client with
 each plan. `tools/scalable.sh` also traces the variable-width entry in QEMU.
+
+Select at most one **fixed-pack tail** independently of that plan:
+
+- `-d:simdfonyPaddedTail` (default): compute a padded pack and store only valid lanes.
+- `-d:simdfonyScalarTail`: stop after the last complete pack, then run the
+  original expression on the remaining indices. The compiler may vectorize
+  that loop. A width of one leaves no remainder.
+
+Neither changes the array loop or a running SVE/RVV body. A fixed-width
+fallback still honors the selected tail. See the [tail experiment](docs/tails.md)
+for short lengths, matching SSE2 controls and separate input-check timings.
 
 Ordinary imports stay plugin-free. Floating-point contraction
 may differ between targets; like `simdMap`, the fixed-width tail may compute

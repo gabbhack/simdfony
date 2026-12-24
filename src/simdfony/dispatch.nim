@@ -2,7 +2,7 @@
 ## that the caller may use an instruction set. Always cap it at the host.
 import simdfony/[vectors, kernels]
 
-import simdfony/private/selection
+import simdfony/private/trusted/selection
 export SimdLevel, supported, detectSimd
 
 # Explicit levels always refer to fixed-width specializations, including
@@ -19,32 +19,7 @@ when multiX86:
   # Direct C helpers are available only in the opt-in dispatcher.
   include private/byteloops
   include private/numericloops
-  func mask32(a, b: pointer; ge: cint): uint64 {.importc: "sf_mask32", header: "${path}/private/targets.h".}
-  func mask64(a, b: pointer; ge: cint): uint64 {.importc: "sf_mask64", header: "${path}/private/targets.h".}
-
-  func dot32(x, y: ptr float32; blocks: int): float32 {.importc: "sf_dot32", header: "${path}/private/targets.h".}
-  func dot64(x, y: ptr float32; blocks: int): float32 {.importc: "sf_dot64", header: "${path}/private/targets.h".}
-
-  template wideDot(V, x, y, product: untyped): float32 {.untyped.} =
-    block:
-      if x.len != y.len: failedAssertImpl("Simdfony: dot length mismatch")
-      let width = lanes(V)
-      let blocks = x.len div width
-      var sum = 0'f32
-      if blocks != 0: sum = product(addr x[0], addr y[0], blocks)
-      for i in blocks * width ..< x.len: sum = sum + x[i] * y[i]
-      sum
-
-  # Reuse the portable loop. The comparison and the whole surrounding loop
-  # have the same target, allowing the C optimizer to inline the helper.
-  template comparison(a, b, format, cmp, ge: untyped): untyped {.untyped.} =
-    let x = a
-    let y = b
-    fromBitMask(format, cmp(cast[pointer](addr x), cast[pointer](addr y), ge))
-  template eq32(a, b: untyped): untyped {.untyped.} = comparison(a, b, U8x32, mask32, 0)
-  template eq64(a, b: untyped): untyped {.untyped.} = comparison(a, b, U8x64, mask64, 0)
-  template ge32(a, b: untyped): untyped {.untyped.} = comparison(a, b, U8x32, mask32, 1)
-  template ge64(a, b: untyped): untyped {.untyped.} = comparison(a, b, U8x64, mask64, 1)
+  include private/trusted/x86calls
 
   template kernelsFor(isa, same, higher, Bytes, Floats, find, count, ascii, update: untyped) {.untyped.} =
     func find(x: openArray[byte]; k: byte): int {.noinline.}
@@ -92,8 +67,8 @@ func dot*(level: SimdLevel; x, y: openArray[float32]): float32
   choose(level,
     dot(Pack[1, float32], x, y),
     baseline(dot(F32x4, x, y), dot(x, y)),
-    wideDot(F32x8, x, y, dot32),
-    wideDot(F32x16, x, y, dot64)
+    dotMid(x, y),
+    dotWide(x, y)
   )
 
 func axpy*(level: SimdLevel; y: var openArray[float32]; x: openArray[float32]; a: float32)

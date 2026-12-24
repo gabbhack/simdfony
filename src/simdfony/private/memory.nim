@@ -16,18 +16,14 @@ func load*[N: static[int]; T: Lane](_: typedesc[Pack[N, T]]; xs: openArray[T]; i
     {.inline, requires: i >= 0 and i <= xs.len - N.} =
   result = default(Pack[N, T])
   when accelerateBytes:
-    # One checked span, not one bounds check per lane. The contract is also
-    # enforced here for clients that do not use static contract checking.
-    if i < 0 or i > xs.len - N: failedAssertImpl("Simdfony: short span")
-    copyMem(cast[pointer](addr result.data[0]), cast[pointer](addr xs[i]), sizeof(T) * N)
+    readArray(result.data, xs, i)
   else:
     for j in 0 ..< N: result.data[j] = xs[i+j]
 
 func store*[N: static[int]; T: Lane](xs: var openArray[T]; i: int; x: Pack[N, T])
     {.inline, requires: i >= 0 and i <= xs.len - N.} =
   when accelerateBytes:
-    if i < 0 or i > xs.len - N: failedAssertImpl("Simdfony: short span")
-    copyMem(cast[pointer](addr xs[i]), cast[pointer](addr x.data[0]), sizeof(T) * N)
+    writeArray(xs, i, x.data)
   else:
     for j in 0 ..< N: xs[i+j] = x.data[j]
 

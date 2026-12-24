@@ -82,7 +82,7 @@ check() {
   probe "$isa" "$runner" "$cpu" "$bytes"
 }
 # Per-function attributes cannot undo fixed vector-length assumptions.
-if echo '#include "scalable.h"' | build/sve-cc -I src/simdfony/private -msve-vector-bits=256 \
+if echo '#include "scalable.h"' | build/sve-cc -I src/simdfony/private/trusted -msve-vector-bits=256 \
     -fsyntax-only -x c - >build/sve-fixed.log 2>&1 || ! grep -q 'requires -msve-vector-bits=scalable' build/sve-fixed.log; then
   cat build/sve-fixed.log; echo 'Expected a fixed SVE width diagnostic' >&2; exit 1
 fi

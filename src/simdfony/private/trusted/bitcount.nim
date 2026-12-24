@@ -9,3 +9,15 @@ when defined(nimNativeBackend) and defined(amd64):
 else:
   func pop(x: uint64): int32 {.intrinsic: "Popcount".}
   func countBits*(x: uint64): int {.inline.} = int(pop(x))
+
+# No zero operand ever reaches a compiler ctz/clz primitive.
+func ctz(x: uint64): int32 {.intrinsic: "Ctz".}
+func clz(x: uint64): int32 {.intrinsic: "Clz".}
+# Use a template: an out-of-line call spills Arkham's live needle with --opt:none.
+template firstSet*(x: uint64): int =
+  block:
+    let word = x
+    if word == 0: -1 else: int(ctz(word))
+func lastSet*(x: uint64): int {.inline.} =
+  if x == 0: return -1
+  63 - int(clz(x))

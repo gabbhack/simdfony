@@ -2,9 +2,9 @@
 ## or the same span. For a partially overlapping input take a copy first.
 import simdfony/[vectors, concepts]
 import simdfony/private/accelerate
-when arkhamSse2: import simdfony/private/arkbytes
-elif nativeWords: import simdfony/private/wordbytes
-when scalableKernels: import simdfony/private/scalable
+when arkhamSse2: import simdfony/private/trusted/arkbytes
+elif nativeWords: import simdfony/private/trusted/wordbytes
+when scalableKernels: import simdfony/private/trusted/scalable
 
 func scalableBytes*(): int {.inline.} =
   ## Current hardware width in bytes, or zero when scalable kernels are off.
@@ -15,7 +15,7 @@ func scalableBytes*(): int {.inline.} =
 const nativeVectors = defined(nimNativeBackend) and defined(release) and not defined(simdfonyScalar) and
   (defined(amd64) or defined(arm64))
 when nativeVectors:
-  import simdfony/private/native
+  import simdfony/private/trusted/native
 
 include private/byteloops
 

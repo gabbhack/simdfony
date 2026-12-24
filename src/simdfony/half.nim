@@ -1,6 +1,7 @@
 ## IEEE binary16 storage and explicitly rounded arithmetic. Passing raw uint16 bits
 ## keeps the data usable with load, store, shuffle and the existing pack ABI.
 import simdfony/vectors
+import simdfony/private/trusted/[bits, halfblocks]
 
 func decode16(u: uint16): uint32 =
   let bits = uint32(u)
@@ -46,22 +47,10 @@ func encode16(u: uint32): uint16 =
   sign or uint16(magnitude)
 
 func fromHalfBits*(bits: uint16): float32 =
-  let word = decode16(bits)
-  result = 0.0'f32
-  copyMem(cast[pointer](addr result), cast[pointer](addr word), 4)
+  floatFromBits(decode16(bits))
 
 func toHalfBits*(x: float32): uint16 =
-  var word = 0'u32
-  copyMem(cast[pointer](addr word), cast[pointer](addr x), 4)
-  encode16(word)
-
-const halfBlocks = not defined(nimNativeBackend) and not defined(simdfonyScalar) and
-  (defined(arm64) or (defined(amd64) and (defined(simdfonyV3) or defined(simdfonyV4))))
-when halfBlocks:
-  func unpackBlocks(src: ptr uint16; dst: ptr float32; n: int): int
-    {.importc: "sf_half_load", header: "${path}/private/half.h".}
-  func packBlocks(src: ptr float32; dst: ptr uint16; n: int): int
-    {.importc: "sf_half_store", header: "${path}/private/half.h".}
+  encode16(floatBits(x))
 
 func fromHalfBits*[N: static[int]](bits: Pack[N, uint16]): Pack[N, float32] {.inline.} =
   var tmp = default(array[N, float32])
@@ -69,7 +58,7 @@ func fromHalfBits*[N: static[int]](bits: Pack[N, uint16]): Pack[N, float32] {.in
   when halfBlocks and N >= 4:
     var src = default(array[N, uint16])
     store(src, 0, bits)
-    start = unpackBlocks(addr src[0], addr tmp[0], N)
+    start = unpackPrefix(src, tmp)
   for i in start ..< N: tmp[i] = fromHalfBits(bits[i])
   load(Pack[N, float32], tmp, 0)
 
@@ -79,39 +68,29 @@ func toHalfBits*[N: static[int]](x: Pack[N, float32]): Pack[N, uint16] {.inline.
   when halfBlocks and N >= 4:
     var src = default(array[N, float32])
     store(src, 0, x)
-    start = packBlocks(addr src[0], addr tmp[0], N)
+    start = packPrefix(src, tmp)
   for i in start ..< N: tmp[i] = toHalfBits(x[i])
   load(Pack[N, uint16], tmp, 0)
 
 # Keep half arithmetic separate from unsigned arithmetic on the storage type.
-const canCheckHalf = not defined(nimNativeBackend) and not defined(simdfonyScalar) and
-  (defined(amd64) or defined(arm64))
-when canCheckHalf:
-  func hasHalfOps(): cint {.importc: "sf_has_half_ops", header: "${path}/private/halfops.h".}
-  func halfBlocksOp(a, b, dst: ptr uint16; n: int; op: cint): int
-    {.importc: "sf_half_ops", header: "${path}/private/halfops.h".}
-
-func hasHalfArithmetic*(): bool =
-  when canCheckHalf: hasHalfOps() != 0
-  else: false
+func hasHalfArithmetic*(): bool = hardwareAvailable()
 
 template halfOp(name, op, id: untyped) {.untyped.} =
   func name*[N: static[int]](a, b: Pack[N, uint16]): Pack[N, uint16] {.inline.} =
     var dst = default(array[N, uint16])
     var i = 0
     when canCheckHalf and N >= 8:
-      if hasHalfArithmetic():
-        var left = default(array[N, uint16])
-        var right = default(array[N, uint16])
-        store(left, 0, a)
-        store(right, 0, b)
-        i = halfBlocksOp(addr left[0], addr right[0], addr dst[0], N, id)
+      var left = default(array[N, uint16])
+      var right = default(array[N, uint16])
+      store(left, 0, a)
+      store(right, 0, b)
+      i = operatePrefix(left, right, dst, id)
     while i < N:
       dst[i] = toHalfBits(op(fromHalfBits(a[i]), fromHalfBits(b[i])))
       inc i
     load(Pack[N, uint16], dst, 0)
 
-halfOp(addHalf, `+`, 0)
-halfOp(subHalf, `-`, 1)
-halfOp(mulHalf, `*`, 2)
-halfOp(divHalf, `/`, 3)
+halfOp(addHalf, `+`, halfAdd)
+halfOp(subHalf, `-`, halfSub)
+halfOp(mulHalf, `*`, halfMul)
+halfOp(divHalf, `/`, halfDiv)

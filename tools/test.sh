@@ -21,9 +21,10 @@ for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
     *default*) expect='plain parameters without defaults' ;;
     *mapImmutable*) expect="cannot pass data to var/out" ;;
     *map*Result*) expect="type mismatch: got: Pack" ;;
-    *shortLoad*) expect='contract violated' ;;
-    *tooWide*|*zeroMask*|*zeroPack*) expect='1..64 lanes' ;;
-    *reinterpretSize*) expect='equal byte sizes' ;;
+    *privateCompare*) expect="undeclared identifier: 'rawCompare'" ;;
+    *shortLoad*|*shortStorage*) expect='contract violated' ;;
+    *byteMaskWidth*|*tooWide*|*zeroMask*|*zeroPack*) expect='1..64 lanes' ;;
+    *reinterpretSize*|*storageBits*) expect='equal byte sizes' ;;
     *) expect='Type mismatch' ;;
   esac
   if "$n" check --silentMake --path:src --nimcache:build/reject "$f" >build/diagnostic 2>&1 ||

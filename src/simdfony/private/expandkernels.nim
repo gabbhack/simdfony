@@ -3,8 +3,8 @@
 ## cross-compiling. Never parse or interpolate user code as source text.
 import plugins
 import ".." / vectors
-import selection
-import accelerate, loopops
+import trusted/selection
+import accelerate, trusted/loopops
 include loopgen
 
 # Resolve the spelling and size together, before entering the caller's scope.

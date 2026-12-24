@@ -4,14 +4,13 @@ import simdfony/private/accelerate
 when arkhamSse2:
   ## AMD64 native only, on the optional compiler patch. Never let a register
   ## cross a Nimony call boundary: Float128 is an internal IR carrier here.
-  import simdfony/private/bitcount
+  import simdfony/private/trusted/bitcount
 
   type Reg {.magic: "Float128".}
   func read(p: ptr byte; off: int): Reg {.instruction: "fldrq".}
   func same(a, b: Reg): Reg {.instruction: "pcmpeqb".}
   func highest(a, b: Reg): Reg {.instruction: "pmaxub".}
   func signs(a: Reg): int32 {.instruction: "pmovmskb".}
-  func trailing(x: uint64): int32 {.intrinsic: "Ctz".}
 
   func compareRegisters*(a, b: openArray[byte]; ge: bool): uint64
       {.requires: a.len == b.len and a.len <= 64.} =
@@ -60,7 +59,7 @@ when arkhamSse2:
         when count:
           result += countBits(uint64(hits))
         else:
-          if hits != 0: return i + int(trailing(uint64(hits)))
+          if hits != 0: return i + firstSet(uint64(hits))
         i += 16
       while i < x.len:
         if x[i] == key:

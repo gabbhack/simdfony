@@ -44,9 +44,8 @@ func satSub*[N: static[int]; T: SomeInteger](a, b: Pack[N, T]): Pack[N, T] {.inl
       if laneLt(a.data[i], result.data[i]): result.data[i] = T(0)
 
 func `shl`*[N: static[int]; T: SomeInteger](a: Pack[N, T]; n: int): Pack[N, T] {.inline.} =
-  let shift = n and (8 * sizeof(T) - 1)
   result = default(Pack[N, T])
-  for i in 0 ..< N: result.data[i] = cast[T](cast[uint64](a.data[i]) shl shift)
+  for i in 0 ..< N: result.data[i] = shiftLeftBits(a.data[i], n)
 
 func laneShr[T: SomeInteger](x: T; n: int): T {.inline, untyped.} = system.`shr`(x, n)
 
@@ -87,6 +86,5 @@ func narrow*[N: static[int]; T, U: Lane](t: typedesc[Pack[N, U]]; x: Pack[N, T])
   convert(t, x)
 
 func reinterpret*[N, M: static[int]; T, U: Lane](_: typedesc[Pack[M, U]]; x: Pack[N, T]): Pack[M, U] {.inline.} =
-  when N * sizeof(T) != M * sizeof(U): {.error: "reinterpret requires equal byte sizes".}
   result = default(Pack[M, U])
-  copyMem(cast[pointer](addr result.data[0]), cast[pointer](addr x.data[0]), N * sizeof(T))
+  bitCopy(result.data, x.data)

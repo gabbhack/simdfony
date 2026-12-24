@@ -59,17 +59,19 @@ func laneNe[T: Lane](a, b: T): bool {.inline.} = not laneEq(a, b)
 func laneGt[T: Lane](a, b: T): bool {.inline.} = laneLt(b, a)
 func laneGe[T: Lane](a, b: T): bool {.inline.} = laneLe(b, a)
 
-# Only instantiated for bytes. The type checker does not narrow T inside
-# `when T is uint8` in the checked comparison below.
+# Nimony does not narrow T in checked generics. Defer just the projection,
+# never reinterpret an array or return a pointer.
+func byteData[N: static[int]; T: Lane](v: Pack[N, T]): lent array[N, byte] {.inline, untyped.} =
+  when T isnot byte: {.error: "not a byte pack".}
+  v.data
+
 func byteMask[N: static[int]; T: Lane](a, b: Pack[N, T]; ge: bool): uint64 {.inline.} =
   when T is uint8:
     when nativeWords:
-      let x = cast[ptr array[N, byte]](addr a.data)
-      let y = cast[ptr array[N, byte]](addr b.data)
-      when arkhamSse2 and N >= 16: result = compareRegisters(x[], y[], ge)
-      else: result = compareWords(x[], y[], ge)
+      when arkhamSse2 and N >= 16: result = compareRegisters(byteData(a), byteData(b), ge)
+      else: result = compareWords(byteData(a), byteData(b), ge)
     elif accelerateBytes:
-      result = compareBytes(cast[ptr byte](addr a.data[0]), cast[ptr byte](addr b.data[0]), N, cint(ge))
+      result = compareBytes(byteData(a), byteData(b), ge)
 
 # All six unsigned comparisons reduce to `==` or `>=` with optional
 # operand exchange and mask inversion. Invert only the active lane bits.

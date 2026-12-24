@@ -1,9 +1,12 @@
 ## Fixed logical packs. Lane zero is always the element at the lowest address.
 ## N is the number of lanes (1..64), never a byte count. default is all-zero.
 import std/[math, assertions]
-import simdfony/private/[accelerate, bitcount]
-when nativeWords: import simdfony/private/wordbytes
-when arkhamSse2: import simdfony/private/arkbytes
+import simdfony/private/[accelerate, lanes]
+import simdfony/private/trusted/[bits, bitcount, storage]
+export Lane
+when accelerateBytes: import simdfony/private/trusted/bytes
+when nativeWords: import simdfony/private/trusted/wordbytes
+when arkhamSse2: import simdfony/private/trusted/arkbytes
 
 # Constrain storage at instantiation, including default(Pack/Mask) and
 # constructors that never call lanes(). Nimony rejects even valid integer
@@ -13,7 +16,6 @@ template checkedLanes(n: untyped): int {.untyped.} =
   n
 
 type
-  Lane* = uint8 | int8 | uint16 | int16 | uint32 | int32 | uint64 | int64 | float32 | float64
   Pack*[N: static[int]; T: Lane] = object
     data: array[checkedLanes(N), T]
   Mask*[N: static[int]] = object

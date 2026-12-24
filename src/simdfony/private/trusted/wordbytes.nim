@@ -1,6 +1,8 @@
 ## Native-only SWAR on little-endian amd64 and arm64. Ordinary unaligned
 ## integer loads are legal on these native targets. Never use these typed
 ## loads on the C backend (alignment and effective-type rules differ).
+import simdfony/private/trusted/bitcount
+
 const
   ones = 0x0101010101010101'u64
   highBits = 0x8080808080808080'u64
@@ -41,14 +43,12 @@ func compareWords*(a, b: openArray[byte]; ge: bool): uint64
     if hit: result = result or (1'u64 shl i)
     inc i
 
-func trailing(x: uint64): int32 {.intrinsic: "Ctz".}
-
 func wordFind*(x: openArray[byte]; key: byte): int =
   let k = uint64(key) * ones
   var i = 0
   while i <= x.len - 8:
     let hits = matches(word(x, i), k)
-    if hits != 0: return i + (int(trailing(hits)) shr 3)
+    if hits != 0: return i + (firstSet(hits) shr 3)
     i += 8
   while i < x.len:
     if x[i] == key: return i

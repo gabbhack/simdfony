@@ -1,6 +1,7 @@
 ## Only locals and intrinsics use a sizeless C type; never place it in a
 ## Pack, return it from a kernel, pass through the ABI or take its size.
-import accelerate, selection
+import simdfony/private/accelerate
+import selection, std/assertions
 when scalableKernels: import scalable
 
 when scalableKernels or defined(nimonyPlugin):
@@ -26,6 +27,7 @@ when scalableKernels or defined(nimonyPlugin):
     var i = 0
     while i < values.len:
       let n = step(values.len - i)
+      if n <= 0 or n > values.len - i: failedAssertImpl("Simdfony: invalid hardware step")
       yield (start: addr values[i], active: n)
       inc i, n
 

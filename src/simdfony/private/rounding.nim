@@ -24,9 +24,9 @@ func integralBits(bits: uint64; fractionBits, bias: int; mode: RoundMode): uint6
 
 func integral[T: SomeFloat](x: T; mode: RoundMode): T {.inline.} =
   when T is float32:
-    result = cast[T](uint32(integralBits(uint64(cast[uint32](x)), 23, 127, mode)))
+    result = fromFloatWord(T, integralBits(floatWord(x), 23, 127, mode))
   else:
-    result = cast[T](integralBits(cast[uint64](x), 52, 1023, mode))
+    result = fromFloatWord(T, integralBits(floatWord(x), 52, 1023, mode))
 
 template integralPack(op, mode: untyped) {.untyped.} =
   func op*[N: static[int]; T: SomeFloat](a: Pack[N, T]): Pack[N, T] {.inline.} =

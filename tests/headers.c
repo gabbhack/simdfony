@@ -1,8 +1,8 @@
 /* Exercise the actual C helpers independently of Nimony's little-endian
    arm64 ABI. Also use this TU to compile-check older intrinsic headers. */
-#include "../src/simdfony/private/bytes.h"
-#include "../src/simdfony/private/half.h"
-#include "../src/simdfony/private/halfops.h"
+#include "../src/simdfony/private/trusted/bytes.h"
+#include "../src/simdfony/private/trusted/half.h"
+#include "../src/simdfony/private/trusted/halfops.h"
 
 static __attribute__((noinline)) uint64_t mask(const uint8_t *a, const uint8_t *b, int ge) {
     return sf_compare(a, b, 16, ge);

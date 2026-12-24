@@ -47,6 +47,10 @@ BACKEND=n tools/profile.sh >native.csv
 CPU=3 tools/profile.sh --density --costs >density.csv
 # x86-64 C, only on hosts with usable VBMI2
 CPU=3 tools/profile.sh --direct >direct.csv
+# Same blend expression under each host lowering (or BACKEND=n)
+for plan in auto scalar array fixed; do
+  CPU=3 CC=gcc tools/profile.sh --loops="$plan" --costs >"blend-$plan.csv"
+done
 ```
 
 Run after other builds have finished. The default sizes are 15/16/17,
@@ -74,6 +78,18 @@ and 7 are relative to the allocation, not promises of absolute alignment.
   comparing direct register kernel (no dispatch), default dispatch and a separate
   hand-written VBMI2 compress-store loop (including a scalar tail, excluding
   feature detection). No native comparisons are mislabeled as intrinsics.
+* `--loops` builds a separate `float32` client. Each pass writes `dst[i] =
+  a[i] * gain + b[i]` on three disjoint spans. Swap the destination and the
+  first input between passes. `gain` is loaded via a volatile read outside
+  timing and set to one for exact integer checks. Check **both** destinations
+  and the unchanged second input after each trial. Compare an ordinary loop,
+  `simdLoop` including entry checks and dispatch, and hand-written SSE2 on
+  x86-64 C (otherwise an explicit `F32x4` loop). The CSV byte count and offset
+  refer to **one** span; the total working set is three spans. Lengths are
+  3/4/5, 15/16/17, 31/32/33, 1024, 4096 and 65536 floats, offsets 0/1/7 floats;
+  `--full` adds 4 and 64 MiB per span. Compare medians within a build; different
+  `--loops` plans use separate executables. `--loops=scalar` requests one
+  logical lane, not a global ban on compiler auto-vectorization.
 * `--costs` reports wall time with a fresh Nimony cache, ELF file size and
   section sizes of the **whole harness**. Compare like compiler/mode pairs.
   Neither the host compiler cache nor disk caches are flushed.

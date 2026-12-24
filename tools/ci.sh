@@ -42,6 +42,8 @@ SH
       tools/loopplans.sh
       tools/compaction.sh
       tools/profile.sh --smoke
+      tools/profile.sh --smoke --loops
+      BACKEND=n tools/profile.sh --smoke --loops
       tools/dispatch.sh
       ;;
     cross)

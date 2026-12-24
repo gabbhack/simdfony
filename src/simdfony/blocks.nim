@@ -1,5 +1,6 @@
 ## Read-only block iterators and in-place lane-local transforms.
 import simdfony/vectors
+from simdfony/private/lanes import laneIndices
 import std/options
 
 # Leave i at the start of the tail, without division or an extra traversal.

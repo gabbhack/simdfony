@@ -4,7 +4,13 @@ cd "$(dirname "$0")/.."
 tools/audit.sh
 tools/language-lint.sh
 tools/imports.sh
-tools/api.sh
+# Semantic NIF indices contain physical paths even through a checkout symlink.
+(
+  dir=$(mktemp -d)
+  trap 'rm -rf -- "$dir"' EXIT
+  ln -s "$PWD" "$dir/checkout"
+  "$dir/checkout/tools/api.sh"
+)
 tools/allocations.sh
 tools/test.sh
 tools/noopt.sh

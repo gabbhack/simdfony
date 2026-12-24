@@ -53,6 +53,15 @@ Dynamic failures for full loads and stores are checked with `-d:noAssertions`.
 The checks do not certify arbitrary unchecked builds or prove zero allocations
 or zero machine-level copies. See [API preconditions](api.md) for user code.
 
+### Internal integer loops
+
+Use `laneIndices(first, limit)` from `simdfony/private/lanes` for index loops
+in generic code. On the pinned compiler the generic `..<` iterator can bind
+its integer comparison in the client module, silently skipping reads or
+writes. The concrete iterator keeps the half-open range postcondition while
+binding its comparison in the library. `tests/indexBindings.nim` exercises
+this with a caller-defined `<`.
+
 ### Backend authors and value iteration
 
 All five generic kernels check `lanes(V) > 0` before entering the loop. Build
@@ -109,3 +118,8 @@ requirements still apply. In particular AVX-512BW does **not** imply VBMI2.
 `tools/compaction.sh` checks x86 lowering, host results and baseline musl
 execution on older virtual CPUs. `tools/scalable.sh` covers additional VLs.
 These are correctness and instruction checks, not throughput guarantees.
+
+For AVX-512BW without VBMI2, `tools/compaction.sh` also compiles a test-only
+CPU profile with marker writes in place of hardware calls. This exercises the
+actual Nimony dispatch for all four lane sizes on a baseline machine. It
+complements (but does not replace) hardware runs and instruction checks.

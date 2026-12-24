@@ -1,6 +1,7 @@
 ## IEEE binary16 storage and explicitly rounded arithmetic. Passing raw uint16 bits
 ## keeps the data usable with load, store, shuffle and the existing pack ABI.
 import simdfony/vectors
+from simdfony/private/lanes import laneIndices
 import simdfony/private/trusted/[bits, halfblocks]
 
 func decode16(u: uint16): uint32 =
@@ -59,7 +60,7 @@ func fromHalfBits*[N: static[int]](bits: Pack[N, uint16]): Pack[N, float32] {.in
     var src = default(array[N, uint16])
     store(src, 0, bits)
     start = unpackPrefix(src, tmp)
-  for i in start ..< N: tmp[i] = fromHalfBits(bits[i])
+  for i in laneIndices(start, N): tmp[i] = fromHalfBits(bits[i])
   load(Pack[N, float32], tmp, 0)
 
 func toHalfBits*[N: static[int]](x: Pack[N, float32]): Pack[N, uint16] {.inline.} =
@@ -69,7 +70,7 @@ func toHalfBits*[N: static[int]](x: Pack[N, float32]): Pack[N, uint16] {.inline.
     var src = default(array[N, float32])
     store(src, 0, x)
     start = packPrefix(src, tmp)
-  for i in start ..< N: tmp[i] = toHalfBits(x[i])
+  for i in laneIndices(start, N): tmp[i] = toHalfBits(x[i])
   load(Pack[N, uint16], tmp, 0)
 
 # Keep half arithmetic separate from unsigned arithmetic on the storage type.

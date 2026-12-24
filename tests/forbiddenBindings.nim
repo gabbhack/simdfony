@@ -1,6 +1,7 @@
 ## Compilation must fail if internal operations resolve in this client instead.
 import simdfony/multiversion, std/[assertions, syncio]
 
+func `<`(a, b: int): bool = false
 func len(xs: openArray[float32]): int {.error.}
 func `+`(a, b: float32): float32 {.error.}
 func `*`(a, b: float32): float32 {.error.}

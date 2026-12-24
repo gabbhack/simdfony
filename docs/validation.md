@@ -18,6 +18,7 @@ the expected diagnostic fails the check. The original source is never edited.
 | Copy the needle per iteration | Move-only backend |
 | Generate generic `..<` in `simdLoop` | Native client with an overloaded integer `<` |
 | Force fixed `simdLoop` to ignore AVX2 and AVX-512 | Resolve each `blend` dispatch arm to its pack width in semantic NIF |
+| Ignore a requested scalar tail without changing the result | Check reachable `tailStart` and `laneIndices` in the fixed pack body |
 | Re-export `Lane` via a private module | Combined import client |
 | Insert a cast in a disabled branch | Boundary audit |
 | Change `func` to `proc` | Mandatory effect policy |

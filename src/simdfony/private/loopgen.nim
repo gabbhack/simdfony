@@ -48,7 +48,7 @@ proc emitExpr(t: var NifBuilder; x: LoopParts; pack, n: NifCursor; mode: Vectori
         t.addSubtree pack
         t.addSubtree n
 
-proc emitArrayLoop(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
+proc emitArrayLoop(t: var NifBuilder; x: LoopParts; pack: NifCursor; suffix = false) =
   # Copy only the index declaration. Re-emitting the original loop would
   # allow caller-defined len, range or arithmetic to change the semantics.
   let info = x.rhs.info
@@ -56,7 +56,12 @@ proc emitArrayLoop(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
     t.withTree ForS, info:
       t.withTree CallX, info:
         t.bindSym "laneIndices"
-        t.addIntLit 0
+        if suffix:
+          t.withTree CallX, info:
+            t.bindSym "tailStart"
+            t.addSubtree pack
+            t.addSubtree x.span
+        else: t.addIntLit 0
         t.withTree CallX, info:
           t.bindSym "len"
           t.addSubtree x.span
@@ -86,7 +91,18 @@ proc packLoop(x: LoopParts; pack: NifCursor; fits: bool): NifBuilder =
       if fits: result.bindSym "true"
       else: result.bindSym "false"
       result.emitArrayLoop x, pack
-      result.emitMap x, pack
+      result.withTree WhenS, x.rhs.info:
+        result.withTree ElifU, x.rhs.info:
+          result.bindSym "scalarTail"
+          result.withTree StmtsS, x.rhs.info:
+            # Use explicit same-index loads even for a single span here:
+            # public simdMap always processes a padded last pack.
+            var indexed = x
+            indexed.multi = true
+            result.emitMap indexed, pack
+            result.emitArrayLoop x, pack, true
+        result.withTree ElseU, x.rhs.info:
+          result.emitMap x, pack
 
 proc emitVariable(t: var NifBuilder; kind: NimonyStmt; r: Routine;
                   sym: SymId; x: LoopParts; count: NifCursor) =

@@ -23,7 +23,13 @@ elif defined(simdfonyLoopScalable):
 else:
   const requestedPlan* = automatic
 
+# Orthogonal to width selection. Only a fixed pack body has an explicit
+# tail; the array compiler and the scalable active count own theirs.
+const scalarTail* = defined(simdfonyScalarTail)
+
 when not defined(nimonyPlugin):
+  when defined(simdfonyScalarTail) and defined(simdfonyPaddedTail):
+    {.error: "simdLoop: select at most one tail".}
   when int(defined(simdfonyLoopScalar)) + int(defined(simdfonyLoopArray)) +
        int(defined(simdfonyLoopFixed)) + int(defined(simdfonyLoopScalable)) > 1:
     {.error: "simdLoop: select at most one plan".}

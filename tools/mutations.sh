@@ -68,6 +68,8 @@ mutate loopRange "$p/loopgen.nim" 's/t.bindSym "laneIndices"/t.bindSym "..<"/' \
 mutate narrowLoop "$p/loopplan.nim" \
   '/when requestedPlan == scalarLoop: one/a\  elif requestedPlan == fixedLoop and multiX86:\n    if level == scalar: one\n    else: base' \
   'simdLoop c Fixed: missing blend avx2 -> Pack\[8\]' tools/loopplans.sh
+mutate lostSuffix "$p/loopplan.nim" 's/^const scalarTail\* = .*/const scalarTail* = false/' \
+  'simdLoop n Fixed: wrong blend tail for' tools/loopplans.sh
 mutate owner src/simdfony/vectors.nim \
   's|import simdfony/private/lanes as laneTypes|import simdfony/private/lanes\nexport Lane|; /Lane\* = laneTypes.Lane/d' \
   'ambiguous identifier' client laneImports

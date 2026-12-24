@@ -1,6 +1,13 @@
 ## Multi-span fixed-width lowering. The validated loop index is a block
 ## offset here. Do not fetch dst unless the expression actually reads it.
 import simdfony/vectors
+from loopplan import scalarTail
+
+func tailStart*[N: static[int]](V: typedesc[Pack[N, float32]];
+    values: openArray[float32]): int {.inline.} =
+  # The same largest multiple of N reached by outputBlocks, even for
+  # zero-length spans. Never round up or form an end address.
+  values.len - values.len mod N
 
 # The entry check proves all inputs have the same extent. Carry the block
 # kind from the destination iterator instead of replanning each read. A
@@ -19,9 +26,10 @@ iterator outputBlocks[N: static[int]](V: typedesc[Pack[N, float32]];
     yield (offset: i, full: true)
     dst.store(i, value)
     inc i, N
-  if i < dst.len:
-    yield (offset: i, full: false)
-    dst.storePart(i, value, dst.len - i)
+  when not scalarTail:
+    if i < dst.len:
+      yield (offset: i, full: false)
+      dst.storePart(i, value, dst.len - i)
 
 template mapInputs*(V, dst, index, expression: untyped) {.untyped.} =
   block:

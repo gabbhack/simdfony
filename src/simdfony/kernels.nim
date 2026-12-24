@@ -68,3 +68,13 @@ func axpy*(y: var openArray[float32]; x: openArray[float32]; a: float32) {.requi
       return
   when nativeVectors: nativeAxpy(y, x, a)
   else: axpy(F32s, y, x, a)
+
+func tryAxpyWithin*(xs: var openArray[float32]; dst, src, n: int; a: float32): bool =
+  ## Apply axpy to equal or disjoint ranges of one buffer. Offsets and n
+  ## count elements. Check both ends before any addition, slicing or write.
+  if n < 0 or n > xs.len or src < 0 or dst < 0: return false
+  if src > xs.len - n or dst > xs.len - n: return false
+  if n == 0: return true
+  if src != dst and src < dst + n and dst < src + n: return false
+  axpy(xs.toOpenArray(dst, dst+n-1), xs.toOpenArray(src, src+n-1), a)
+  true

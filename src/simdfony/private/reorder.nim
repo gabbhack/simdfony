@@ -50,6 +50,14 @@ func scatter*[N: static[int]; T: Lane](xs: var openArray[T]; indices: array[N, i
   let original = indices
   for i in 0 ..< N: xs[original[i]] = a.data[i]
 
+func tryScatter*[N: static[int]; T: Lane](xs: var openArray[T]; indices: array[N, int]; a: Pack[N, T]): bool =
+  ## Reject any invalid index before writing. Scatter snapshots aliased indices
+  ## and visits lanes in increasing order, so the last duplicate still wins.
+  for i in indices:
+    if i < 0 or i >= xs.len: return false
+  xs.scatter(indices, a)
+  true
+
 func loadInterleaved*[N: static[int]; T: Lane](t: typedesc[Pack[N, T]]; xs: openArray[T]; i: int): tuple[a, b: Pack[N, T]]
     {.inline, requires: i >= 0 and i <= xs.len - 2 * N.} =
   unzip(load(t, xs, i), load(t, xs, i+N))

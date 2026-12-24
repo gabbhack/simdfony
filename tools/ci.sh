@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 tools/audit.sh
 tools/language-lint.sh
 tools/imports.sh
+tools/api.sh
+tools/allocations.sh
 tools/test.sh
 tools/noopt.sh
 tools/core2.sh native-debug

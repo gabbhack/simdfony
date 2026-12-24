@@ -61,3 +61,22 @@ with `-d:simdfonyCheckBackend` to additionally check the range of `firstTrue`
 cannot establish whether a backend actually loads or stores the right data.
 `tools/imports.sh` checks qualified types in both orders of each public
 facade/vectors/blocks/dispatch pair.
+
+### Compatibility and allocation checks
+
+`tools/api.sh` compares the default `nimony check` interface against
+`tools/audit/api.txt`. The NIF reader keeps the declaring module, declaration
+kind, type variables, parameters, passing modes, return types and type shapes.
+It reads export statements from parsed NIF because those edges disappear from
+semantic NIF. It also tracks the three selection symbols exported by dispatch.
+After reviewing an intentional difference, use `tools/api.sh --list > /tmp/api`
+and copy the reviewed snapshot into the tree. Recheck after compiler upgrades:
+concrete generic instantiation keys are compiler-specific. This inventory isn't
+an ABI or source compatibility proof: it ignores routine bodies and pragmas,
+normalizes symbol suffixes and does not enumerate every conditional build.
+
+`tools/allocations.sh` tests representative hot paths on Linux C builds with
+GCC and Clang, `-d:useMimalloc` and GNU linker wrapping of malloc, calloc and
+realloc (libc and mi_ variants). A real `newSeq` must increment the counter.
+This counts calls, not net live bytes. It does not instrument the default
+region allocator, native code, library-internal calls or every execution path.

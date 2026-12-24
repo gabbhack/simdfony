@@ -1,0 +1,230 @@
+blocks.* func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at ActivePack N T) .)) (at ActivePack N T)
+blocks.* func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at Pack N T) .)) (at ActivePack N T)
+blocks.* func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at ActivePack N T) .)) (at ActivePack N T)
+blocks.+ func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at ActivePack N T) .)) (at ActivePack N T)
+blocks.+ func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at Pack N T) .)) (at ActivePack N T)
+blocks.+ func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at ActivePack N T) .)) (at ActivePack N T)
+blocks.- func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at ActivePack N T) .)) (at ActivePack N T)
+blocks.- func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at Pack N T) .)) (at ActivePack N T)
+blocks.- func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at ActivePack N T) .)) (at ActivePack N T)
+blocks./ func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at ActivePack N T) .) (param b . . (at ActivePack N T) .)) (at ActivePack N T)
+blocks./ func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at ActivePack N T) .) (param b . . (at Pack N T) .)) (at ActivePack N T)
+blocks./ func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at Pack N T) .) (param b . . (at ActivePack N T) .)) (at ActivePack N T)
+blocks.ActiveMask type (typevars (staticTypevar N . . (i 64) .)) (object . (fld hits . . (at Mask N) .) (fld active . . (at Mask N) .))
+blocks.ActivePack type (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (object . (fld value . . (at Pack N T) .) (fld active . . (at Mask N) .))
+blocks.activePacks iterator (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (at openArray T) .) (param V . . (typedesc (at Pack N T)) .)) (at ActivePack N T)
+blocks.all func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at ActiveMask N) .)) (bool)
+blocks.and func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at ActiveMask N) .) (param b . . (at ActiveMask N) .)) (at ActiveMask N)
+blocks.any func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at ActiveMask N) .)) (bool)
+blocks.countTrue func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at ActiveMask N) .)) (i 64)
+blocks.eq func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at Pack N T) .)) (at ActiveMask N)
+blocks.firstTrue func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at ActiveMask N) .)) (i 64)
+blocks.fullPacks iterator (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (at openArray T) .) (param V . . (typedesc (at Pack N T)) .)) (tuple (kv offset (i 64)) (kv value (at Pack N T)))
+blocks.ge func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at Pack N T) .)) (at ActiveMask N)
+blocks.gt func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at Pack N T) .)) (at ActiveMask N)
+blocks.lastTrue func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at ActiveMask N) .)) (i 64)
+blocks.le func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at Pack N T) .)) (at ActiveMask N)
+blocks.lt func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at Pack N T) .)) (at ActiveMask N)
+blocks.ne func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at ActivePack N T) .) (param b . . (at Pack N T) .)) (at ActiveMask N)
+blocks.none func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at ActiveMask N) .)) (bool)
+blocks.not func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at ActiveMask N) .)) (at ActiveMask N)
+blocks.or func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at ActiveMask N) .) (param b . . (at ActiveMask N) .)) (at ActiveMask N)
+blocks.packs iterator (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (at openArray T) .) (param V . . (typedesc (at Pack N T)) .)) (tuple (kv offset (i 64)) (kv value (at Pack N T)) (kv active (at Mask N)))
+blocks.positionsOf iterator (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (at openArray T) .) (param V . . (typedesc (at Pack N T)) .) (param key . . T .)) (i 64)
+blocks.positionsOf iterator . (params (param xs . . openArray.Is74e021 .) (param key . . (u 8) .)) (i 64)
+blocks.reduceAdd func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param part . . (at ActivePack N T) .)) T
+blocks.reduceAddAs func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .) (typevar U . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param A . . (typedesc U) .) (param part . . (at ActivePack N T) .)) U
+blocks.reduceAddOrdered func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param part . . (at ActivePack N T) .)) T
+blocks.reduceMax func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param part . . (at ActivePack N T) .)) (at Option T)
+blocks.reduceMin func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param part . . (at ActivePack N T) .)) (at Option T)
+blocks.removeByte func (typevars (staticTypevar N . . (i 64) .)) (params (param xs . . (mut openArray.Is74e021) .) (param V . . (typedesc (at Pack N (u 8))) .) (param key . . (u 8) .)) (i 64)
+blocks.removeByte func . (params (param xs . . (mut openArray.Is74e021) .) (param key . . (u 8) .)) (i 64)
+blocks.simdAllIt template . (params (param V . . (untyped) .) (param xs . . (untyped) .) (param item . . (untyped) .) (param predicate . . (untyped) .)) (untyped)
+blocks.simdAnyIt template . (params (param V . . (untyped) .) (param xs . . (untyped) .) (param item . . (untyped) .) (param predicate . . (untyped) .)) (untyped)
+blocks.simdCountIf template . (params (param V . . (untyped) .) (param xs . . (untyped) .) (param item . . (untyped) .) (param predicate . . (untyped) .)) (untyped)
+blocks.simdFindIf template . (params (param V . . (untyped) .) (param xs . . (untyped) .) (param item . . (untyped) .) (param predicate . . (untyped) .)) (untyped)
+blocks.simdKeepIf template (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param V . . (typedesc (at Pack N T)) .) (param xs . . (mut (at openArray T)) .) (param item . . (untyped) .) (param predicate . . (untyped) .)) (untyped)
+blocks.simdMap template (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param t . . (typedesc (at Pack N T)) .) (param values . . (mut (at openArray T)) .) (param item . . (untyped) .) (param expression . . (untyped) .)) .
+blocks.simdMapInto template . (params (param V . . (untyped) .) (param dst . . (untyped) .) (param src . . (untyped) .) (param item . . (untyped) .) (param expression . . (untyped) .)) .
+blocks.simdPartition template . (params (param V . . (untyped) .) (param xs . . (untyped) .) (param scratch . . (untyped) .) (param item . . (untyped) .) (param predicate . . (untyped) .)) (untyped)
+blocks.simdReduce template . (params (param V . . (untyped) .) (param xs . . (untyped) .) (param initial . . (untyped) .) (param acc . . (untyped) .) (param item . . (untyped) .) (param expression . . (untyped) .)) (untyped)
+blocks.trueLanes iterator (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at ActiveMask N) .)) (i 64)
+blocks.xor func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at ActiveMask N) .) (param b . . (at ActiveMask N) .)) (at ActiveMask N)
+concepts.AnyMask type . (concept . . . (typevar Self . . . .) (stmts (func any . . . (params (param m . . Self .)) (bool) . . .)))
+concepts.AxpyVector type . (concept . . Float32Arithmetic (typevar Self . . . .) (stmts (func store . . . (params (param xs . . (mut openArray.Iiswxnf1) .) (param i . . (i 64) .) (param x . . Self .)) . . . .)))
+concepts.ByteEquality type (typevars (typevar M . . . .)) (concept . . ByteReader (typevar Self . . . .) (stmts (func eq . . . (params (param a . . Self .) (param b . . Self .)) M . . .)))
+concepts.ByteThreshold type (typevars (typevar M . . . .)) (concept . . ByteReader (typevar Self . . . .) (stmts (func ge . . . (params (param a . . Self .) (param b . . Self .)) M . . .)))
+concepts.ByteVector type (typevars (typevar M . . . .)) (concept . . (and (at ByteEquality M) (at ByteThreshold M)) (typevar Self . . . .) (stmts))
+concepts.CountMask type . (concept . . . (typevar Self . . . .) (stmts (func countTrue . . . (params (param m . . Self .)) (i 64) . . .)))
+concepts.DotVector type . (concept . . Float32Arithmetic (typevar Self . . . .) (stmts (func reduceAdd . . . (params (param x . . Self .)) (f 32) . . .)))
+concepts.FirstMatchMask type . (concept . . . (typevar Self . . . .) (stmts (func firstTrue . . . (params (param m . . Self .)) (i 64) . . .)))
+concepts.Float32Vector type . (concept . . (and DotVector AxpyVector) (typevar Self . . . .) (stmts))
+concepts.SearchMask type . (concept . . (and FirstMatchMask CountMask AnyMask) (typevar Self . . . .) (stmts))
+dispatch (export SimdLevel supported detectSimd)
+dispatch.axpy func . (params (param level . . SimdLevel .) (param y . . (mut openArray.Iiswxnf1) .) (param x . . openArray.Iiswxnf1 .) (param a . . (f 32) .)) .
+dispatch.countByte func . (params (param level . . SimdLevel .) (param x . . openArray.Is74e021 .) (param k . . (u 8) .)) (i 64)
+dispatch.dot func . (params (param level . . SimdLevel .) (param x . . openArray.Iiswxnf1 .) (param y . . openArray.Iiswxnf1 .)) (f 32)
+dispatch.findByte func . (params (param level . . SimdLevel .) (param x . . openArray.Is74e021 .) (param k . . (u 8) .)) (i 64)
+dispatch.isAscii func . (params (param level . . SimdLevel .) (param x . . openArray.Is74e021 .)) (bool)
+half.addHalf func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Pack N (u 16)) .) (param b . . (at Pack N (u 16)) .)) (at Pack N (u 16))
+half.divHalf func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Pack N (u 16)) .) (param b . . (at Pack N (u 16)) .)) (at Pack N (u 16))
+half.fromHalfBits func (typevars (staticTypevar N . . (i 64) .)) (params (param bits . . (at Pack N (u 16)) .)) (at Pack N (f 32))
+half.fromHalfBits func . (params (param bits . . (u 16) .)) (f 32)
+half.hasHalfArithmetic func . (params) (bool)
+half.mulHalf func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Pack N (u 16)) .) (param b . . (at Pack N (u 16)) .)) (at Pack N (u 16))
+half.subHalf func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Pack N (u 16)) .) (param b . . (at Pack N (u 16)) .)) (at Pack N (u 16))
+half.toHalfBits func (typevars (staticTypevar N . . (i 64) .)) (params (param x . . (at Pack N (f 32)) .)) (at Pack N (u 16))
+half.toHalfBits func . (params (param x . . (f 32) .)) (u 16)
+kernels.axpy func (typevars (typevar V . . AxpyVector .)) (params (param t . . (typedesc V) .) (param y . . (mut openArray.Iiswxnf1) .) (param x . . openArray.Iiswxnf1 .) (param a . . (f 32) .)) .
+kernels.axpy func . (params (param y . . (mut openArray.Iiswxnf1) .) (param x . . openArray.Iiswxnf1 .) (param a . . (f 32) .)) .
+kernels.countByte func (typevars (typevar M . . CountMask .) (typevar V . . (at ByteEquality M) .)) (params (param t . . (typedesc V) .) (param xs . . openArray.Is74e021 .) (param key . . (u 8) .)) (i 64)
+kernels.countByte func . (params (param xs . . openArray.Is74e021 .) (param key . . (u 8) .)) (i 64)
+kernels.dot func (typevars (typevar V . . DotVector .)) (params (param t . . (typedesc V) .) (param x . . openArray.Iiswxnf1 .) (param y . . openArray.Iiswxnf1 .)) (f 32)
+kernels.dot func . (params (param x . . openArray.Iiswxnf1 .) (param y . . openArray.Iiswxnf1 .)) (f 32)
+kernels.dotOrdered func . (params (param x . . openArray.Iiswxnf1 .) (param y . . openArray.Iiswxnf1 .)) (f 32)
+kernels.dotWide func . (params (param x . . openArray.Iiswxnf1 .) (param y . . openArray.Iiswxnf1 .)) (f 64)
+kernels.findByte func (typevars (typevar M . . FirstMatchMask .) (typevar V . . (at ByteEquality M) .)) (params (param t . . (typedesc V) .) (param xs . . openArray.Is74e021 .) (param key . . (u 8) .)) (i 64)
+kernels.findByte func . (params (param xs . . openArray.Is74e021 .) (param key . . (u 8) .)) (i 64)
+kernels.isAscii func (typevars (typevar M . . AnyMask .) (typevar V . . (at ByteThreshold M) .)) (params (param t . . (typedesc V) .) (param xs . . openArray.Is74e021 .)) (bool)
+kernels.isAscii func . (params (param xs . . openArray.Is74e021 .)) (bool)
+kernels.scalableBytes func . (params) (i 64)
+kernels.tryAxpyWithin func . (params (param xs . . (mut openArray.Iiswxnf1) .) (param dst . . (i 64) .) (param src . . (i 64) .) (param n . . (i 64) .) (param a . . (f 32) .)) (bool)
+multiversion (export vectors concepts kernels blocks half dispatch)
+multiversion.simdKernel template . (params (param lane . . (untyped) .) (param V . . (untyped) .) (param body . . (untyped) .)) .
+multiversion.simdLoop template . (params (param body . . (untyped) .)) .
+selection.SimdLevel type . (enum (u 8) (efld scalar x . SimdLevel (tup 0 "scalar")) (efld simd128 x . SimdLevel (tup 1 "simd128")) (efld avx2 x . SimdLevel (tup 2 "avx2")) (efld avx512 x . SimdLevel (tup 3 "avx512")))
+selection.detectSimd func . (params) SimdLevel
+selection.supported func . (params (param ceiling . . SimdLevel .)) SimdLevel
+simdfony (export vectors concepts kernels blocks half)
+vectors.* func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.+ func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.- func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at Pack N T) .)) (at Pack N T)
+vectors.- func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors./ func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.F32s type . Pack.Ioarxfk1
+vectors.F32x16 type . Pack.Ic1p9ji1
+vectors.F32x4 type . Pack.Ioarxfk1
+vectors.F32x8 type . Pack.I0nyb2n
+vectors.F64s type . Pack.Ixjvy7x
+vectors.F64x2 type . Pack.Ixjvy7x
+vectors.F64x4 type . Pack.I95nx5w
+vectors.F64x8 type . Pack.Ie254rw
+vectors.GatherPlan type (typevars (staticTypevar N . . (i 64) .)) (object . (when (elif (expr (lt (i 64) 0 (expr (when (elif (or (lt (i 64) N 1) (expr (lt (i 64) 64 N))) (stmts (pragmas (kv error "Simdfony supports 1..64 lanes"))))) N))) (stmts (fld indices . . (array (i 64) (rangetype (i 64) 0 (sub (i 64) N 1))) .)))) (fld maximum . . (i 64) .))
+vectors.I16s type . Pack.Ik7ely8
+vectors.I16x16 type . Pack.Id08w2m1
+vectors.I16x32 type . Pack.Imwnkot
+vectors.I16x8 type . Pack.Ik7ely8
+vectors.I32s type . Pack.I3tdhri1
+vectors.I32x16 type . Pack.I7wgyce
+vectors.I32x4 type . Pack.I3tdhri1
+vectors.I32x8 type . Pack.I07do421
+vectors.I64s type . Pack.Iil9k5g1
+vectors.I64x2 type . Pack.Iil9k5g1
+vectors.I64x4 type . Pack.Igq8gk7
+vectors.I64x8 type . Pack.Iiw0n6f
+vectors.I8s type . Pack.I580q6k1
+vectors.I8x16 type . Pack.I580q6k1
+vectors.I8x32 type . Pack.I5tk86l
+vectors.I8x64 type . Pack.Icxm5fk1
+vectors.Lane type . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64}
+vectors.Mask type (typevars (staticTypevar N . . (i 64) .)) (object . (when (elif (expr (lt (i 64) 0 (expr (when (elif (or (lt (i 64) N 1) (expr (lt (i 64) 64 N))) (stmts (pragmas (kv error "Simdfony supports 1..64 lanes"))))) N))) (stmts (fld bits . . (u 64) .)))))
+vectors.Pack type (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (object . (fld data . . (array T (rangetype (i 64) 0 (sub (i 64) (expr (when (elif (or (lt (i 64) N 1) (expr (lt (i 64) 64 N))) (stmts (pragmas (kv error "Simdfony supports 1..64 lanes"))))) N) 1))) .))
+vectors.U16s type . Pack.Is9963j
+vectors.U16x16 type . Pack.Imgdkl81
+vectors.U16x32 type . Pack.Ioc1yfn
+vectors.U16x8 type . Pack.Is9963j
+vectors.U32s type . Pack.Intwey81
+vectors.U32x16 type . Pack.Igspcwd
+vectors.U32x4 type . Pack.Intwey81
+vectors.U32x8 type . Pack.Iu3dzdi1
+vectors.U64s type . Pack.Itaix831
+vectors.U64x2 type . Pack.Itaix831
+vectors.U64x4 type . Pack.Ijgtkuc1
+vectors.U64x8 type . Pack.Ielqe411
+vectors.U8s type . Pack.I9lf1ke
+vectors.U8x16 type . Pack.I9lf1ke
+vectors.U8x32 type . Pack.Iufktr8
+vectors.U8x64 type . Pack.I4b4qkw1
+vectors.[] func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param x . . (at Pack N T) .) (param i . . (i 64) .)) T
+vectors.[] func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at Mask N) .) (param i . . (i 64) .)) (bool)
+vectors.abs func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at Pack N T) .)) (at Pack N T)
+vectors.all func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at Mask N) .)) (bool)
+vectors.and func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.and func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Mask N) .) (param b . . (at Mask N) .)) (at Mask N)
+vectors.andNot func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.any func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at Mask N) .)) (bool)
+vectors.ceil func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at Pack N T) .)) (at Pack N T)
+vectors.clamp func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param x . . (at Pack N T) .) (param lo . . (at Pack N T) .) (param hi . . (at Pack N T) .)) (at Pack N T)
+vectors.compress func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param m . . (at Mask N) .)) (at Pack N T)
+vectors.convert func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .) (typevar U . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack N U)) .) (param x . . (at Pack N T) .)) (at Pack N U)
+vectors.countTrue func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at Mask N) .)) (i 64)
+vectors.eq func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Mask N)
+vectors.expand func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param m . . (at Mask N) .)) (at Pack N T)
+vectors.firstN func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param t . . (typedesc (at Pack N T)) .) (param n . . (i 64) .)) (at Mask N)
+vectors.firstTrue func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at Mask N) .)) (i 64)
+vectors.floor func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at Pack N T) .)) (at Pack N T)
+vectors.fromBitMask func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param t . . (typedesc (at Pack N T)) .) (param bits . . (u 64) .)) (at Mask N)
+vectors.gather func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack N T)) .) (param xs . . (at openArray T) .) (param indices . . (array (i 64) (rangetype (i 64) 0 (sub (i 64) N 1))) .)) (at Pack N T)
+vectors.gather func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (at openArray T) .) (param plan . . (at GatherPlan N) .)) (at Pack N T)
+vectors.ge func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Mask N)
+vectors.gt func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Mask N)
+vectors.iota func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack N T)) .)) (at Pack N T)
+vectors.items iterator (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param v . . (at Pack N T) .)) T
+vectors.lanes func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack N T)) .)) (i 64)
+vectors.lastTrue func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at Mask N) .)) (i 64)
+vectors.le func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Mask N)
+vectors.len func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param v . . (at Pack N T) .)) (i 64)
+vectors.load func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack N T)) .) (param xs . . (at openArray T) .) (param i . . (i 64) .)) (at Pack N T)
+vectors.loadInterleaved func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param t . . (typedesc (at Pack N T)) .) (param xs . . (at openArray T) .) (param i . . (i 64) .)) (tuple (kv a (at Pack N T)) (kv b (at Pack N T)))
+vectors.loadPart func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack N T)) .) (param xs . . (at openArray T) .) (param i . . (i 64) .)) (tuple (kv value (at Pack N T)) (kv count (i 64)))
+vectors.lt func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Mask N)
+vectors.masked func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param m . . (at Mask N) .) (param a . . (at Pack N T) .)) (at Pack N T)
+vectors.max func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.min func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.mulAdd func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .) (param c . . (at Pack N T) .)) (at Pack N T)
+vectors.mulAddSeparate func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .) (param c . . (at Pack N T) .)) (at Pack N T)
+vectors.narrow func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .) (typevar U . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param t . . (typedesc (at Pack N U)) .) (param x . . (at Pack N T) .)) (at Pack N U)
+vectors.narrowSat func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .) (typevar U . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param _ . . (typedesc (at Pack N U)) .) (param v . . (at Pack N T) .)) (at Pack N U)
+vectors.ne func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Mask N)
+vectors.none func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at Mask N) .)) (bool)
+vectors.not func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param a . . (at Pack N T) .)) (at Pack N T)
+vectors.not func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Mask N) .)) (at Mask N)
+vectors.or func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.or func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Mask N) .) (param b . . (at Mask N) .)) (at Mask N)
+vectors.pairs iterator (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param v . . (at Pack N T) .)) (tuple (kv key (i 64)) (kv val T))
+vectors.prepareGather func (typevars (staticTypevar N . . (i 64) .)) (params (param indices . . (array (i 64) (rangetype (i 64) 0 (sub (i 64) N 1))) .)) (at Option (at GatherPlan N))
+vectors.reduceAdd func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param x . . (at Pack N T) .)) T
+vectors.reduceAddAs func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .) (typevar U . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param _ . . (typedesc U) .) (param v . . (at Pack N T) .)) U
+vectors.reduceAddOrdered func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param x . . (at Pack N T) .)) T
+vectors.reduceMax func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param x . . (at Pack N T) .)) T
+vectors.reduceMin func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param x . . (at Pack N T) .)) T
+vectors.reinterpret func (typevars (staticTypevar N . . (i 64) .) (staticTypevar M . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .) (typevar U . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack M U)) .) (param x . . (at Pack N T) .)) (at Pack M U)
+vectors.rotateLeft func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (u 64) (u 8) (u 16) (u 32) (u 64)) .)) (params (param a . . (at Pack N T) .) (param n . . (i 64) .)) (at Pack N T)
+vectors.rotateRight func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (u 64) (u 8) (u 16) (u 32) (u 64)) .)) (params (param a . . (at Pack N T) .) (param n . . (i 64) .)) (at Pack N T)
+vectors.round func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at Pack N T) .)) (at Pack N T)
+vectors.satAdd func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.satSub func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.scatter func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (mut (at openArray T)) .) (param indices . . (array (i 64) (rangetype (i 64) 0 (sub (i 64) N 1))) .) (param a . . (at Pack N T) .)) .
+vectors.select func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param m . . (at Mask N) .) (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.shl func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param a . . (at Pack N T) .) (param n . . (i 64) .)) (at Pack N T)
+vectors.shr func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param a . . (at Pack N T) .) (param n . . (i 64) .)) (at Pack N T)
+vectors.shuffle func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .) (param order . . (array (i 64) (rangetype (i 64) 0 (sub (i 64) N 1))) .)) (at Pack N T)
+vectors.splat func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack N T)) .) (param k . . T .)) (at Pack N T)
+vectors.sqrt func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (f 64) (f 32) (f 64)) .)) (params (param a . . (at Pack N T) .)) (at Pack N T)
+vectors.store func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (mut (at openArray T)) .) (param i . . (i 64) .) (param x . . (at Pack N T) .)) .
+vectors.storeInterleaved func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (mut (at openArray T)) .) (param i . . (i 64) .) (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) .
+vectors.storePart func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (mut (at openArray T)) .) (param i . . (i 64) .) (param x . . (at Pack N T) .) (param n . . (i 64) .)) .
+vectors.swizzle func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param order . . (array (i 64) (rangetype (i 64) 0 (sub (i 64) N 1))) .)) (at Pack N T)
+vectors.toBitMask func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at Mask N) .)) (u 64)
+vectors.trueLanes iterator (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at Mask N) .)) (i 64)
+vectors.tryGather func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param V . . (typedesc (at Pack N T)) .) (param xs . . (at openArray T) .) (param indices . . (array (i 64) (rangetype (i 64) 0 (sub (i 64) N 1))) .)) (at Option (at Pack N T))
+vectors.tryGather func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (at openArray T) .) (param plan . . (at GatherPlan N) .)) (at Option (at Pack N T))
+vectors.tryLoad func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param V . . (typedesc (at Pack N T)) .) (param xs . . (at openArray T) .) (param i . . (i 64) .)) (at Option (at Pack N T))
+vectors.tryScatter func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (mut (at openArray T)) .) (param indices . . (array (i 64) (rangetype (i 64) 0 (sub (i 64) N 1))) .) (param a . . (at Pack N T) .)) (bool)
+vectors.tryStore func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param xs . . (mut (at openArray T)) .) (param i . . (i 64) .) (param v . . (at Pack N T) .)) (bool)
+vectors.unzip func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param lo . . (at Pack N T) .) (param hi . . (at Pack N T) .)) (tuple (kv a (at Pack N T)) (kv b (at Pack N T)))
+vectors.widen func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .) (typevar U . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param t . . (typedesc (at Pack N U)) .) (param x . . (at Pack N T) .)) (at Pack N U)
+vectors.xor func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (i 64) (i 8) (i 16) (i 32) (i 64)) (or (u 64) (u 8) (u 16) (u 32) (u 64))) .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (at Pack N T)
+vectors.xor func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Mask N) .) (param b . . (at Mask N) .)) (at Mask N)
+vectors.zero func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack N T)) .)) (at Pack N T)
+vectors.zip func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (tuple (kv lo (at Pack N T)) (kv hi (at Pack N T)))

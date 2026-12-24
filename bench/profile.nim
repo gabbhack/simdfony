@@ -1,6 +1,12 @@
 ## Reproducible, paired host measurements. No timing threshold in CI.
 import simdfony, std/[assertions, syncio, monotimes]
 
+include active
+when defined(profileDirect):
+  {.compile: "reference.c".}
+  func available(): cint {.importc: "sf_can_reference".}
+  func manual(p: ptr byte; n: csize_t): csize_t {.importc: "sf_reference".}
+
 type Samples = array[9, float64]
 
 proc report(operation, variant: string; n, offset, rounds: int; samples: var Samples) =
@@ -71,36 +77,39 @@ proc verifyScans(xs: openArray[byte]) =
     if single(xs, key) != expected: failedAssertImpl("profile single count mismatch")
     if four(xs, key) != expected: failedAssertImpl("profile four count mismatch")
 
-# Dependent passes vs four independent streams. Change keys every pass;
-# return a checksum of the whole run, not just the final sample.
+    if activeMask(xs, key) != expected or activeCount(xs, key) != expected or
+        activeSplit(xs, key) != expected: failedAssertImpl("profile active count mismatch")
+
+# 0 = serial calls with predetermined keys, 1 or 4 = feedback chains.
+# Only four() uses independent accumulators *inside* the same pass.
 template scan(xs, rounds, chains, kernel: untyped): untyped {.untyped.} =
   block:
     var sums = [0, 1, 2, 3]
     for i in 0 ..< rounds:
-      let slot = i mod chains
-      let key = byte((i + sums[slot]) and 15)
+      let slot = if chains == 1: 0 else: i and 3
+      let key = if chains == 0: byte(i and 15) else: byte((i + sums[slot]) and 15)
       inc sums[slot], kernel(xs, key)
     sums
 
-proc measureScan(xs: openArray[byte]; offset, rounds, chains: int; seed: var uint32) =
-  var samples = default(array[3, Samples])
-  let expected = scan(xs, rounds, chains, scalar)
-  let orders = trialOrders(seed)
-  for trial, order in orders:
-    for id in order:
-      let start = ticks(getMonoTime())
-      let actual = case id
-        of 0: scan(xs, rounds, chains, scalar)
-        of 1: scan(xs, rounds, chains, single)
-        else: scan(xs, rounds, chains, four)
-      let elapsed = ticks(getMonoTime()) - start
-      for i in 0 ..< 4:
-        if actual[i] != expected[i]: failedAssertImpl("profile scan checksum mismatch")
-      if trial != 0: samples[id][trial-1] = float64(elapsed) / float64(rounds)
-  let mode = if chains == 1: "dependent" else: "independent"
-  report(mode, "loop", xs.len, offset, rounds, samples[0])
-  report(mode, "pack16", xs.len, offset, rounds, samples[1])
-  report(mode, "pack16x4", xs.len, offset, rounds, samples[2])
+template measureScan(xs, offset, rounds, chains, seed, mode, a, b, c, nameA, nameB, nameC: untyped) {.untyped.} =
+  block:
+    var samples = default(array[3, Samples])
+    let expected = scan(xs, rounds, chains, scalar)
+    let orders = trialOrders(seed)
+    for trial, order in orders:
+      for id in order:
+        let start = ticks(getMonoTime())
+        let actual = case id
+          of 0: scan(xs, rounds, chains, a)
+          of 1: scan(xs, rounds, chains, b)
+          else: scan(xs, rounds, chains, c)
+        let elapsed = ticks(getMonoTime()) - start
+        for i in 0 ..< 4:
+          if actual[i] != expected[i]: failedAssertImpl("profile scan checksum mismatch")
+        if trial != 0: samples[id][trial-1] = float64(elapsed) / float64(rounds)
+    report(mode, nameA, xs.len, offset, rounds, samples[0])
+    report(mode, nameB, xs.len, offset, rounds, samples[1])
+    report(mode, nameC, xs.len, offset, rounds, samples[2])
 
 func removeScalar(xs: var openArray[byte]): int {.noinline.} =
   result = 0
@@ -112,11 +121,16 @@ func removeScalar(xs: var openArray[byte]): int {.noinline.} =
 func filterRow(data: var openArray[byte]; base, n, id: int): int {.inline.} =
   var view = data.toOpenArray(base, base+n-1)
   case id
-  of 0: removeScalar(view)
+  of 0:
+    when defined(profileDirect):
+      simdKeepIf(U8x64, view, v): v.ne(U8x64.zero)
+    else: removeScalar(view)
   of 1: view.removeByte(0'u8)
-  else: view.removeByte(U8x64, 0'u8)
+  else:
+    when defined(profileDirect): int(manual(addr view[0], csize_t(n)))
+    else: view.removeByte(U8x64, 0'u8)
 
-proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32) =
+proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32; label: string) =
   # Prepare independent rows before timing; the benchmark never times copying
   # the input back, nor re-filters an already compacted prefix.
   let rows = max(1, 32768 div xs.len)
@@ -151,9 +165,13 @@ proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32) =
         for i in 0 ..< keep:
           if data[base+i] != expected[i]: failedAssertImpl("profile filter prefix mismatch")
       if trial != 0: samples[id][trial-1] = float64(elapsed) / float64(rows)
-  report("filter", "loop", xs.len, offset, rows, samples[0])
-  report("filter", "default", xs.len, offset, rows, samples[1])
-  report("filter", "pack64", xs.len, offset, rows, samples[2])
+  when defined(profileDirect):
+    report(label, "keep64", xs.len, offset, rows, samples[0])
+    report(label, "intrinsics", xs.len, offset, rows, samples[2])
+  else:
+    report(label, "loop", xs.len, offset, rows, samples[0])
+    report(label, "pack64", xs.len, offset, rows, samples[2])
+  report(label, "default", xs.len, offset, rows, samples[1])
 
 func makeInput(n, shift: int): seq[byte] =
   # The logical input depends on n alone. Padding and trial scheduling do
@@ -166,12 +184,30 @@ proc measure(n, shift: int) =
   var orderSeed = 0x9e3779b9'u32 xor uint32(n)
   let data = makeInput(n, shift)
   let xs = data.toOpenArray(shift, shift+n-1)
-  verifyScans(xs)
-  let rounds = 4 * max(1, 65536 div n)
-  measureScan(xs, shift, rounds, 1, orderSeed)
-  measureScan(xs, shift, rounds, 4, orderSeed)
-  measureFilter(xs, shift, orderSeed)
+  when not (defined(profileDirect) or defined(profileDensity)):
+    verifyScans(xs)
+    # Even at 64 MiB consume every feedback result at least once.
+    let rounds = 4 * max(2, 65536 div n)
+    for chains in [1, 4, 0]:
+      let mode = if chains == 1: "dependent" elif chains == 4: "feedback4" else: "serial"
+      measureScan(xs, shift, rounds, chains, orderSeed, mode,
+        scalar, single, four, "loop", "pack16", "pack16x4")
+    let serial = 0
+    measureScan(xs, shift, rounds, serial, orderSeed, "active",
+      activeMask, activeCount, activeSplit, "mask", "prefix", "split")
+  measureFilter(xs, shift, orderSeed, "filter")
+  when defined(profileDensity) or defined(profileDirect):
+    # Correlated inputs: increasing the threshold never removes a previous match.
+    for limit in [0, 1, 16, 128, 240, 256]:
+      var state = 13483449'u32 xor uint32(n)
+      var values = newSeq[byte](n)
+      for i in 0 ..< n:
+        let draw = randomStep(state)
+        values[i] = if int(draw shr 24) < limit: 0'u8 else: byte(1 + ((draw shr 8) mod 255))
+      measureFilter(values, shift, orderSeed, "drop" & $limit)
 
+when defined(profileDirect):
+  if available() == 0: quit("direct comparison requires usable AVX-512 VBMI2", 2)
 echo "workload,variant,bytes,offset,passes,median_ns,iqr_ns"
 when defined(profileSmoke):
   let aligned = makeInput(65, 0)

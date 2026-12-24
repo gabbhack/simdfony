@@ -42,6 +42,10 @@ tools/profile.sh >gcc.csv
 # Pin to an available logical CPU, include large working sets
 CPU=3 CC=clang tools/profile.sh --full --perf >clang.csv
 BACKEND=n tools/profile.sh >native.csv
+# Filter selectivity and build size (the latter on stderr)
+CPU=3 tools/profile.sh --density --costs >density.csv
+# x86-64 C, only on hosts with usable VBMI2
+CPU=3 tools/profile.sh --direct >direct.csv
 ```
 
 Run after other builds have finished. The default sizes are 15/16/17,
@@ -51,15 +55,27 @@ placement or cold misses. Compare them to the host cache sizes. Offsets 0, 1
 and 7 are relative to the allocation, not promises of absolute alignment.
 
 * `dependent`: the previous count feeds the next key, a latency-oriented chain.
-* `independent`: four interleaved chains for throughput. Both use a simple loop,
-  one pack accumulator and four independent pack accumulators. The simple loop
-  may itself be autovectorized. This measures whole passes, not instruction latency.
-* `filter`: simple stable filtering versus default-width `removeByte` (`U8s`)
-  and explicit `removeByte(U8x64, ...)`. Rows are
-  reset **outside** the timer. `offset` for batches is the start of the first
-  row; subsequent rows are tightly packed. An untimed pass checks each
-  row's return value separately so opposite errors cannot cancel. The timed
-  batch total and every retained byte must also agree with the reference. The benchmark uses roughly 1/16 zeros.
+* `feedback4`: four interleaved feedback chains with at least two passes
+  per chain. These are **serial calls**, not four simultaneous scans.
+* `serial`: independent, predetermined keys with no feedback. Compare
+  per-pass throughput here: `loop` (possibly autovectorized), `pack16` (one
+  accumulator), `pack16x4` (four accumulators **within** a single pass).
+* `active`: same independent calls, comparing ActivePack, a benchmark-only
+  prefix-length representation and a full-pack loop with a separate tail.
+  This measures equality + count, not the cost of all active arithmetic.
+* `filter`: stable loop, default `removeByte` and explicit `U8x64`. Restore
+  independent tightly packed rows outside timing. The offset applies to the
+  first row. Verify each row count separately before timing, then the total
+  and every byte of each output prefix. The default input has about 1/16 zeros.
+* `--density` adds `dropK` for K = 0, 1, 16, 128, 240 and 256. A byte is
+  removed if its draw is below K/256, so inputs are nested, not exactly
+  stratified. `--direct` runs just these and `filter` with the same inputs,
+  comparing generic `simdKeepIf(U8x64, ...)`, default dispatch and a separate
+  hand-written VBMI2 compress-store loop (including a scalar tail, excluding
+  feature detection). No native comparisons are mislabeled as intrinsics.
+* `--costs` reports wall time with a fresh Nimony cache, ELF file size and
+  section sizes of the **whole harness**. Compare like compiler/mode pairs.
+  Neither the host compiler cache nor disk caches are flushed.
 
 Input generation is seeded by length only: offsets and sweep modes use the
 same logical bytes for a given length. A separate generator shuffles the trial

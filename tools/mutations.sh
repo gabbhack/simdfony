@@ -20,7 +20,7 @@ copy_sources() {
 }
 control() (
   cd "$tmp/control"
-  for test in activePacks iteration runtime moveOnlyBackend laneImports indexBindings; do client "$test"; done
+  for test in activePacks iteration runtime moveOnlyBackend laneImports indexBindings bytePredicates; do client "$test"; done
   tools/audit.sh
   tools/api.sh
   tools/allocations.sh
@@ -102,6 +102,9 @@ mutate skippedFilter "$p/policy.nim" 's/length >= filterBlock/length > filterBlo
 # before any compaction kernel, even on a host without AVX-512.
 mutate vbmi2 "$p/trusted/targets.h" 's/if (c7 \& (1u << 6))/if (b7 \& bit_AVX512BW)/' \
   'sf_decode_features\(c1, b7, 0, zmm\) == wide' tools/compaction.sh
+# The checked scalar loop must prove that the output cursor never overtakes input.
+mutate filterStride "$p/filterloops.nim" 's/^      inc result$/      inc result, 2/' \
+  'cannot prove loop invariant' client bytePredicates
 # Silent scalar fallback still gives the right prefix. Count generated blocks
 # independently of the real CPU, and verify an unsigned comparison immediate.
 mutate skippedPredicate "$p/filterloops.nim" 's/if useFilterTarget(xs):/if useFilterTarget(xs) and xs.len > 64:/' \

@@ -1,5 +1,5 @@
 ## An immediate, never a callback or a runtime comparison selector.
-import lanes, policy, trusted/capabilities
+import policy, trusted/capabilities
 
 type ByteTest* = enum
   testEq, testLt, testLe, testNe, testGe, testGt
@@ -17,12 +17,17 @@ func accepts[op: static[ByteTest]](v, k: byte): bool {.inline.} =
   else: v >= k
 
 func finishFilter*[op: static[ByteTest]](xs: var openArray[byte]; key: byte;
-    start, written: int): int {.inline.} =
+    start, written: int): int {.inline,
+    requires: 0 <= written and written <= start and start <= xs.len.} =
   result = written
-  for i in laneIndices(start, xs.len):
+  var i = start
+  while system.`<`(i, xs.len):
+    {.invariant: 0 <= result and result <= i and i <= xs.len.}
     let v = xs[i]
-    xs[result] = v
-    inc result, int(accepts[op](v, key))
+    if accepts[op](v, key):
+      xs[result] = v
+      inc result
+    inc i
 
 const hasFilterTarget* = x86Kernels
 

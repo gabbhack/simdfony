@@ -33,7 +33,7 @@ when not defined(nimonyPlugin):
 when defined(nimonyPlugin):
   import plugins
 
-  proc nativeCost*(n: NifCursor): int =
+  proc nativeCost(n: NifCursor): int =
     # Count loads, broadcasts and arithmetic temporaries conservatively: the
     # pinned Arkham cannot spill a vector, and literal broadcasts may use the
     # low bits of a double (e.g. 3.25'f32 becomes 0). Keep affine loops (5).
@@ -51,10 +51,13 @@ when defined(nimonyPlugin):
     of SufX: nativeBudget + 1
     else: 1
 
-# The cost is a literal computed on the validated scalar tree. Defer the
-# decision to the target, including the compiler-specific safety veto.
-template chooseBody*(cost, arrayBody, packBody: untyped) {.untyped.} =
-  when defined(nimNativeBackend) and system.`<`(nativeBudget, cost):
+  proc fitsNative*(rhs: NifCursor): bool =
+    # Compare outside the client: both `<` and even `system` can be shadowed.
+    nativeCost(rhs) <= nativeBudget
+
+# Only the budget test is host-independent. Apply it on native targets.
+template chooseBody*(fits, arrayBody, packBody: untyped) {.untyped.} =
+  when defined(nimNativeBackend) and not fits:
     when requestedPlan == arrayLoop:
       {.error: "simdLoop: expression outside native array budget".}
     else: packBody

@@ -79,3 +79,16 @@ func tryAxpyWithin*(xs: var openArray[float32]; dst, src, n: int; a: float32): b
   if src != dst and src < dst + n and dst < src + n: return false
   axpy(xs.toOpenArray(dst, dst+n-1), xs.toOpenArray(src, src+n-1), a)
   true
+
+# Keep the product separate from addition, including in an FMA-enabled build.
+func product32(x, y: float32): float32 {.noinline.} = x * y
+
+func dotOrdered*(x, y: openArray[float32]): float32 {.requires: x.len == y.len.} =
+  ## Left fold from +0 with a binary32 rounding after each multiply and add.
+  result = 0'f32
+  for i in 0 ..< x.len: result = result + product32(x[i], y[i])
+
+func dotWide*(x, y: openArray[float32]): float64 {.requires: x.len == y.len.} =
+  ## Widen before multiplying. Every finite binary32 product fits binary64.
+  result = 0.0
+  for i in 0 ..< x.len: result = result + float64(x[i]) * float64(y[i])

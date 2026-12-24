@@ -19,6 +19,9 @@ for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
     *badName*) expect='conflicting simdKernel parameter' ;;
     *twoBodies*) expect='expected one func or proc' ;;
     *default*) expect='plain parameters without defaults' ;;
+    *sumTooSmall*) expect="accumulator cannot hold" ;;
+    *sumSign*) expect="signed lanes require" ;;
+    *satDirection*) expect="narrowSat requires" ;;
     *activeMaskConversion*) expect="type mismatch: got: ActiveMask" ;;
     *planField*) expect="undeclared field: 'indices'" ;;
     *activePackField*) expect="undeclared field: 'value'" ;;

@@ -88,3 +88,27 @@ func narrow*[N: static[int]; T, U: Lane](t: typedesc[Pack[N, U]]; x: Pack[N, T])
 func reinterpret*[N, M: static[int]; T, U: Lane](_: typedesc[Pack[M, U]]; x: Pack[N, T]): Pack[M, U] {.inline.} =
   result = default(Pack[M, U])
   bitCopy(result.data, x.data)
+
+# One wider standard integer width adds at least eight bits. Even going
+# unsigned -> signed leaves seven, enough for at most 64 lanes.
+func reduceAddAs*[N: static[int]; T, U: SomeInteger](_: typedesc[U]; v: Pack[N, T]): U {.inline.} =
+  when T is SomeSignedInt and U is SomeUnsignedInt:
+    {.error: "signed lanes require a signed accumulator".}
+  when sizeof(U) < sizeof(T) or (sizeof(U) == sizeof(T) and
+      (N > 1 or (T is SomeUnsignedInt and U is SomeSignedInt))):
+    {.error: "accumulator cannot hold the full pack sum".}
+  result = U(v.data[0])
+  for i in 1 ..< N: result = laneAdd(result, U(v.data[i]))
+
+func narrowSat*[N: static[int]; T, U: SomeInteger](_: typedesc[Pack[N, U]]; v: Pack[N, T]): Pack[N, U] {.inline.} =
+  when sizeof(U) >= sizeof(T): {.error: "narrowSat requires smaller destination lanes".}
+  result = default(Pack[N, U])
+  for i in 0 ..< N:
+    let x = v.data[i]
+    # Compare in the source type; do not convert an out-of-range lane.
+    when T is SomeSignedInt:
+      if laneLt(x, T(low(U))):
+        result.data[i] = low(U)
+        continue
+    if laneLt(T(high(U)), x): result.data[i] = high(U)
+    else: result.data[i] = U(x)

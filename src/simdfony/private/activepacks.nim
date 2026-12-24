@@ -49,3 +49,52 @@ func lastTrue*[N: static[int]](m: ActiveMask[N]): int {.inline.} = m.hits.lastTr
 
 iterator trueLanes*[N: static[int]](m: ActiveMask[N]): int =
   for i in m.hits.trueLanes: yield i
+
+# Active packs always describe a prefix. Neutralize *both* operands before
+# arithmetic, not just the result (e.g. padded 0*Inf or 1/0). This does not
+# turn invalid operations on real lanes into valid operations.
+template activeBinary(op, constraint, fallback: untyped) {.untyped.} =
+  func op*[N: static[int]; T: constraint](a: ActivePack[N, T]; b: Pack[N, T]): ActivePack[N, T] {.inline.} =
+    let rhs = select(a.active, b, Pack[N, T].splat(T(fallback)))
+    ActivePack[N, T](value: op(a.value, rhs), active: a.active)
+
+  func op*[N: static[int]; T: constraint](a: Pack[N, T]; b: ActivePack[N, T]): ActivePack[N, T] {.inline.} =
+    let lhs = masked(b.active, a)
+    let rhs = select(b.active, b.value, Pack[N, T].splat(T(fallback)))
+    ActivePack[N, T](value: op(lhs, rhs), active: b.active)
+
+  func op*[N: static[int]; T: constraint](a, b: ActivePack[N, T]): ActivePack[N, T] {.inline.} =
+    let common = a.active and b.active
+    let lhs = ActivePack[N, T](value: masked(common, a.value), active: common)
+    op(lhs, b.value)
+
+activeBinary(`+`, Lane, 0)
+activeBinary(`-`, Lane, 0)
+activeBinary(`*`, Lane, 0)
+activeBinary(`/`, SomeFloat, 1)
+
+func reduceAddOrdered*[N: static[int]; T: Lane](part: ActivePack[N, T]): T {.inline.} =
+  # Folding a padded +0 can change a lone -0. Use the same one-lane
+  # operations as Pack for wrapping and for hostile client overloads.
+  let n = part.active.countTrue
+  if n == 0: return T(0)
+  var sum = Pack[1, T].splat(part.value[0])
+  for i in 1 ..< n: sum = sum + Pack[1, T].splat(part.value[i])
+  sum[0]
+
+func reduceAdd*[N: static[int]; T: Lane](part: ActivePack[N, T]): T {.inline.} =
+  part.reduceAddOrdered
+
+func reduceAddAs*[N: static[int]; T, U: SomeInteger](A: typedesc[U]; part: ActivePack[N, T]): U {.inline.} =
+  reduceAddAs(A, masked(part.active, part.value))
+
+template activeExtremum(op: untyped) {.untyped.} =
+  func op*[N: static[int]; T: Lane](part: ActivePack[N, T]): Option[T] {.inline.} =
+    if part.active.none: return options.none[T]()
+    # Repeating the first lane cannot affect a left-biased min or max,
+    # including a NaN in that position or a tie between signed zeros.
+    let first = Pack[N, T].splat(part.value[0])
+    some(op(select(part.active, part.value, first)))
+
+activeExtremum(reduceMin)
+activeExtremum(reduceMax)

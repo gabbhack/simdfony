@@ -1,5 +1,6 @@
 ## Read-only block iterators and in-place lane-local transforms.
 import simdfony/vectors
+import std/options
 
 # Leave i at the start of the tail, without division or an extra traversal.
 iterator readFull[N: static[int]; T: Lane](xs: openArray[T]; V: typedesc[Pack[N, T]];

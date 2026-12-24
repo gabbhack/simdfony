@@ -240,3 +240,24 @@ As for `simdMap`, provide lane-local expressions, not loop control statements.
 Predicates and maps evaluate whole packs including zero padding. Only active
 lanes contribute to matches and writes. Don't mutate the input from the
 expression, or invalidate the backing storage during traversal.
+
+## Active arithmetic and numerical policies
+
+* `ActivePack` supports `+`, `-`, `*` and floating `/` with another active
+  pack (intersection of prefixes) or a `Pack` in either order. Use `V.splat`
+  for scalars. Inactive inputs are replaced by zeros (one for a denominator)
+  **before** arithmetic. This is not hardware predication or trapping FP support.
+  The active domain is unchanged for an ordinary right or left operand.
+* `part.reduceMin` and `part.reduceMax` return `Option[T]` (`none` on a
+  default empty pack); `part.reduceAdd` and `part.reduceAddOrdered` return T,
+  zero for empty. No padded zero participates. Integer addition still wraps.
+* `reduceAddAs(uint32, v)` accepts integer packs or active packs. The integer
+  accumulator must represent every possible **single pack** sum. Signed inputs
+  require signed output. Multiple packs need their own overflow policy.
+  `V.narrowSat(v)` clamps to the smaller integer lane type before conversion,
+  including changes of signedness.
+* For equal-length float32 inputs, `dotOrdered(x, y)` folds from +0 in index
+  order with separately rounded binary32 products. `dotWide(x, y)` converts
+  both factors before multiplication and accumulates in float64. Neither
+  changes the fast `dot` contract. Use standard IEEE arithmetic, not fast-math;
+  wider accumulation is not a promise of an exact or reproducible sum.

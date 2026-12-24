@@ -211,7 +211,7 @@ proc expand(n: NifCursor): NifBuilder =
     while r.params.parameter(name) or x.index.named(name): name.add "X"
     packName.addIdent name
     pack = packName.snapshot()
-    body = packLoop(x, pack, nativeCost(x.rhs))
+    body = packLoop(x, pack, fitsNative(x.rhs))
     r.body = body.snapshot()
 
   var wrapper = r

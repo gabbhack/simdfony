@@ -78,12 +78,13 @@ proc emitMap(t: var NifBuilder; x: LoopParts; pack: NifCursor) =
       t.addSubtree x.index
       t.emitExpr x, pack, x.rhs, fixedLoop
 
-proc packLoop(x: LoopParts; pack: NifCursor; cost: int): NifBuilder =
+proc packLoop(x: LoopParts; pack: NifCursor; fits: bool): NifBuilder =
   result = createTree()
   result.withTree StmtsS, x.rhs.info:
     result.withTree CallS, x.rhs.info:
       result.bindSym "chooseBody"
-      result.addIntLit cost
+      if fits: result.bindSym "true"
+      else: result.bindSym "false"
       result.emitArrayLoop x, pack
       result.emitMap x, pack
 

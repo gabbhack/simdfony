@@ -232,6 +232,8 @@ let kept = simdKeepIf(U8s, data, x): x.ne(U8s.zero)
   Supply disjoint mutable scratch space of at least `xs.len` elements.
 * `simdMapInto(V, dst, src, x): expression` needs disjoint spans of equal
   length and lane type. Use `simdMap` for an in-place transformation.
+  Both `simdMapInto` and `simdPartition` check lengths before evaluating the
+  expression or writing either span. Disjoint storage remains a caller precondition.
 * `simdReduce(V, xs, initial, acc, part): expression` is a left fold over
   **ActivePack** values. The expression supplies the next accumulator;
   empty input returns `initial`.

@@ -99,4 +99,20 @@ proc genericClient[N: static[int]](V: typedesc[Pack[N, byte]]; xs: var openArray
 
 var input = [1'u8, 0, 2, 0, 3, 0, 4, 5]
 genericClient(Pack[3, byte], input)
+
+proc distinctPartition() =
+  var data = [5'u8, 1, 7, 2, 6, 3, 4]
+  var scratch = default(array[8, byte])
+  let expected = [1'u8, 2, 3, 5, 7, 6, 4]
+  var inputs, outputs = 0
+  let split = simdPartition(Pack[3, byte], tracked(data, inputs), tracked(scratch, outputs), v):
+    v.lt(Pack[3, byte].splat(4'u8))
+  assert inputs == 1 and outputs == 1 and split == 3
+  for i in 0 ..< data.len: assert data[i] == expected[i], "unstable partition"
+  var dst = default(array[7, byte])
+  simdMapInto(Pack[3, byte], tracked(dst, outputs), tracked(data, inputs), v): v + v
+  assert inputs == 2 and outputs == 2
+  for i in 0 ..< dst.len: assert dst[i] == expected[i] * 2
+
+distinctPartition()
 echo "collections ok"

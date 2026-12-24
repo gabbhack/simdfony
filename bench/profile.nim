@@ -82,33 +82,65 @@ func removeScalar(xs: var openArray[byte]): int {.noinline.} =
       xs[result] = xs[i]
       inc result
 
-func filterRow(data: var openArray[byte]; base, n, id: int): int {.inline.} =
-  var view = data.toOpenArray(base, base+n-1)
-  case id
-  of 0:
-    when defined(profileDirect):
-      int(directRegister(addr view[0], csize_t(n)))
-    else: removeScalar(view)
-  of 1: view.removeByte(0'u8)
-  else:
-    when defined(profileDirect): int(manual(addr view[0], csize_t(n)))
-    else: simdKeepIf(U8x64, view, v): v.ne(U8x64.zero)
+when defined(profilePredicates):
+  import simdfony/experimental
 
-proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32; label: string) =
+  func exclude(data: var openArray[byte]; key: byte): int {.simdFilter.} =
+    for x in data: keep x != key
+
+  func upper(data: var openArray[byte]; key: byte): int {.simdFilter.} =
+    for x in data: keep x >= key
+
+  func upperScalar(xs: var openArray[byte]): int {.noinline.} =
+    result = 0
+    for i in 0 ..< xs.len:
+      if xs[i] >= 128:
+        xs[result] = xs[i]
+        inc result
+
+func filterRow[ordered: static[bool]](data: var openArray[byte]; base, n, id: int): int {.inline.} =
+  var view = data.toOpenArray(base, base+n-1)
+  when defined(profilePredicates):
+    when ordered:
+      case id
+      of 0: upperScalar(view)
+      of 1: upper(view, 128'u8)
+      else: simdKeepIf(U8x64, view, v): v.ge(U8x64.splat(128'u8))
+    else:
+      case id
+      of 0: exclude(view, 0'u8)
+      of 1: view.removeByte(0'u8)
+      else: simdKeepIf(U8x64, view, v): v.ne(U8x64.zero)
+  else:
+    case id
+    of 0:
+      when defined(profileDirect):
+        int(directRegister(addr view[0], csize_t(n)))
+      else: removeScalar(view)
+    of 1: view.removeByte(0'u8)
+    else:
+      when defined(profileDirect): int(manual(addr view[0], csize_t(n)))
+      else: simdKeepIf(U8x64, view, v): v.ne(U8x64.zero)
+
+proc measureFilter[ordered: static[bool]](xs: openArray[byte]; offset: int; seed: var uint32; label: string) =
   # Prepare independent rows before timing; the benchmark never times copying
   # the input back, nor re-filters an already compacted prefix.
   let rows = max(1, 32768 div xs.len)
   var data = newSeq[byte](rows * xs.len + offset)
   var expected = newSeq[byte](xs.len)
-  for i in 0 ..< xs.len: expected[i] = xs[i]
-  let keep = removeScalar(expected)
+  # Build a separate prefix, without calling any of the timed functions.
+  var keep = 0
+  for v in xs:
+    if (if ordered: v >= 128 else: v != 0):
+      expected[keep] = v
+      inc keep
   # Counts from adjacent alignments can cancel in the timed sum. Exercise
   # the same rows and implementations individually outside the timer.
   for id in 0 .. 2:
     for row in 0 ..< rows:
       let base = offset + row * xs.len
       for i in 0 ..< xs.len: data[base+i] = xs[i]
-      if filterRow(data, base, xs.len, id) != keep:
+      if filterRow[ordered](data, base, xs.len, id) != keep:
         failedAssertImpl("profile filter row count mismatch")
   var samples = default(array[3, Samples])
   let orders = trialOrders(seed)
@@ -121,7 +153,7 @@ proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32; label: st
       var total = 0
       for row in 0 ..< rows:
         let base = offset + row * xs.len
-        inc total, filterRow(data, base, xs.len, id)
+        inc total, filterRow[ordered](data, base, xs.len, id)
       let elapsed = ticks(getMonoTime()) - start
       if total != rows * keep: failedAssertImpl("profile filter count mismatch")
       for row in 0 ..< rows:
@@ -133,9 +165,13 @@ proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32; label: st
     report(label, "register", xs.len, offset, rows, samples[0])
     report(label, "intrinsics", xs.len, offset, rows, samples[2])
   else:
-    report(label, "loop", xs.len, offset, rows, samples[0])
+    when defined(profilePredicates) and not ordered:
+      report(label, "generated", xs.len, offset, rows, samples[0])
+    else:
+      report(label, "loop", xs.len, offset, rows, samples[0])
     report(label, "keep64", xs.len, offset, rows, samples[2])
-  report(label, "default", xs.len, offset, rows, samples[1])
+  when ordered: report(label, "generated", xs.len, offset, rows, samples[1])
+  else: report(label, "default", xs.len, offset, rows, samples[1])
 
 func makeInput(n, shift: int): seq[byte] =
   # The logical input depends on n alone. Padding and trial scheduling do
@@ -146,20 +182,21 @@ func makeInput(n, shift: int): seq[byte] =
 
 proc measure(n, shift: int) =
   var orderSeed = 0x9e3779b9'u32 xor uint32(n)
-  let data = makeInput(n, shift)
-  let xs = data.toOpenArray(shift, shift+n-1)
-  when not (defined(profileDirect) or defined(profileDensity)):
-    verifyScans(xs)
-    # Even at 64 MiB, each chain consumes at least one previous result.
-    let rounds = 4 * max(2, 65536 div n)
-    for chains in [1, 4, 0]:
-      let mode = if chains == 1: "dependent" elif chains == 4: "feedback4" else: "serial"
-      measureScan(xs, shift, rounds, chains, orderSeed, mode,
-        scalar, single, four, "loop", "pack16", "pack16x4")
-    let serial = 0
-    measureScan(xs, shift, rounds, serial, orderSeed, "active",
-      activeMask, activeCount, activeSplit, "mask", "prefix", "split")
-  measureFilter(xs, shift, orderSeed, "filter")
+  when not defined(profilePredicates):
+    let data = makeInput(n, shift)
+    let xs = data.toOpenArray(shift, shift+n-1)
+    when not (defined(profileDirect) or defined(profileDensity)):
+      verifyScans(xs)
+      # Even at 64 MiB, each chain consumes at least one previous result.
+      let rounds = 4 * max(2, 65536 div n)
+      for chains in [1, 4, 0]:
+        let mode = if chains == 1: "dependent" elif chains == 4: "feedback4" else: "serial"
+        measureScan(xs, shift, rounds, chains, orderSeed, mode,
+          scalar, single, four, "loop", "pack16", "pack16x4")
+      let serial = 0
+      measureScan(xs, shift, rounds, serial, orderSeed, "active",
+        activeMask, activeCount, activeSplit, "mask", "prefix", "split")
+    measureFilter[false](xs, shift, orderSeed, "filter")
   when defined(profileDensity) or defined(profileDirect):
     # Correlated inputs: increasing the threshold never removes a previous match.
     for limit in [0, 1, 16, 128, 240, 256]:
@@ -168,7 +205,15 @@ proc measure(n, shift: int) =
       for i in 0 ..< n:
         let draw = randomStep(state)
         values[i] = if int(draw shr 24) < limit: 0'u8 else: byte(1 + ((draw shr 8) mod 255))
-      measureFilter(values, shift, orderSeed, "drop" & $limit)
+      measureFilter[false](values, shift, orderSeed, "drop" & $limit)
+      when defined(profilePredicates):
+        # Same keep bits, but vary all seven low bits on both sides of 128.
+        state = 13483449'u32 xor uint32(n)
+        for i in 0 ..< n:
+          let draw = randomStep(state)
+          let lo = byte((draw shr 8) and 127)
+          values[i] = if int(draw shr 24) < limit: lo else: lo or 128'u8
+        measureFilter[true](values, shift, orderSeed, "upperDrop" & $limit)
 
 when defined(profileDirect):
   if available() == 0: quit("direct comparison requires usable AVX-512 VBMI2", 2)

@@ -16,12 +16,13 @@ for arg in "$@"; do
     --full) mode=full; args=(-d:profileFull) ;;
     --costs) costs=1 ;;
     --density) suite=density ;;
+    --predicates) suite=predicates ;;
     --loops|--loops=auto) suite=loops-auto ;;
     --loops=scalar|--loops=array|--loops=fixed) suite=loops-${arg#*=} ;;
     --tails=padded|--tails=scalar) tail=${arg#*=} ;;
     --direct) suite=direct ;;
     --perf) perf=1 ;;
-    *) echo "Usage: $0 [--smoke|--full] [--density|--direct|--loops[=auto|scalar|array|fixed]] [--tails=padded|scalar] [--costs] [--perf]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--smoke|--full] [--density|--predicates|--direct|--loops[=auto|scalar|array|fixed]] [--tails=padded|scalar] [--costs] [--perf]" >&2; exit 2 ;;
   esac
 done
 backend=${BACKEND:-c}
@@ -32,6 +33,7 @@ case $backend in
 esac
 case $suite in
   density) args+=(-d:profileDensity) ;;
+  predicates) args+=(-d:profileDensity -d:profilePredicates) ;;
   loops-*)
     src=loops
     plan=${suite#loops-}

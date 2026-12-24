@@ -16,11 +16,13 @@ the expected diagnostic fails the check. The original source is never edited.
 | Increment a native loop by five instead of four | Loop invariant |
 | Select max instead of min ISA | Dispatch postcondition |
 | Copy the needle per iteration | Move-only backend |
+| Generate generic `..<` in `simdLoop` | Native client with an overloaded integer `<` |
 | Re-export `Lane` via a private module | Combined import client |
 | Insert a cast in a disabled branch | Boundary audit |
 | Change `func` to `proc` | Semantic API snapshot |
 | Allocate a temporary sequence | Allocator hook |
 | Require AVX in addition to SSSE3 to shuffle | Nehalem profile under QEMU |
+| Infer VBMI2 from AVX-512BW | Raw CPUID decoder fixture without VBMI2 |
 | Scalarize full search blocks but keep a SIMD tail | Assembly loop check |
 | Truncate `single` or remove the tail of `four` (two mutants) | Per-key smoke checks |
 | Alternate +1 and -1 in filter counts by row alignment | Per-row smoke check |

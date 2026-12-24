@@ -20,7 +20,7 @@ copy_sources() {
 }
 control() (
   cd "$tmp/control"
-  for test in activePacks iteration runtime moveOnlyBackend laneImports; do client "$test"; done
+  for test in activePacks iteration runtime moveOnlyBackend laneImports indexBindings; do client "$test"; done
   tools/audit.sh
   tools/api.sh
   tools/allocations.sh
@@ -61,6 +61,8 @@ mutate ceiling "$p/trusted/selection.nim" 's/if ceiling < host/if host < ceiling
 mutate extraCopy "$p/byteloops.nim" \
   's/let j = firstTrue(equals(load(t, xs, i), needle))/let copy = needle\n    let j = firstTrue(equals(load(t, xs, i), copy))/' \
   "'findByte' is not available for type <typedesc\[Bytes\]>" client moveOnlyBackend
+mutate loopRange "$p/loopgen.nim" 's/t.bindSym "laneIndices"/t.bindSym "..<"/' \
+  'simdLoop skipped lanes' client indexBindings
 mutate owner src/simdfony/vectors.nim \
   's|import simdfony/private/lanes as laneTypes|import simdfony/private/lanes\nexport Lane|; /Lane\* = laneTypes.Lane/d' \
   'ambiguous identifier' client laneImports
@@ -70,9 +72,14 @@ mutate effect src/simdfony/kernels.nim 's/^func dotOrdered\*/proc dotOrdered*/' 
   '^\+kernels.dotOrdered proc ' tools/api.sh
 mutate allocation tests/contracts/noAlloc.nim '/^  assertNoAlloc:/a\    let extra = newSeq[byte](data.len)\n    assert extra[0] == 0' \
   'unexpected kernel allocation' tools/allocations.sh
-# Nehalem must not silently lose its shuffles to an extra AVX gate.
-mutate feature "$p/trusted/targets.h" 's/if (c & bit_SSSE3) usable |= SF_SSSE3;/if ((c \& bit_SSSE3) \&\& (c \& bit_AVX)) usable |= SF_SSSE3;/' \
+# Simulate losing the SSSE3 bit in the register probe, not the decoder:
+# the independent raw CPUID fixture must not mask this QEMU check.
+mutate feature "$p/trusted/targets.h" '/if (!__get_cpuid(1,/a\    if (!(c1 & bit_AVX)) c1 &= ~bit_SSSE3;' \
   'Wrong compaction profile: Nehalem expected ssse3' tools/compaction.sh
+# BW does not authorize byte/word compression. The register checks run
+# before any compaction kernel, even on a host without AVX-512.
+mutate vbmi2 "$p/trusted/targets.h" 's/if (c7 \& (1u << 6))/if (b7 \& bit_AVX512BW)/' \
+  'sf_decode_features\(c1, b7, 0, zmm\) == wide' tools/compaction.sh
 mutate scalarLoop bench/search.nim \
   '/^func iterMask(/,/^  -1$/c\
 func iterMask(xs: openArray[byte]; key: byte): int {.noinline.} =\

@@ -2,6 +2,7 @@
 ## decisions and type checking to the consuming module, including when
 ## cross-compiling. Never parse or interpolate user code as source text.
 import plugins
+from lanes import laneIndices
 import ".." / vectors
 import trusted/selection
 import accelerate, trusted/loopops

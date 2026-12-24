@@ -386,6 +386,22 @@ a variable-length vector can be wider than 512 bits. If SVE is disabled the
 same binary falls back to fixed width. The plugin binds typed intrinsics in
 the NIF tree; it does not interpolate identifiers or expressions in C.
 
+For controlled experiments, select **at most one** `simdLoop` plan at build
+time. The default is automatic. These defines do not change `simdKernel`,
+public signatures, ISA gates or the span checks:
+
+| Define | Lowering |
+| --- | --- |
+| `-d:simdfonyLoopScalar` | One logical lane (`Pack[1]`), no CPU query or wide dispatch. |
+| `-d:simdfonyLoopArray` | Ordinary indexed loop. On native, expressions outside the literal-free register budget are rejected rather than miscompiled. |
+| `-d:simdfonyLoopFixed` | Explicit packs; use the supported width up to the ceiling even for short spans. |
+| `-d:simdfonyLoopScalable` | Requires a `simdfonyScalable` build. Only uncapped calls on a supported CPU use SVE/RVV; other calls fall back to fixed width. |
+
+These are source lowerings. In particular, a compiler may auto-vectorize a
+one-lane loop or leave an array loop scalar. `tools/loopplans.sh` checks
+which code is reached in the semantic NIF, then runs the same client with
+each plan. `tools/scalable.sh` also traces the variable-width entry in QEMU.
+
 Ordinary imports stay plugin-free. Floating-point contraction
 may differ between targets; like `simdMap`, the fixed-width tail may compute
 on padded lanes. Do not use this API with trapping FP exceptions.

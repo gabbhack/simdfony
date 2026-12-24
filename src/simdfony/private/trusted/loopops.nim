@@ -2,8 +2,6 @@
 ## Pack, return it from a kernel, pass through the ABI or take its size.
 import simdfony/private/accelerate
 import selection, std/assertions
-import simdfony/private/trusted/capabilities
-when scalableKernels: import scalable
 
 when scalableKernels or defined(nimonyPlugin):
   when defined(arm64):
@@ -52,34 +50,11 @@ template mapVLInputs*(values: var openArray[float32]; count, index, expression: 
     let index = segment.offset
     write(count, segment.start, expression)
 
-template chooseVL*(variable, fixed: untyped) {.untyped.} =
-  when scalableKernels:
-    if scalableAvailable(): variable
-    else: fixed
-  else: fixed
-
 template requireFloat32*(lane, span: typedesc) {.untyped.} =
   when not (lane is system.float32):
     {.error: "simdLoop: expected built-in float32".}
   elif not (span is system.openArray[system.float32]):
     {.error: "simdLoop: expected built-in openArray[float32]".}
-
-# On native the optimizer recognizes simple array loops, but cannot undo
-# explicit Pack construction and copying to recover that loop afterwards.
-const nativeLoop* = defined(nimNativeBackend)
-
-# Below two full 512-bit blocks the baseline path has a much cheaper tail.
-# Only simdLoop calls with the default ceiling have this freedom: callers of
-# simdKernel may observe the selected number of lanes.
-func preferBase(values: openArray[float32]; level: SimdLevel): bool {.inline.} =
-  level == avx512 and values.len < 32
-
-template chooseLoop*(span, level, one, base, mid, wide: untyped): untyped {.untyped.} =
-  when multiX86:
-    if preferBase(span, level): base
-    else: choose(level, one, base, mid, wide)
-  else:
-    choose(level, one, base, mid, wide)
 
 func checkLoopInput*(dst, src: openArray[float32]) {.inline.} =
   # The wrapper checks every input before dispatching. Only the destination

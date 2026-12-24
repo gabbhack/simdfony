@@ -67,3 +67,13 @@ iterator items*[N: static[int]; T: Lane](v: Pack[N, T]): T =
 iterator pairs*[N: static[int]; T: Lane](v: Pack[N, T]): tuple[key: int, val: T] =
   let snapshot = v
   for i in 0 ..< N: yield (i, snapshot.data[i])
+
+func tryLoad*[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; xs: openArray[T]; i: int): Option[Pack[N, T]] =
+  ## Require the entire pack, without adding N to an unchecked offset.
+  if i < 0 or i > xs.len - N: return options.none[Pack[N, T]]()
+  some(V.load(xs, i))
+
+func tryStore*[N: static[int]; T: Lane](xs: var openArray[T]; i: int; v: Pack[N, T]): bool =
+  if i < 0 or i > xs.len - N: return false
+  xs.store(i, v)
+  true

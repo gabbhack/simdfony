@@ -67,3 +67,31 @@ func storeInterleaved*[N: static[int]; T: Lane](xs: var openArray[T]; i: int; a,
   let x = zip(a, b)
   store(xs, i, x.lo)
   store(xs, i+N, x.hi)
+
+type GatherPlan*[N: static[int]] = object
+  ## All-zero default is a valid plan for every nonempty span. Store the
+  ## maximum, not the required length: even high(int) must not overflow.
+  when checkedLanes(N) > 0:
+    indices: array[N, int]
+  maximum: int
+
+func prepareGather*[N: static[int]](indices: array[N, int]): Option[GatherPlan[N]] =
+  var plan = GatherPlan[N](indices: indices, maximum: 0)
+  for i in indices:
+    if i < 0: return options.none[GatherPlan[N]]()
+    if i > plan.maximum: plan.maximum = i
+  some(plan)
+
+func gather*[N: static[int]; T: Lane](xs: openArray[T]; plan: GatherPlan[N]): Pack[N, T]
+    {.inline, requires: plan.maximum < xs.len.} =
+  gather(Pack[N, T], xs, plan.indices)
+
+func tryGather*[N: static[int]; T: Lane](xs: openArray[T]; plan: GatherPlan[N]): Option[Pack[N, T]] =
+  if plan.maximum >= xs.len: return options.none[Pack[N, T]]()
+  some(xs.gather(plan))
+
+func tryGather*[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; xs: openArray[T];
+    indices: array[N, int]): Option[Pack[N, T]] =
+  for i in indices:
+    if i < 0 or i >= xs.len: return options.none[Pack[N, T]]()
+  some(V.gather(xs, indices))

@@ -1,5 +1,5 @@
 import deps/userloops
-import simdfony, simdfony/dispatch, std/[assertions, syncio]
+import simdfony, simdfony/dispatch, std/[assertions, syncio, options]
 when defined(nimNativeBackend):
   import std/posix/posix
   # A multiple of the page size on Linux amd64 and arm64. Keep the second
@@ -39,6 +39,10 @@ proc main() =
     readPacks(x, Pack[3, byte])
     readPacks(x, U8x16)
     readPacks(x, U8x64)
+    assert U8x64.tryLoad(x, n-63).isNone
+    assert not x.tryStore(n-63, U8x64.iota)
+    assert Pack[2, byte].tryGather(x, [0, n]).isNone
+    assert x.tryGather(prepareGather([0, n]).get).isNone
     simdMap(Pack[3, byte], x, v): v + Pack[3, byte].splat(1'u8)
     assert countByte(x, 1'u8) == n
     simdMap(U8x64, x, v): v - U8x64.splat(1'u8)

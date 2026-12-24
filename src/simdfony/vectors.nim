@@ -1,6 +1,6 @@
 ## Fixed logical packs. Lane zero is always the element at the lowest address.
 ## N is the number of lanes (1..64), never a byte count. default is all-zero.
-import std/[math, assertions]
+import std/[math, assertions, options]
 import simdfony/private/accelerate
 import simdfony/private/lanes as laneTypes
 import simdfony/private/trusted/[bits, bitcount, storage]

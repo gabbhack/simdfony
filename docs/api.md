@@ -187,3 +187,25 @@ Clang 16+ on both architectures). Older compilers, other architectures,
 shorter tails, native and `simdfonyScalar` evaluate each operation in float32
 before re-encoding. F16C alone does not
 imply arithmetic support. The tests compare these paths lane by lane.
+
+## Checked reads and indexing
+
+`import std/options` to use `isSome`, `isNone`, `get` and `get(fallback)`.
+`V.tryLoad(xs, i)` and `V.tryGather(xs, indices)` return `Option[Pack[N,T]]`.
+A short span or **any** invalid index means `none`, not a padded result.
+`xs.tryStore(i, v)` returns `false` without writing unless the entire pack fits.
+
+For shared indices, `prepareGather(indices)` snapshots them and returns
+`none` for negative indices. A `GatherPlan[N]` remembers its maximum; applying
+it checks this bound against the **current** row, even across element types.
+`row.gather(plan)` requires a sufficiently long row. `row.tryGather(plan)`
+returns `none` on a short row. The default plan repeats index zero; it requires
+at least one element. Repeated indices are valid. Ordinary array bounds checks
+may still run for individual reads.
+
+```nim
+import simdfony, std/options
+let row = [10'i32, 20'i32, 30'i32]
+let plan = prepareGather([2, 1, 0, 2]).get
+let reordered = row.tryGather(plan).get(I32x4.zero)
+```

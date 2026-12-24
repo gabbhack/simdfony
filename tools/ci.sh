@@ -44,6 +44,7 @@ SH
       tools/compaction.sh
       tools/predicates.sh
       tools/profile.sh --smoke
+      tools/profile.sh --smoke --predicates
       tools/profile.sh --smoke --loops
       BACKEND=n tools/profile.sh --smoke --loops
       tools/profile.sh --smoke --tails=scalar

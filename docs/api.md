@@ -209,3 +209,34 @@ let row = [10'i32, 20'i32, 30'i32]
 let plan = prepareGather([2, 1, 0, 2]).get
 let reordered = row.tryGather(plan).get(I32x4.zero)
 ```
+
+## Collection operations
+
+```nim
+import simdfony
+var data = [1'u8, 0, 2, 3, 0]
+let first = simdFindIf(U8s, data, x): x.eq(U8s.zero)
+let count = simdCountIf(U8s, data, x): x.eq(U8s.zero)
+let kept = simdKeepIf(U8s, data, x): x.ne(U8s.zero)
+```
+
+* `xs.positionsOf(V, key)` yields matching offsets in ascending order, without
+  building a sequence. Byte spans also accept `xs.positionsOf(key)` (`U8s`).
+* Predicates produce a same-width `Mask`. `simdFindIf` (-1 on miss),
+  `simdAnyIt` and `simdAllIt` short-circuit **between** packs. Empty inputs
+  give -1, false and true respectively; `simdCountIf` returns zero.
+* `simdKeepIf` and `xs.removeByte(V, key)` (or `xs.removeByte(key)`) compact
+  stably in place. Only the returned prefix length is significant; the
+  container isn't resized. `simdPartition(V, xs, scratch, x): predicate`
+  also preserves the rejected suffix in order and returns the split index.
+  Supply disjoint mutable scratch space of at least `xs.len` elements.
+* `simdMapInto(V, dst, src, x): expression` needs disjoint spans of equal
+  length and lane type. Use `simdMap` for an in-place transformation.
+* `simdReduce(V, xs, initial, acc, part): expression` is a left fold over
+  **ActivePack** values. The expression supplies the next accumulator;
+  empty input returns `initial`.
+
+As for `simdMap`, provide lane-local expressions, not loop control statements.
+Predicates and maps evaluate whole packs including zero padding. Only active
+lanes contribute to matches and writes. Don't mutate the input from the
+expression, or invalidate the backing storage during traversal.

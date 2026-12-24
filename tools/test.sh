@@ -22,7 +22,8 @@ for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
     *activeMaskConversion*) expect="type mismatch: got: ActiveMask" ;;
     *planField*) expect="undeclared field: 'indices'" ;;
     *activePackField*) expect="undeclared field: 'value'" ;;
-    *mapImmutable*) expect="cannot pass data to var/out" ;;
+    *filterMask*) expect="type mismatch: got: Mask" ;;
+    *filterImmutable*|*mapImmutable*) expect="cannot pass data to var/out" ;;
     *map*Result*) expect="type mismatch: got: Pack" ;;
     *borrow*) expect="borrowed and cannot be mutated" ;;
     *effect*) expect="global/thread-local" ;;

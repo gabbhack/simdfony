@@ -52,3 +52,4 @@ template simdMap*[N: static[int]; T: Lane](t: typedesc[Pack[N, T]];
   for current in mutablePacks(values, t):
     let item = current
     current = expression
+include private/collections

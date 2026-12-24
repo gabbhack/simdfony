@@ -119,6 +119,9 @@ requirements still apply. In particular AVX-512BW does **not** imply VBMI2.
 execution on older virtual CPUs. `tools/scalable.sh` covers additional VLs.
 These are correctness and instruction checks, not throughput guarantees.
 
+The same script feeds synthetic CPUID leaves and XCR0 values to the production
+decoder, distinguishing AVX-512BW and VBMI from VBMI2 and checking that
+unavailable OS register state limits the usable features.
 For AVX-512BW without VBMI2, `tools/compaction.sh` also compiles a test-only
 CPU profile with marker writes in place of hardware calls. This exercises the
 actual Nimony dispatch for all four lane sizes on a baseline machine. It

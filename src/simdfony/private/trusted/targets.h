@@ -23,25 +23,34 @@ enum sf_feature {
     SF_FMA = 16u, SF_F16C = 32u, SF_AVX512F = 64u, SF_AVX512BW = 128u,
     SF_VBMI2 = 256u
 };
-static unsigned sf_probe_features(void) {
-    unsigned a, b, c, d, usable = SF_SSE2;
-    if (!__get_cpuid(1, &a, &b, &c, &d)) return usable;
-    if (c & bit_SSSE3) usable |= SF_SSSE3;
-    if (c & bit_POPCNT) usable |= SF_POPCNT;
-    if (!(c & bit_OSXSAVE) || !(c & bit_AVX)) return usable;
-    uint64_t regs = sf_xcr0();
-    if ((regs & 6) != 6) return usable;
-    if (c & bit_FMA) usable |= SF_FMA;
-    if (c & (1u << 29)) usable |= SF_F16C;
+/* Keep register acquisition separate so a baseline host can test raw
+   CPUID.1:ECX and CPUID.7.0:EBX/ECX combinations with synthetic XCR0. */
+static inline unsigned sf_decode_features(unsigned c1, unsigned b7, unsigned c7, uint64_t xcr0) {
+    unsigned usable = SF_SSE2;
+    if (c1 & bit_SSSE3) usable |= SF_SSSE3;
+    if (c1 & bit_POPCNT) usable |= SF_POPCNT;
+    if (!(c1 & bit_OSXSAVE) || !(c1 & bit_AVX) || (xcr0 & 6) != 6) return usable;
+    if (c1 & bit_FMA) usable |= SF_FMA;
+    if (c1 & (1u << 29)) usable |= SF_F16C;
     /* Compilers may emit POPCNT for AVX2. A hypervisor can mask it. */
-    if (!(usable & SF_POPCNT) || !__get_cpuid_count(7, 0, &a, &b, &c, &d) || !(b & bit_AVX2)) return usable;
+    if (!(usable & SF_POPCNT) || !(b7 & bit_AVX2)) return usable;
     usable |= SF_AVX2;
-    if ((regs & 0xe0) != 0xe0 || !(usable & SF_FMA) || !(b & bit_AVX512F)) return usable;
+    if ((xcr0 & 0xe0) != 0xe0 || !(usable & SF_FMA) || !(b7 & bit_AVX512F)) return usable;
     usable |= SF_AVX512F;
-    if (!(b & bit_AVX512BW)) return usable;
+    if (!(b7 & bit_AVX512BW)) return usable;
     usable |= SF_AVX512BW;
-    if (c & (1u << 6)) usable |= SF_VBMI2; /* CPUID.7.0:ECX[6], not VBMI */
+    if (c7 & (1u << 6)) usable |= SF_VBMI2; /* CPUID.7.0:ECX[6], not VBMI */
     return usable;
+}
+static unsigned sf_probe_features(void) {
+    unsigned a, b, c1, d, b7, c7;
+    if (!__get_cpuid(1, &a, &b, &c1, &d)) return SF_SSE2;
+    uint64_t xcr0 = (c1 & bit_OSXSAVE) && (c1 & bit_AVX) ? sf_xcr0() : 0;
+    if ((xcr0 & 6) != 6 || !(c1 & bit_POPCNT) ||
+            !__get_cpuid_count(7, 0, &a, &b7, &c7, &d)) {
+        b7 = c7 = 0;
+    }
+    return sf_decode_features(c1, b7, c7, xcr0);
 }
 static inline unsigned sf_x86_features(void) {
     static unsigned cached;

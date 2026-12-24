@@ -1,0 +1,5 @@
+version = "0.1.0-dev"
+author = "gabbhack"
+description = "Portable SIMD kernels for Nimony (Nim 3)"
+license = "MIT"
+srcDir = "src"

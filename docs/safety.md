@@ -1,0 +1,128 @@
+# Safety boundary
+
+Use `openArray`, `array[N,T]`, `Pack` and `Mask` in new algorithms. Keep direct
+pointer operations, bit casts, FFI and instruction declarations in
+[`private/trusted`](../src/simdfony/private/trusted/). The directory is a review
+boundary, not a sandbox: internal modules are not supported public entry points.
+
+* `storage.nim` only transfers numeric lanes. Width comes from the fixed array;
+  equal byte sizes are required for reinterpretation. Validate `0 <= i` and
+  `i <= len - N` **before** indexing, not `i + N <= len`. Snapshot one side
+  of each copy so `copyMem` gets disjoint storage, even for aliased inputs.
+* `bytes.nim` and `halfblocks.nim` hide pointer/count calls behind equal-sized
+  arrays. FP16 operations take an enum and check the returned prefix before
+  processing the rest. The C code must still respect its write bounds.
+* `bits.nim` handles representation changes; `bitcount.nim` handles zero before
+  `ctz`/`clz`. Native SWAR loads are for the supported little-endian native
+  targets only. Do not copy their unaligned typed reads into the C backend.
+* `selection.nim` caps a request at the detected host level. Its postcondition
+  proves the minimum of the two inputs, **not** CPU detection. `x86calls.nim`
+  is included by the dispatcher; only invoke its target-specific helpers from
+  the gated branches. Scalable loops validate progress before taking an address.
+  The plugin, generated code, native register rules and C headers still require
+  hardware, guard-page and assembly tests.
+
+## Reviewing a change
+
+Run from the repository root with the pinned compiler. `tools/ci.sh` runs all
+three checks below. For a nonstandard installation set `NIMONY_ROOT` to the
+compiler checkout containing `bin/nifler` and `src/lib/nifreader.nim`.
+
+```sh
+tools/audit.sh
+tools/language-lint.sh
+tools/test.sh quick n -d:release
+```
+
+`tools/audit.sh` parses the unexpanded NIF of `src` before conditional branches
+are discarded. It watches a [list of tokens](../tools/audit/audit.nim) including
+style variants, not comments or strings. Outside `trusted`, `src` may contain
+only regular `.nim` files with no watched operations. Everything else, including
+symlinks, is inventoried by path as `foreign` regardless of extension. Inside
+`trusted`, compare `tools/audit.sh --list` with the [reviewed inventory](../tools/audit/baseline.txt);
+justify any count or file changes in review. Do not refresh it blindly. This is a syntactic check,
+not analysis of aliases, generated code, C contents or substitutions that leave
+counts unchanged.
+
+`tools/test.sh` runs positive clients including a backend with forbidden copies
+and client overloads marked `{.error.}`. `tools/language-lint.sh` builds negative
+controls all the way through `nimony n` and `nimony c`: `check` alone misses
+hook insertion on the pinned version. The strict bounds client uses
+`staticContracts` locally; that feature is **not** required in user modules.
+Dynamic failures for full loads and stores are checked with `-d:noAssertions`.
+The checks do not certify arbitrary unchecked builds or prove zero allocations
+or zero machine-level copies. See [API preconditions](api.md) for user code.
+
+### Internal integer loops
+
+Use `laneIndices(first, limit)` from `simdfony/private/lanes` for index loops
+in generic code. On the pinned compiler the generic `..<` iterator can bind
+its integer comparison in the client module, silently skipping reads or
+writes. The concrete iterator keeps the half-open range postcondition while
+binding its comparison in the library. `tests/indexBindings.nim` exercises
+this with a caller-defined `<`.
+
+### Backend authors and value iteration
+
+All five generic kernels check `lanes(V) > 0` before entering the loop. Build
+with `-d:simdfonyCheckBackend` to additionally check the range of `firstTrue`
+(-1 or a lane index) and `countTrue` (0 through width) per block. These checks
+cannot establish whether a backend actually loads or stores the right data.
+`tools/imports.sh` checks qualified types in both orders of each public
+facade/vectors/blocks/dispatch pair.
+
+### Compatibility and allocation checks
+
+`tools/api.sh` compares the default `nimony check` interface against
+`tools/audit/api.txt`. The NIF reader keeps the declaring module, declaration
+kind, type variables, parameters, passing modes, return types and type shapes.
+It reads resolved `export`, `fromexport` and `exportexcept` edges from the
+compiler's semantic indices, using paths relative to `src` and sorted name
+lists. The inventory includes global and thread-local bindings, private
+concepts in public modules (including inherited requirements), and the three
+selection declarations exposed by dispatch. A compiled fixture checks the
+reader against conditional exclusions, concept inheritance and globals.
+After reviewing an intentional difference, use `tools/api.sh --list > /tmp/api`
+and copy the reviewed snapshot into the tree. Recheck after compiler upgrades:
+concrete generic instantiation keys are compiler-specific. This inventory isn't
+an ABI or source compatibility proof: it ignores routine bodies and pragmas,
+normalizes symbol suffixes and does not enumerate every conditional build.
+
+`tools/allocations.sh` tests representative hot paths on Linux C builds with
+GCC and Clang, `-d:useMimalloc` and GNU linker wrapping of malloc, calloc and
+realloc (libc and mi_ variants). A real `newSeq` must increment the counter.
+This counts calls, not net live bytes. It does not instrument the default
+region allocator, native code, library-internal calls or every execution path.
+
+### Compaction feature gates
+
+`compress` retains its portable stable, zero-filling semantics. Hardware
+selection is internal to the trusted C path, independent of the public
+fixed-width *kernel* ceiling. `CpuFeatures` describes usable instruction
+bundles, not just CPU advertising. The existing OSXSAVE/XCR0, POPCNT and FMA
+requirements still apply. In particular AVX-512BW does **not** imply VBMI2.
+
+* x86 byte groups of 32, 48 or 64 lanes can use SSSE3 or AVX2 shuffles.
+  A single 16-byte pack keeps the portable loop: the SSSE3 call and shuffle
+  setup regressed default-width filtering on Clang. Full 512-bit inputs can use
+  `vpcompressb/w` with VBMI2 or `vpcompressd/q` with the wide target bundle.
+* Little-endian AArch64 with NEON uses `tbl`. Without NEON or on big-endian
+  AArch64 the fixed-width helper uses address-order scalar compaction instead.
+  Scalable builds check SVE at runtime
+  before widening bytes to words for `compact`. RISC-V scalable builds already
+  require V; `vcompress.vm` stores only the active prefix for each dynamic VL.
+* Other shapes, native and `-d:simdfonyScalar` retain the scalar reference.
+  The adapter restricts shapes and sizes at instantiation. Suffixes are
+  initialized independently of the hardware's inactive-lane policy.
+
+`tools/compaction.sh` checks x86 lowering, host results and baseline musl
+execution on older virtual CPUs. `tools/scalable.sh` covers additional VLs.
+These are correctness and instruction checks, not throughput guarantees.
+
+The same script feeds synthetic CPUID leaves and XCR0 values to the production
+decoder, distinguishing AVX-512BW and VBMI from VBMI2 and checking that
+unavailable OS register state limits the usable features.
+For AVX-512BW without VBMI2, `tools/compaction.sh` also compiles a test-only
+CPU profile with marker writes in place of hardware calls. This exercises the
+actual Nimony dispatch for all four lane sizes on a baseline machine. It
+complements (but does not replace) hardware runs and instruction checks.

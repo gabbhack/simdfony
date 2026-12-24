@@ -1,0 +1,150 @@
+diff --git a/doc/instructions.md b/doc/instructions.md
+index 92d0cb6..8c33e8b 100644
+--- a/doc/instructions.md
++++ b/doc/instructions.md
+@@ -613,6 +613,9 @@ and not as a table because `gen_instructions` reads *every* line beginning with
+ | `(js L)`              | X64Inst                     | jump if sign (SF=1: the result was negative) |
+ | `(jns L)`             | X64Inst                     | jump if not sign (SF=0) |
+ | `(lenient)`           | NifasmDecl                  | proc pragma (after the clobber section): the body is MACHINE-PORTED code (e.g. distilled from gcc), so the structural disciplines are off for this one proc — backward jumps to labels are allowed (no `(loop)` required), registers may be used raw even when bound (params, r11), a bare `(call P)`/`(jmp P)` to a proc needs no `(prepare)`, and the type/clobber checks are skipped. The checks exist to catch code-GENERATOR bugs; ported code was already correct on the machine it came from |
++| `(pcmpeqb D S)`       | X64Inst                     | SSE2: compare packed bytes for equality, writing FF or 00 to each destination byte (xmm registers only) |
++| `(pmaxub D S)`        | X64Inst                     | SSE2: unsigned maximum of corresponding bytes (xmm registers only) |
++| `(pmovmskb D S)`      | X64Inst                     | SSE2: collect the sixteen byte sign bits of S (xmm) into the low bits of D (GPR); clear remaining bits |
+ | `(punpcklqdq D S)`    | X64Inst                     | interleave low quadwords: D = [D.lo, S.lo] (xmm registers only; `(punpcklqdq X X)` broadcasts X's low quadword to both halves) |
+ | `(movupd D S)`        | X64Inst                     | move unaligned packed double (xmm/mem either side; the access is inherently 16 bytes — the mem operand's scalar type is not consulted, matching the hardware) |
+ | `(movups D S)`        | X64Inst                     | move unaligned packed single (xmm/mem either side; 16-byte access like `movupd`) |
+diff --git a/src/arkham/x64/value.nim b/src/arkham/x64/value.nim
+index 4d7c06e..b3e183b 100644
+--- a/src/arkham/x64/value.nim
++++ b/src/arkham/x64/value.nim
+@@ -4934,7 +4934,8 @@ when declared(FldrqOp):
+   # three registers and writes a fourth, every non-destructive op here needs a
+   # 128-bit register-register copy first. That copy is what `vecMove` is; the
+   # a64 path deliberately has none.
+-  const VecOps = {FldrqOp, FstrqOp, VfaddOp, VfsubOp, VfmulOp, VfmlaOp, VdupOp,
++  const VecOps = {PcmpeqbOp, PmaxubOp, PmovmskbOp,
++                  FldrqOp, FstrqOp, VfaddOp, VfsubOp, VfmulOp, VfmlaOp, VdupOp,
+                   VaddvOp,
+                   FldryOp, FstryOp, VfaddyOp, VfsubyOp, VfmulyOp, VfmlayOp,
+                   VdupyOp, VaddvyOp, VzeroupperOp}
+@@ -5037,6 +5038,27 @@ when declared(FldrqOp):
+   proc emitVecInstr(g: var CodeGen; c: Cursor; op: IntrinsicOp;
+                     argCurs: seq[Cursor]; dest: var Location) =
+     case op
++    of PcmpeqbOp, PmaxubOp:
++      let a = g.vecHomeF(argCurs[0])
++      let b = g.vecHomeF(argCurs[1])
++      g.vecTakeDest(c, dest, Vec128Slot)
++      # Both operations commute: if the result aliases the right input,
++      # use it directly rather than clobbering it with the left input.
++      if dest.f != b: g.vecMove(dest.f, a)
++      g.ab.tree (if op == PcmpeqbOp: PcmpeqbX64 else: PmaxubX64):
++        g.emFReg dest.f
++        g.emFReg (if dest.f == b: a else: b)
++    of PmovmskbOp:
++      let src = g.vecHomeF(argCurs[0])
++      case dest.kind
++      of NeedsReg, RegOrImm: dest = g.takeInstrReg(dest.typ)
++      of Undef: dest = g.takeInstrReg(g.exprSlot(c))
++      else: discard
++      if dest.kind != InReg: lengError c, "pmovmskb needs a general-purpose register"
++      if dest.isTemp and not g.rb.isBoundTemp(dest.r): g.bindTemp(dest.r, dest.typ)
++      g.ab.tree PmovmskbX64:
++        g.emReg dest.r
++        g.emFReg src
+     of FstrqOp:
+       # (instr fstrq p off v) — statement position, no result.
+       let off = g.vecByteOff(argCurs[1])
+diff --git a/src/lib/intrinsics.nim b/src/lib/intrinsics.nim
+index 3491bfa..bac36c6 100644
+--- a/src/lib/intrinsics.nim
++++ b/src/lib/intrinsics.nim
+@@ -369,6 +369,9 @@ type
+     #    are argc/argv/envp, which a firmware application does not have. The row
+     #    answers with the cell's ADDRESS: one `lea`, like `TraceTable`.
+     EfiArgsOp
++    PcmpeqbOp
++    PmaxubOp
++    PmovmskbOp
+
+   IntrinsicClass* = enum
+     ## What kind of name the opcode is — fixed when the row is authored, and not
+@@ -561,7 +564,7 @@ const
+     "rdcr0", "rdcr2", "rdcr3", "rdcr4", "rdcr8",
+     "wrcr0", "wrcr3", "wrcr4", "wrcr8",
+     "wrds", "wres", "wrss", "wrfs", "wrgs",
+-    "EfiArgs"]
++    "EfiArgs", "pcmpeqb", "pmaxub", "pmovmskb"]
+
+   Imm8 = [ptImmLit, ptNone, ptNone, ptNone, ptNone, ptNone]
+     ## one operand, and the instruction encodes it — see `ptImmLit`.
+@@ -602,6 +605,8 @@ const
+     ## instruction's addressing mode (a multiple of 16), so an unrolled loop
+     ## needs no extra pointer bumps.
+   VecStore = [ptAnyPtr, ptAnyInt, ptVec128, ptNone, ptNone, ptNone]
++  ByteBin128 = [ptVec128, ptVec128, ptNone, ptNone, ptNone, ptNone]
++  ByteMask128 = [ptVec128, ptNone, ptNone, ptNone, ptNone, ptNone]
+   VecBin = [ptVec128, ptVec128, ptLaneBits, ptNone, ptNone, ptNone]
+   VecFma = [ptVec128, ptVec128, ptVec128, ptLaneBits, ptNone, ptNone]
+   VecDup = [ptFloatW, ptLaneBits, ptNone, ptNone, ptNone, ptNone]
+@@ -1501,10 +1506,19 @@ const
+     # IN the cell is written once, by the entry stub, before any Nimony code runs.
+     IntrinsicRow(cls: icPortable, targets: {tgX64}, arity: 0,       # EfiArgs
+                  params: NoOps, roles: AllIn, ret: ptRawPtr,
++                 widths: {}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
++    IntrinsicRow(cls: icPinned, targets: {tgX64}, arity: 2,    # pcmpeqb
++                 params: ByteBin128, roles: AllIn, ret: ptVec128,
++                 widths: {}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
++    IntrinsicRow(cls: icPinned, targets: {tgX64}, arity: 2,    # pmaxub
++                 params: ByteBin128, roles: AllIn, ret: ptVec128,
++                 widths: {}, tie: -1, effects: {efPure}, uses: {}, defs: {}),
++    IntrinsicRow(cls: icPinned, targets: {tgX64}, arity: 1,    # pmovmskb
++                 params: ByteMask128, roles: AllIn, ret: ptInt32,
+                  widths: {}, tie: -1, effects: {efPure}, uses: {}, defs: {})
+   ]
+
+-const LastIntrinsicOp* = EfiArgsOp
++const LastIntrinsicOp* = PmovmskbOp
+   ## The final row. Spelled out rather than `high(IntrinsicOp)` because this file
+   ## is also compiled by nimony (it bootstraps `nimsem`), which has no iteration
+   ## over an enum *type* — hence the ordinal loop below too.
+diff --git a/src/nifasm/x64/encoder.nim b/src/nifasm/x64/encoder.nim
+index dcaba43..6c4aeda 100644
+--- a/src/nifasm/x64/encoder.nim
++++ b/src/nifasm/x64/encoder.nim
+@@ -1387,6 +1387,9 @@ proc emitMovsdStore*(dest: var Bytes; mem: MemoryOperand; srcReg: XmmRegister) =
+ proc emitMovdqu*(dest: var Bytes; destReg, srcReg: XmmRegister) = emitSseRR(dest, 0xF3, 0x6F, int(destReg), int(srcReg))
+ proc emitMovdquLoad*(dest: var Bytes; destReg: XmmRegister; mem: MemoryOperand) = emitSseRM(dest, 0xF3, 0x6F, int(destReg), mem)
+ proc emitMovdquStore*(dest: var Bytes; mem: MemoryOperand; srcReg: XmmRegister) = emitSseRM(dest, 0xF3, 0x7F, int(srcReg), mem)
++proc emitPcmpeqb*(dest: var Bytes; d, s: XmmRegister) = emitSseRR(dest, 0x66, 0x74, int(d), int(s))
++proc emitPmaxub*(dest: var Bytes; d, s: XmmRegister) = emitSseRR(dest, 0x66, 0xDE, int(d), int(s))
++proc emitPmovmskb*(dest: var Bytes; d: Register; s: XmmRegister) = emitSseRR(dest, 0x66, 0xD7, int(d), int(s))
+ proc emitPunpcklqdq*(dest: var Bytes; destReg, srcReg: XmmRegister) = emitSseRR(dest, 0x66, 0x6C, int(destReg), int(srcReg))
+ proc emitMovqXmmToXmm*(dest: var Bytes; destReg, srcReg: XmmRegister) = emitSseRR(dest, 0xF3, 0x7E, int(destReg), int(srcReg))
+ proc emitMovapd*(dest: var Bytes; destReg, srcReg: XmmRegister) = emitSseRR(dest, 0x66, 0x28, int(destReg), int(srcReg))
+diff --git a/src/nifasm/x64/instr.nim b/src/nifasm/x64/instr.nim
+index 2d44731..878db5d 100644
+--- a/src/nifasm/x64/instr.nim
++++ b/src/nifasm/x64/instr.nim
+@@ -2242,6 +2242,22 @@ proc genInstX64(n: var Cursor; ctx: var GenContext) =
+       let s = parseXmmOperand(n, ctx)
+       x86.emitMovdquStore(ctx.buf.data, d.mem, s)
+
++  of PcmpeqbX64, PmaxubX64:
++    let op = instTag
++    inc n
++    let d = parseXmmOperand(n, ctx)
++    let s = parseXmmOperand(n, ctx)
++    if op == PcmpeqbX64: x86.emitPcmpeqb(ctx.buf.data, d, s)
++    else: x86.emitPmaxub(ctx.buf.data, d, s)
++
++  of PmovmskbX64:
++    inc n
++    let pos = n
++    let d = parseDest(n, ctx)
++    if d.kind != okReg: error("pmovmskb destination must be a register", pos)
++    let s = parseXmmOperand(n, ctx)
++    x86.emitPmovmskb(ctx.buf.data, d.reg, s)
++
+   of PunpcklqdqX64:
+     # `(punpcklqdq D S)`: D = [D.lo, S.lo] — xmm registers only. gcc uses the
+     # self form to broadcast a quadword before a 16-byte store.

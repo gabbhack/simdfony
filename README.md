@@ -408,6 +408,9 @@ on padded lanes. Do not use this API with trapping FP exceptions.
 
 ## Reproducing CI
 
+[Measured kernel trade-offs](docs/performance.md) compare the ordinary loop,
+checked `simdLoop`, explicit packs, direct intrinsics and dispatch on one host.
+
 See [mutation checks and paired host profiles](docs/validation.md) for
 `tools/mutations.sh` and `tools/profile.sh` (`--smoke`, `--full`, `--perf`).
 

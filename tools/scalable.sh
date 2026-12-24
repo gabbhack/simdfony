@@ -59,6 +59,9 @@ build() {
 probe() {
   local isa=$1 runner=$2 cpu=$3 bytes=$4 exe="build/$1-vlprobe"
   local addr; addr=$(cat "$exe.entry")
+  # QEMU 8.2 writes its RVV default-version warning to the trace, even if
+  # the filtered entry never runs. Keep an unused entry's trace empty.
+  if [[ $isa == rvv ]]; then cpu+=,vext_spec=v1.0; fi
   local opts=(-cpu "$cpu" -d in_asm -dfilter "$addr+1")
   "$runner" "${opts[@]}" -D "$exe.auto" -U SIMDFONY_CAPPED "$exe"
   "$runner" "${opts[@]}" -D "$exe.capped" -E SIMDFONY_CAPPED=1 "$exe"

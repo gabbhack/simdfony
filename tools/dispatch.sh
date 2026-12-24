@@ -58,3 +58,21 @@ for cpu in Nehalem Haswell-noTSX Haswell-noTSX,-popcnt; do
   "${QEMU:-qemu-x86_64}" -cpu "$cpu" "$exe" | tee "$exe.log"
   grep -qx "plugin lanes: $lanes" "$exe.log"
 done
+
+# Exercise the mixed F16C prefix (8 + 4) and scalar tail (1) on an emulated
+# v3 CPU, independently of the runner's ISA. A baseline build uses software.
+cc="$PWD/build/musl-v3-cc"
+cat >"$cc" <<'CC'
+#!/bin/sh
+exec "${ZIG:-zig}" cc -target x86_64-linux-musl -mcpu=x86_64_v3 -Wno-unknown-warning-option "$@"
+CC
+chmod +x "$cc"
+exe="$PWD/build/cpu-half-v3"
+"${NIMONY:-nimony}" c --silentMake --cc:"$cc" --path:src --nimcache:"$exe.cache" \
+  -d:release -d:simdfonyV3 -o:"$exe" tests/half.nim
+objdump -d -Mintel "$exe" >"$exe.s"
+for reg in ymm xmm; do
+  grep -m1 -E "vcvtph2ps +$reg" "$exe.s"
+  grep -m1 -E "vcvtps2ph +[^,]+,$reg" "$exe.s"
+done
+"${QEMU:-qemu-x86_64}" -cpu Haswell-noTSX "$exe"

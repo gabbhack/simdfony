@@ -76,6 +76,9 @@ mutate allocation tests/contracts/noAlloc.nim '/^  assertNoAlloc:/a\    let extr
 # the independent raw CPUID fixture must not mask this QEMU check.
 mutate feature "$p/trusted/targets.h" '/if (!__get_cpuid(1,/a\    if (!(c1 & bit_AVX)) c1 &= ~bit_SSSE3;' \
   'Wrong compaction profile: Nehalem expected ssse3' tools/compaction.sh
+# Decoder stays correct; the 64-byte SSSE3 path silently falls back.
+mutate skippedShuffle "$p/trusted/compact.nim" '/if ssse3 notin features: return false/a\      if fma notin features: return false' \
+  'Wrong executed compaction path: Nehalem expected pshufb' tools/compaction.sh
 # BW does not authorize byte/word compression. The register checks run
 # before any compaction kernel, even on a host without AVX-512.
 mutate vbmi2 "$p/trusted/targets.h" 's/if (c7 \& (1u << 6))/if (b7 \& bit_AVX512BW)/' \

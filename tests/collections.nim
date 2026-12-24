@@ -18,6 +18,12 @@ proc check[N: static[int]](V: typedesc[Pack[N,byte]]) =
           assert seen < matches and pos == found[seen]
           inc seen
         assert seen == matches
+        when N == 64:
+          var auto = data
+          assert auto.toOpenArray(shift,shift+n-1).removeByte(key) == kept
+          for i in 0 ..< kept: assert auto[shift+i] == expected[i]
+          if shift > 0: assert auto[shift-1] == 250'u8
+          assert auto[shift+n] == 250'u8
         let actual = data.toOpenArray(shift,shift+n-1).removeByte(V,key)
         assert actual == kept
         for i in 0 ..< kept: assert data[shift+i] == expected[i]
@@ -55,6 +61,21 @@ proc predicates() =
     for i in n ..< data.len: assert data[i] == source[i]
 
 predicates()
+
+# Mix empty, full and partial masks after a non-aligned write cursor.
+for key in [0'u8, 177'u8, 255'u8]:
+  var mixed = default(array[321, byte])
+  var expected = mixed
+  var written = 0
+  for i in 0 ..< mixed.len:
+    let v = if i div 64 == 1 or i mod 127 == 0: key else: byte(i mod 120 + 1)
+    mixed[i] = v
+    if v != key:
+      expected[written] = v
+      inc written
+  assert mixed.removeByte(key) == written
+  for i in 0 ..< written: assert mixed[i] == expected[i]
+
 check(Pack[1,byte]); check(Pack[3,byte]); check(U8x16); check(U8x32); check(U8x64)
 
 proc tracked(xs: var openArray[byte]; seen: var int): var openArray[byte] =

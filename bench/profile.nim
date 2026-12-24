@@ -5,6 +5,7 @@ include active
 when defined(profileDirect):
   {.compile: "reference.c".}
   func available(): cint {.importc: "sf_can_reference".}
+  func directRegister(p: ptr byte; n: csize_t): csize_t {.importc: "sf_direct_register".}
   func manual(p: ptr byte; n: csize_t): csize_t {.importc: "sf_reference".}
 
 type Samples = array[9, float64]
@@ -123,12 +124,12 @@ func filterRow(data: var openArray[byte]; base, n, id: int): int {.inline.} =
   case id
   of 0:
     when defined(profileDirect):
-      simdKeepIf(U8x64, view, v): v.ne(U8x64.zero)
+      int(directRegister(addr view[0], csize_t(n)))
     else: removeScalar(view)
   of 1: view.removeByte(0'u8)
   else:
     when defined(profileDirect): int(manual(addr view[0], csize_t(n)))
-    else: view.removeByte(U8x64, 0'u8)
+    else: simdKeepIf(U8x64, view, v): v.ne(U8x64.zero)
 
 proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32; label: string) =
   # Prepare independent rows before timing; the benchmark never times copying
@@ -166,11 +167,11 @@ proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32; label: st
           if data[base+i] != expected[i]: failedAssertImpl("profile filter prefix mismatch")
       if trial != 0: samples[id][trial-1] = float64(elapsed) / float64(rows)
   when defined(profileDirect):
-    report(label, "keep64", xs.len, offset, rows, samples[0])
+    report(label, "register", xs.len, offset, rows, samples[0])
     report(label, "intrinsics", xs.len, offset, rows, samples[2])
   else:
     report(label, "loop", xs.len, offset, rows, samples[0])
-    report(label, "pack64", xs.len, offset, rows, samples[2])
+    report(label, "keep64", xs.len, offset, rows, samples[2])
   report(label, "default", xs.len, offset, rows, samples[1])
 
 func makeInput(n, shift: int): seq[byte] =
@@ -186,7 +187,7 @@ proc measure(n, shift: int) =
   let xs = data.toOpenArray(shift, shift+n-1)
   when not (defined(profileDirect) or defined(profileDensity)):
     verifyScans(xs)
-    # Even at 64 MiB consume every feedback result at least once.
+    # Even at 64 MiB, each chain consumes at least one previous result.
     let rounds = 4 * max(2, 65536 div n)
     for chains in [1, 4, 0]:
       let mode = if chains == 1: "dependent" elif chains == 4: "feedback4" else: "serial"

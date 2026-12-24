@@ -126,3 +126,25 @@ For AVX-512BW without VBMI2, `tools/compaction.sh` also compiles a test-only
 CPU profile with marker writes in place of hardware calls. This exercises the
 actual Nimony dispatch for all four lane sizes on a baseline machine. It
 complements (but does not replace) hardware runs and instruction checks.
+
+### Filtering versus compaction
+
+`Pack` describes a logical value, not a physical register or an execution
+policy. `private/trusted/capabilities` reads the existing OS-gated decoder;
+`private/policy` maps features to fixed-width targets and chooses a byte
+filter separately. The public `SimdLevel` is a ceiling for explicit kernels,
+not permission to execute VBMI2. Scalable availability is checked independently.
+
+Default `removeByte` selects once per span. On x86-64 C, a full block and
+usable VBMI2 allow register compression and an ordinary 64-byte store. At
+entry to each iteration, written <= read; after loading the entire block,
+written + 64 <= read + 64 <= length. Thus no unread input is overwritten.
+The discarded suffix is unspecified. A short span or missing capability
+selects a simple Nimony loop. Explicit `U8x64` can also use this kernel.
+General predicates and partition use an exact-prefix `compressStore` instead:
+empty masks do nothing and full masks store directly. `compress` itself still
+returns a zero-padded value and can dispatch independently per value.
+
+`tools/compaction.sh` additionally traces the actual shuffle instruction PCs
+in a single-shape `U8x64` probe, with positive and negative checks on four
+virtual CPUs. The probe never infers execution from CPUID output alone.

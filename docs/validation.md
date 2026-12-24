@@ -22,6 +22,7 @@ the expected diagnostic fails the check. The original source is never edited.
 | Change `func` to `proc` | Semantic API snapshot |
 | Allocate a temporary sequence | Allocator hook |
 | Require AVX in addition to SSSE3 to shuffle | Nehalem profile under QEMU |
+| Skip the SSSE3 leaf with correct CPUID | Missing executed shuffle PC in the Nehalem probe |
 | Infer VBMI2 from AVX-512BW | Raw CPUID decoder fixture without VBMI2 |
 | Scalarize full search blocks but keep a SIMD tail | Assembly loop check |
 | Truncate `single` or remove the tail of `four` (two mutants) | Per-key smoke checks |
@@ -63,14 +64,14 @@ and 7 are relative to the allocation, not promises of absolute alignment.
 * `active`: same independent calls, comparing ActivePack, a benchmark-only
   prefix-length representation and a full-pack loop with a separate tail.
   This measures equality + count, not the cost of all active arithmetic.
-* `filter`: stable loop, default `removeByte` and explicit `U8x64`. Restore
+* `filter`: stable loop, default `removeByte` and generic `simdKeepIf(U8x64, ...)`. Restore
   independent tightly packed rows outside timing. The offset applies to the
   first row. Verify each row count separately before timing, then the total
   and every byte of each output prefix. The default input has about 1/16 zeros.
 * `--density` adds `dropK` for K = 0, 1, 16, 128, 240 and 256. A byte is
   removed if its draw is below K/256, so inputs are nested, not exactly
   stratified. `--direct` runs just these and `filter` with the same inputs,
-  comparing generic `simdKeepIf(U8x64, ...)`, default dispatch and a separate
+  comparing direct register kernel (no dispatch), default dispatch and a separate
   hand-written VBMI2 compress-store loop (including a scalar tail, excluding
   feature detection). No native comparisons are mislabeled as intrinsics.
 * `--costs` reports wall time with a fresh Nimony cache, ELF file size and

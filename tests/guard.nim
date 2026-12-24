@@ -58,6 +58,15 @@ proc main() =
     if n >= 64:
       assert all(eq(load(U8x64, x, n-64), zero(U8x64)))
       store(x, n-64, zero(U8x64))
+    # No vector tail may cross the unreadable page. Exercise empty/full,
+    # mixed and tail-only selections on all alignments, then restore zeros.
+    assert x.removeByte(1'u8) == n
+    assert x.removeByte(0'u8) == 0
+    for i in 0 ..< n: x[i] = byte(i mod 2)
+    let kept = x.removeByte(0'u8)
+    assert kept == n div 2
+    for i in 0 ..< kept: assert x[i] == 1
+    for i in 0 ..< n: x[i] = 0
   let q = allocGuard()
   let src = cast[ptr UncheckedArray[float32]](p)
   let dst = cast[ptr UncheckedArray[float32]](q)

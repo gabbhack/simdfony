@@ -49,12 +49,15 @@ template simdAnyIt*(V, xs, item, predicate: untyped): untyped {.untyped.} =
 template simdAllIt*(V, xs, item, predicate: untyped): untyped {.untyped.} =
   system.`<`(queryBlocks(V, xs, item, predicate, firstMiss), 0)
 
-func appendSelected[N: static[int]; T: Lane](xs: var openArray[T]; written: var int;
-    v: Pack[N, T]; keep: Mask[N]) {.inline.} =
-  let n = keep.countTrue
-  if n > 0:
-    xs.storePart(written, v.compress(keep), n)
-    inc written, n
+func compressStore[N: static[int]; T: Lane](dst: var openArray[T]; offset: int;
+    v: Pack[N, T]; keep: Mask[N]): int {.inline.} =
+  # Exact writes: another invocation of the predicate can observe the suffix.
+  if keep.none: return 0
+  if keep.all:
+    dst.store(offset, v)
+    return N
+  result = keep.countTrue
+  dst.storePart(offset, v.compress(keep), result)
 
 iterator filterPacks[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; xs: var openArray[T];
     written: var int; hits: var Mask[N]): Pack[N, T] =
@@ -62,7 +65,7 @@ iterator filterPacks[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; xs: var o
   # written never overtakes the end of the last loaded block.
   for part in xs.packs(V):
     yield part.value
-    appendSelected(xs, written, part.value, hits and part.active)
+    inc written, compressStore(xs, written, part.value, hits and part.active)
 
 template simdKeepIf*[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; xs: var openArray[T]; item, predicate: untyped): untyped {.untyped.} =
   block:
@@ -73,11 +76,26 @@ template simdKeepIf*[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; xs: var o
       hits = predicate
     written
 
+func removeByte*(xs: var openArray[byte]; key: byte): int =
+  when x86Kernels:
+    let n = tryFilter64(xs, key)
+    if n >= 0: return n
+  # Cheap fallback including inputs shorter than one hardware block. As in
+  # the packed loop, written never overtakes the input cursor.
+  result = 0
+  for i in laneIndices(0, xs.len):
+    let v = xs[i]
+    if v != key:
+      xs[result] = v
+      inc result
+
 func removeByte*[N: static[int]](xs: var openArray[byte]; V: typedesc[Pack[N, byte]]; key: byte): int =
+  when x86Kernels:
+    when N == 64:
+      let n = tryFilter64(xs, key)
+      if n >= 0: return n
   let needle = V.splat(key)
   simdKeepIf(V, xs, v): v.ne(needle)
-
-func removeByte*(xs: var openArray[byte]; key: byte): int = xs.removeByte(U8s, key)
 
 # On the pinned compiler an iterator's requires clause does not emit a
 # runtime check. Validate the bound arguments before the first yield.
@@ -90,8 +108,8 @@ iterator partitionPacks[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; xs, sc
   var rejected = 0
   for part in xs.packs(V):
     yield part.value
-    appendSelected(xs, written, part.value, hits and part.active)
-    appendSelected(scratch, rejected, part.value, (not hits) and part.active)
+    inc written, compressStore(xs, written, part.value, hits and part.active)
+    inc rejected, compressStore(scratch, rejected, part.value, (not hits) and part.active)
   for i in laneIndices(0, rejected): xs[written+i] = scratch[i]
 
 template simdPartition*(V, xs, scratch, item, predicate: untyped): untyped {.untyped.} =

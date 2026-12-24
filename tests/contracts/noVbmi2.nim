@@ -1,6 +1,6 @@
 ## Only build with the noVbmi2.h test doubles. Exercise the actual dispatch
 ## for four 512-bit shapes without requiring even AVX2 on the CI runner.
-import simdfony, simdfony/private/trusted/compact, std/[assertions, syncio]
+import simdfony, simdfony/private/trusted/capabilities, std/[assertions, syncio]
 let cpu = usableFeatures()
 assert avx512bw in cpu and avx512vbmi2 notin cpu
 let bytes = U8x64.iota.compress(U8x64.fromBitMask(10))

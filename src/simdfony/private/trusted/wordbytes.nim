@@ -33,6 +33,8 @@ func compareWords*(a, b: openArray[byte]; ge: bool): uint64
   var i = 0
   result = 0'u64
   while i <= a.len - 8:
+    {.invariant: i >= 0 and i <= a.len.}
+    {.assert: i + 8 <= a.len.}
     let x = word(a, i)
     let y = word(b, i)
     let mask = if ge: atLeast(x, y) else: matches(x, y)
@@ -47,6 +49,8 @@ func wordFind*(x: openArray[byte]; key: byte): int =
   let k = uint64(key) * ones
   var i = 0
   while i <= x.len - 8:
+    {.invariant: i >= 0 and i <= x.len.}
+    {.assert: i + 8 <= x.len.}
     let hits = matches(word(x, i), k)
     if hits != 0: return i + (firstSet(hits) shr 3)
     i += 8
@@ -60,6 +64,8 @@ func wordCount*(x: openArray[byte]; key: byte): int =
   result = 0
   var i = 0
   while i <= x.len - 8:
+    {.invariant: i >= 0 and i <= x.len.}
+    {.assert: i + 8 <= x.len.}
     let hits = matches(word(x, i), k)
     result += int(((hits shr 7) * ones) shr 56)
     i += 8
@@ -70,6 +76,8 @@ func wordCount*(x: openArray[byte]; key: byte): int =
 func wordAscii*(x: openArray[byte]): bool =
   var i = 0
   while i <= x.len - 8:
+    {.invariant: i >= 0 and i <= x.len.}
+    {.assert: i + 8 <= x.len.}
     if (word(x, i) and highBits) != 0: return false
     i += 8
   while i < x.len:

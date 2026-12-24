@@ -23,9 +23,16 @@ func detectSimd*(): SimdLevel =
       (defined(riscv64) and defined(simdfonyScalable))): simd128
   else: scalar
 
+# Separate the pure policy from CPU detection. Neither exceeding the ceiling
+# nor silently demoting a supported request satisfies this postcondition.
+func capLevel*(host, ceiling: SimdLevel): SimdLevel
+    {.inline, ensures: result <= host and result <= ceiling and
+                        (result >= host or result >= ceiling).} =
+  if ceiling < host: return ceiling
+  return host
+
 func supported*(ceiling: SimdLevel): SimdLevel {.inline.} =
-  let host = detectSimd()
-  if ceiling < host: ceiling else: host
+  capLevel(detectSimd(), ceiling)
 
 # A redeclaration after the forward declaration gives the C compiler the
 # target attribute without needing a literal spelling of Nimony's ABI name.

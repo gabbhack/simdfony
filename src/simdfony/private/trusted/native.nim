@@ -21,6 +21,8 @@ func nativeAxpy*(y: var openArray[float32]; x: openArray[float32]; a: float32)
     let py = cast[ptr UncheckedArray[float32]](addr y[0])
     let scale = dup(a, 32)
     while i <= n - 4:
+      {.invariant: i >= 0 and i <= n.}
+      {.assert: i + 4 <= n.}
       let vx = read(addr px[i], 0)
       let vy = read(addr py[i], 0)
       let p = mul(vx, scale, 32)
@@ -40,6 +42,8 @@ func nativeDot*(x, y: openArray[float32]): float32 {.requires: x.len == y.len.} 
     let py = cast[ptr UncheckedArray[float32]](addr y[0])
     var acc = dup(0'f32, 32)
     while i <= n - 4:
+      {.invariant: i >= 0 and i <= n.}
+      {.assert: i + 4 <= n.}
       let vx = read(addr px[i], 0)
       let vy = read(addr py[i], 0)
       let p = mul(vx, vy, 32)

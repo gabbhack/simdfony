@@ -17,6 +17,8 @@ when arkhamSse2:
     var i = 0
     result = 0'u64
     while i <= a.len - 16:
+      {.invariant: i >= 0 and i <= a.len.}
+      {.assert: i + 16 <= a.len.}
       # Finish both bounds checks before either register becomes live.
       let p = addr a[i]
       let q = addr b[i]
@@ -47,6 +49,8 @@ when arkhamSse2:
         let needle = read(cast[ptr byte](addr copy[0]), 0)
       var i = 0
       while i <= x.len - 16:
+        {.invariant: i >= 0 and i <= x.len.}
+        {.assert: i + 16 <= x.len.}
         let blockBytes = read(addr x[i], 0)
         when defined(release) and not count:
           let equal = same(blockBytes, needle)
@@ -73,6 +77,8 @@ when arkhamSse2:
   func registerAscii*(x: openArray[byte]): bool =
     var i = 0
     while i <= x.len - 16:
+      {.invariant: i >= 0 and i <= x.len.}
+      {.assert: i + 16 <= x.len.}
       let blockBytes = read(addr x[i], 0)
       let highBits = signs(blockBytes)
       if highBits != 0: return false

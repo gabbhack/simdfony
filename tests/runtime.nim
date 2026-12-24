@@ -1,5 +1,12 @@
 import simdfony, simdfony/dispatch, std/[assertions, syncio]
+from simdfony/private/trusted/selection import capLevel
+
+for host in scalar .. avx512:
+  for request in scalar .. avx512:
+    assert ord(capLevel(host, request)) == min(ord(host), ord(request))
+
 proc verify(level: SimdLevel) =
+  assert supported(level) == capLevel(detectSimd(), level)
   var x, y = default(array[138,float32])
   var data = default(array[138,byte])
   for n in 0 .. x.len:

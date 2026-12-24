@@ -27,11 +27,19 @@ func store*[N: static[int]; T: Lane](xs: var openArray[T]; i: int; x: Pack[N, T]
   else:
     for j in 0 ..< N: xs[i+j] = x.data[j]
 
+# A partial load at the end of the span must return zero, not one full pack.
+func activeCount(left, width: int): int
+    {.inline, requires: left >= 0 and width > 0,
+      ensures: result >= 0 and result <= left and result <= width and
+               (result >= left or result >= width).} =
+  if left < width: return left
+  return width
+
 func loadPart*[N: static[int]; T: Lane](_: typedesc[Pack[N, T]]; xs: openArray[T]; i: int): tuple[value: Pack[N, T], count: int]
     {.inline, requires: i >= 0 and i <= xs.len.} =
   ## Zero-fill inactive lanes. Never read or take the address of an inactive lane.
   var x = default(Pack[N, T])
-  let n = min(N, xs.len - i)
+  let n = activeCount(xs.len - i, N)
   for j in 0 ..< n: x.data[j] = xs[i+j]
   return (value: x, count: n)
 

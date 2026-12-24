@@ -28,6 +28,7 @@ control() (
   tools/codegen.sh
   tools/loopplans.sh
   tools/profile.sh --smoke
+  tools/profile.sh --smoke --tails=scalar
 )
 mutate() {
   local name=$1 file=$2 script=$3 diagnostic=$4 log="$tmp/$1.log"
@@ -70,6 +71,12 @@ mutate narrowLoop "$p/loopplan.nim" \
   'simdLoop c Fixed: missing blend avx2 -> Pack\[8\]' tools/loopplans.sh
 mutate lostSuffix "$p/loopplan.nim" 's/^const scalarTail\* = .*/const scalarTail* = false/' \
   'simdLoop n Fixed: wrong blend tail for' tools/loopplans.sh
+# Simulate a single span silently using padded simdMap. All values still agree.
+mutate lostSingleSpanSuffix "$p/loopgen.nim" \
+  '/var indexed = x/,/result.emitArrayLoop x, pack, true/c\            if x.multi:\n              result.emitMap x, pack\n              result.emitArrayLoop x, pack, true\n            else:\n              result.emitMap x, pack' \
+  'simdLoop n Fixed: wrong affine tail for' tools/loopplans.sh
+mutate wrongRatio bench/tails.nim 's/call(refRatio)/call(refAdd)/' \
+  'tail preflight mismatch: ratio variant 2' tools/profile.sh --smoke --tails=scalar
 mutate owner src/simdfony/vectors.nim \
   's|import simdfony/private/lanes as laneTypes|import simdfony/private/lanes\nexport Lane|; /Lane\* = laneTypes.Lane/d' \
   'ambiguous identifier' client laneImports

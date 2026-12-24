@@ -19,6 +19,8 @@ the expected diagnostic fails the check. The original source is never edited.
 | Generate generic `..<` in `simdLoop` | Native client with an overloaded integer `<` |
 | Force fixed `simdLoop` to ignore AVX2 and AVX-512 | Resolve each `blend` dispatch arm to its pack width in semantic NIF |
 | Ignore a requested scalar tail without changing the result | Check reachable `tailStart` and `laneIndices` in the fixed pack body |
+| Ignore scalar suffix only for single-span loops | Check `affine` separately from `blend` in semantic NIF |
+| Replace SSE2 division by addition | Run nonidentity inputs through each timed implementation before emitting CSV |
 | Re-export `Lane` via a private module | Combined import client |
 | Insert a cast in a disabled branch | Boundary audit |
 | Change `func` to `proc` | Mandatory effect policy |
@@ -38,7 +40,7 @@ refactors invalidate an edit. This isn't an exhaustive mutation score.
 
 ## Differential loop tests
 
-`tools/loopplans.sh` resolves calls from the capped `blend` wrapper to their
+`tools/loopplans.sh` resolves calls from the `blend` and `affine` wrappers to their
 local pack aliases and widths in the semantic NIF. It checks all four arms,
 not just the presence of a wide function in the file. The scalar plan has
 one direct call. It also checks the fixed scalar suffix is emitted only when

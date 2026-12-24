@@ -93,9 +93,13 @@ fixed-width *kernel* ceiling. `CpuFeatures` describes usable instruction
 bundles, not just CPU advertising. The existing OSXSAVE/XCR0, POPCNT and FMA
 requirements still apply. In particular AVX-512BW does **not** imply VBMI2.
 
-* x86 byte groups use SSSE3 or AVX2 shuffles. Full 512-bit inputs can use
+* x86 byte groups of 32, 48 or 64 lanes can use SSSE3 or AVX2 shuffles.
+  A single 16-byte pack keeps the portable loop: the SSSE3 call and shuffle
+  setup regressed default-width filtering on Clang. Full 512-bit inputs can use
   `vpcompressb/w` with VBMI2 or `vpcompressd/q` with the wide target bundle.
-* Little-endian AArch64 uses NEON `tbl`. Scalable builds check SVE at runtime
+* Little-endian AArch64 with NEON uses `tbl`. Without NEON or on big-endian
+  AArch64 the fixed-width helper uses address-order scalar compaction instead.
+  Scalable builds check SVE at runtime
   before widening bytes to words for `compact`. RISC-V scalable builds already
   require V; `vcompress.vm` stores only the active prefix for each dynamic VL.
 * Other shapes, native and `-d:simdfonyScalar` retain the scalar reference.

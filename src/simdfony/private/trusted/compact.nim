@@ -18,6 +18,8 @@ when defined(amd64):
     {.importc: "sf_compact_bw", header: "${path}/compact.h".}
   func compressDQ(dst, src: ptr byte; size: csize_t; bits: uint64)
     {.importc: "sf_compact_dq", header: "${path}/compact.h".}
+when defined(arm64):
+  func hasNeon(): cint {.importc: "sf_compact_neon", header: "${path}/compact.h".}
 when defined(amd64) or defined(arm64):
   func shuffle16(dst, src: ptr byte; n: csize_t; bits: uint64)
     {.importc: "sf_compact16", header: "${path}/compact.h".}
@@ -36,7 +38,7 @@ func usableFeatures*(): CpuFeatures {.inline.} =
     for i in 0 .. ord(avx512vbmi2):
       if (flags and (1'u32 shl i)) != 0: result.incl CpuFeature(i)
   elif defined(arm64):
-    result.incl neon
+    if hasNeon() != 0: result.incl neon
     when scalableKernels:
       if hasVectors(): result.incl sve
   elif scalableKernels and defined(riscv64):

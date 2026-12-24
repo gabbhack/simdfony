@@ -1,6 +1,7 @@
 /* Exercise the actual C helpers independently of Nimony's little-endian
    arm64 ABI. Also use this TU to compile-check older intrinsic headers. */
 #include "../src/simdfony/private/trusted/bytes.h"
+#include "../src/simdfony/private/trusted/compact.h"
 #include "../src/simdfony/private/trusted/half.h"
 #include "../src/simdfony/private/trusted/halfops.h"
 
@@ -25,5 +26,19 @@ int main(void) {
         if (mask(b, a, 1) != (0xffffu ^ (1u << i))) return 2;
         a[i] = 0;
     }
+#if defined(__aarch64__)
+    /* The helper appends to a zero-initialized buffer. Check address order,
+       including the transition between the two 8-byte control words. */
+    for (unsigned i = 0; i < 16; ++i) a[i] = (uint8_t)(i + 1);
+    for (unsigned bits = 0; bits <= 0xffff; ++bits) {
+        uint8_t packed[16] = {0};
+        sf_compact16(packed, a, 16, bits);
+        unsigned j = 0;
+        for (unsigned i = 0; i < 16; ++i) {
+            if (((bits >> i) & 1u) && packed[j++] != a[i]) return 3;
+        }
+        while (j < 16) if (packed[j++] != 0) return 4;
+    }
+#endif
     return 0;
 }

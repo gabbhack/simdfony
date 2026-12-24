@@ -27,3 +27,11 @@ assert not dest.tryScatter([0, 1, 2, 3, -1], V.zero)
 assert dest[0] == 13 and dest[3] == 17
 let halves = Pack[3, float32].splat(1'f32).toHalfBits
 assert halves[2] == 0x3c00'u16 and halves.fromHalfBits[2] == 1'f32
+
+# A correct split alone does not establish that the suffix was copied back.
+var bytes = [1'u8, 0, 2, 3, 4, 5]
+var scratch = default(array[6, byte])
+let split = simdPartition(Pack[3, byte], bytes, scratch, x): x.eq(Pack[3, byte].zero)
+assert split == 1 and scratch[0] == 1 and scratch[4] == 5
+assert bytes[0] == 0 and bytes[1] == 1 and bytes[2] == 2 and
+  bytes[3] == 3 and bytes[4] == 4 and bytes[5] == 5, "partition lost its suffix"

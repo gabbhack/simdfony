@@ -40,10 +40,13 @@ SH
       tools/noopt.sh
       tools/codegen.sh
       tools/loopplans.sh
+      tools/differential.sh
       tools/compaction.sh
       tools/profile.sh --smoke
       tools/profile.sh --smoke --loops
       BACKEND=n tools/profile.sh --smoke --loops
+      tools/profile.sh --smoke --tails=scalar
+      BACKEND=n tools/profile.sh --smoke --loops=fixed --tails=padded
       tools/dispatch.sh
       ;;
     cross)

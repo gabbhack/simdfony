@@ -36,6 +36,8 @@ refactors invalidate an edit. This isn't an exhaustive mutation score.
 
 ## Paired performance profiles
 
+See [one measured host](performance.md) for paired ratios, code sizes and limitations.
+
 ```sh
 # Fast correctness run; also part of tools/ci.sh
 tools/profile.sh --smoke

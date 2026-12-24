@@ -2,20 +2,25 @@
 ## offset here. Do not fetch dst unless the expression actually reads it.
 import simdfony/vectors
 
+# The entry check proves all inputs have the same extent. Carry the block
+# kind from the destination iterator instead of replanning each read. A
+# full block still uses the normal checked load on the actual source.
+type LoopBlock = tuple[offset: int, full: bool]
+
 func loopRead*[N: static[int]](V: typedesc[Pack[N, float32]];
-    src: openArray[float32]; i: int): Pack[N, float32] {.inline.} =
-  if i <= src.len - N: V.load(src, i)
-  else: V.loadPart(src, i).value
+    src: openArray[float32]; pos: LoopBlock): Pack[N, float32] {.inline.} =
+  if pos.full: V.load(src, pos.offset)
+  else: V.loadPart(src, pos.offset).value
 
 iterator outputBlocks[N: static[int]](V: typedesc[Pack[N, float32]];
-    dst: var openArray[float32]; value: var Pack[N, float32]): int =
+    dst: var openArray[float32]; value: var Pack[N, float32]): LoopBlock =
   var i = 0
   while i <= dst.len - N:
-    yield i
+    yield (offset: i, full: true)
     dst.store(i, value)
     inc i, N
   if i < dst.len:
-    yield i
+    yield (offset: i, full: false)
     dst.storePart(i, value, dst.len - i)
 
 template mapInputs*(V, dst, index, expression: untyped) {.untyped.} =

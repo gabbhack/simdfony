@@ -1,5 +1,5 @@
 import deps/userloops
-import simdfony, simdfony/dispatch, std/[assertions, syncio, options]
+import simdfony, simdfony/dispatch, simdfony/multiversion, std/[assertions, syncio, options]
 when defined(nimNativeBackend):
   import std/posix/posix
   # A multiple of the page size on Linux amd64 and arm64. Keep the second
@@ -31,6 +31,9 @@ proc readPacks[N: static[int]](xs: openArray[byte]; V: typedesc[Pack[N, byte]]) 
   for part in xs.activePacks(V):
     inc valid, (not part.ne(V.zero)).countTrue
   assert valid == xs.len
+
+func blend(dst: var openArray[float32]; a, b: openArray[float32]; gain: float32) {.simdLoop.} =
+  for i in 0 ..< dst.len: dst[i] = a[i] * gain + b[i]
 
 proc main() =
   let p = allocGuard()
@@ -84,6 +87,12 @@ proc main() =
     for i in 0 ..< 64:
       if i < 64-n: assert dst[i] == 3'f32
       else: assert dst[i] == 5'f32
+    # Both reads and the exact-alias write end at an unreadable page.
+    blend(y, x, y, 2'f32)
+    for i in 0 ..< 64:
+      assert src[i] == 2'f32
+      if i < 64-n: assert dst[i] == 3'f32
+      else: assert dst[i] == 9'f32
   freeGuard(q)
   freeGuard(p)
   echo "guard page ok"

@@ -79,7 +79,7 @@ func reduceAddOrdered*[N: static[int]; T: Lane](part: ActivePack[N, T]): T {.inl
   if n == 0: return T(0)
   var sum = Pack[1, T].splat(part.value[0])
   when N > 1: # Nimony checks even unreachable indexed expressions.
-    for i in 1 ..< n: sum = sum + Pack[1, T].splat(part.value[i])
+    for i in laneIndices(1, n): sum = sum + Pack[1, T].splat(part.value[i])
   sum[0]
 
 func reduceAdd*[N: static[int]; T: Lane](part: ActivePack[N, T]): T {.inline.} =

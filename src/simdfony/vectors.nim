@@ -1,9 +1,9 @@
 ## Fixed logical packs. Lane zero is always the element at the lowest address.
 ## N is the number of lanes (1..64), never a byte count. default is all-zero.
 import std/[math, assertions]
-import simdfony/private/[accelerate, lanes]
+import simdfony/private/accelerate
+import simdfony/private/lanes as laneTypes
 import simdfony/private/trusted/[bits, bitcount, storage]
-export Lane
 when accelerateBytes: import simdfony/private/trusted/bytes
 when nativeWords: import simdfony/private/trusted/wordbytes
 when arkhamSse2: import simdfony/private/trusted/arkbytes
@@ -16,6 +16,9 @@ template checkedLanes(n: untyped): int {.untyped.} =
   n
 
 type
+  # Re-exporting the private symbol makes qualified Lane ambiguous when
+  # vectors and a facade are imported together on the pinned Nimony.
+  Lane* = laneTypes.Lane
   Pack*[N: static[int]; T: Lane] = object
     data: array[checkedLanes(N), T]
   Mask*[N: static[int]] = object

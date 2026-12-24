@@ -1,7 +1,7 @@
 ## Produce a reviewable signature inventory, not a serialization of bodies.
-## Nimony lowers exports away; use the parsed tree for those edges only.
+## Declarations come from semantic NIF, resolved re-exports from its index.
 import nifreader
-import std/[cmdline, syncio, strutils]
+import std/[algorithm, cmdline, syncio, strutils]
 
 func symbol(s: string): string =
   # Strip local disambiguators and module IDs but retain concrete generic
@@ -26,7 +26,24 @@ proc read(r: var Reader; t: ExpandedToken): string =
   of UnknownToken, EofToken: quit("malformed signature", 2)
   else: result = r.decodeStr(t)
 
-proc visit(r: var Reader; owner: string; parsed: bool) =
+proc reExport(r: var Reader; owner, kind, root: string) =
+  # The compiler stores absolute paths and emits filtered names in hash order.
+  var tok = default(ExpandedToken)
+  r.next(tok)
+  if tok.tk != StrLit: quit("expected module path in " & kind, 2)
+  let path = r.decodeStr(tok)
+  if not path.startsWith(root): quit("untracked re-export: " & path, 2)
+  var names: seq[string] = @[]
+  while true:
+    r.next(tok)
+    if tok.tk == ParRi: break
+    names.add read(r, tok)
+  names.sort()
+  var edge = owner & " (" & kind & " " & path[root.len .. ^1]
+  for name in names: edge.add " " & name
+  echo edge, ")"
+
+proc visit(r: var Reader; owner, root: string) =
   var tok = default(ExpandedToken)
   while true:
     r.next(tok)
@@ -35,24 +52,29 @@ proc visit(r: var Reader; owner: string; parsed: bool) =
     of UnknownToken: quit("malformed NIF", 2)
     of ParLe:
       let kind = r.decodeStr(tok)
-      if kind == "stmts":
-        visit(r, owner, parsed)
-      elif parsed:
-        let tree = read(r, tok)
-        if kind == "export": echo owner, " ", tree
-      elif kind in ["func", "proc", "iterator", "template", "macro", "converter", "method",
-                    "type", "let", "var", "const"]:
+      let binding = kind in ["const", "let", "var", "glet", "gvar", "tlet", "tvar"]
+      if kind in ["stmts", "index"]:
+        visit(r, owner, root)
+      elif kind in ["export", "fromexport", "exportexcept"]:
+        reExport(r, owner, kind, root)
+      elif binding or kind in ["func", "proc", "iterator", "template", "macro", "converter", "method", "type"]:
         var fields: seq[string] = @[]
         while true:
           r.next(tok)
           if tok.tk == ParRi: break
           fields.add read(r, tok)
-        if fields.len < 2 or fields[1] != "x": continue
+        let required = if binding: 4 elif kind == "type": 5 else: 6
+        if fields.len < required: quit("malformed " & kind & " in " & owner, 2)
+        # Include every concept in a public module, even private bases several
+        # levels deep. A public concept's own NIF only names its parents.
+        let privateBase = kind == "type" and fields[4].startsWith("(concept ") and fields[1] != "x"
+        if fields[1] != "x" and not privateBase: continue
         if owner == "selection" and fields[0] notin ["SimdLevel", "detectSimd", "supported"]: continue
         var signature = owner & "." & fields[0] & " " & kind
+        if privateBase: signature.add " private"
         if kind == "type":
           signature.add " " & fields[2] & " " & fields[4]
-        elif kind in ["const", "let", "var"]:
+        elif binding:
           signature.add " " & fields[3]
         else:
           # type variables, parameters (including modes and defaults), result
@@ -63,6 +85,6 @@ proc visit(r: var Reader; owner: string; parsed: bool) =
 
 proc main() =
   var r = nifreader.open(paramStr(1))
-  visit(r, paramStr(2), paramStr(3) == "parsed")
+  visit(r, paramStr(2), paramStr(3))
   r.close()
 main()

@@ -23,7 +23,12 @@ proc check[N: static[int]; T: SomeUnsignedInt](V: typedesc[Pack[N, T]]; bits: ui
     assert int(packed[j]) == 0
     inc j
 
-for i in 0 .. 65535: check(U8x16, uint64(i))
+for i in 0 .. 65535:
+  check(U8x16, uint64(i))
+  # Three groups also exercise SSSE3 on AVX2 and VBMI2 hosts. Place the
+  # variable group between partially selected neighbours to check offsets.
+  when defined(amd64) and not defined(nimNativeBackend) and not defined(simdfonyScalar):
+    check(Pack[48, byte], 0x8421_0000_5a5a'u64 or (uint64(i) shl 16))
 var bits = high(uint64)
 for i in 0 .. 1024:
   check(U8x32, bits)

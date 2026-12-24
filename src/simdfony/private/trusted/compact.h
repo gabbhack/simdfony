@@ -3,10 +3,17 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/* The packed control words below are in little-endian address order. */
+#if defined(__aarch64__) && defined(__ARM_NEON) && defined(__AARCH64EL__)
+#define SF_COMPACT_NEON 1
+#else
+#define SF_COMPACT_NEON 0
+#endif
+
 /* Pack the selected byte indices of two nibbles into eight control bytes.
    0x80 and above zero the output in both PSHUFB and TBL. All targets of
    this adapter are little-endian. No data-dependent table generation. */
-#if defined(__x86_64__) || (defined(__aarch64__) && defined(__ARM_NEON))
+#if defined(__x86_64__) || SF_COMPACT_NEON
 static inline unsigned sf_count8(unsigned m) {
     return __builtin_popcount(m & 255u);
 }
@@ -72,6 +79,8 @@ static __attribute__((target(SF_WIDE),unused)) void sf_compact_dq(
                                        : _mm512_maskz_compress_epi64(bits, v));
 }
 #elif defined(__aarch64__)
+static inline int sf_compact_neon(void) { return SF_COMPACT_NEON; }
+#if SF_COMPACT_NEON
 #include <arm_neon.h>
 static inline void sf_compact16(uint8_t *out, const uint8_t *in, size_t n, uint64_t bits) {
     for (size_t i = 0; i < n; i += 16, bits >>= 16) {
@@ -83,6 +92,14 @@ static inline void sf_compact16(uint8_t *out, const uint8_t *in, size_t n, uint6
         out += sf_count8(bits >> 8);
     }
 }
+#else
+/* Non-NEON and big-endian AArch64: retain the zero suffix supplied by the
+   caller, exactly as with the shuffle and scalable implementations. */
+static inline void sf_compact16(uint8_t *out, const uint8_t *in, size_t n, uint64_t bits) {
+    for (size_t i = 0; i < n; ++i, bits >>= 1)
+        if (bits & 1) *out++ = in[i];
+}
+#endif
 #elif defined(__riscv_vector)
 #include <riscv_vector.h>
 static inline void sf_compact_rvv(uint8_t *out, const uint8_t *in, size_t n, uint64_t bits) {

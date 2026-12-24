@@ -260,7 +260,22 @@ affine(samples, 2'f32, 1'f32)          # automatic
 affine(samples, 2'f32, 1'f32, simd128)
 ```
 
-This import re-exports `simdfony` and `simdfony/dispatch`. The first use of
+`multiversion` re-exports the **public symbols** of `simdfony` and
+`simdfony/dispatch`, not the two module names. This is a compatibility change:
+the pinned compiler counts a re-export twice when both facades are imported,
+making qualified `Lane` and `SimdLevel` ambiguous. If you qualify or forward a
+module, import it explicitly. For example, change `import simdfony/multiversion`
+in a forwarding module to:
+
+```nim
+import simdfony, simdfony/multiversion
+export simdfony
+
+func width*(): int {.simdKernel(float32, V).} = V.lanes
+```
+
+Likewise, add `import simdfony/dispatch` for `dispatch.SimdLevel` or
+`export dispatch`. Unqualified calls need no extra imports. The first use of
 `simdKernel` asks Nimony to build and run the [NIF template plugin](src/simdfony/private/expandkernels.nim)
 on the **build host**. No separate installation, preprocessing or Python.
 Ordinary `import simdfony` and `import simdfony/dispatch` never run it.

@@ -67,8 +67,12 @@ facade/vectors/blocks/dispatch pair.
 `tools/api.sh` compares the default `nimony check` interface against
 `tools/audit/api.txt`. The NIF reader keeps the declaring module, declaration
 kind, type variables, parameters, passing modes, return types and type shapes.
-It reads export statements from parsed NIF because those edges disappear from
-semantic NIF. It also tracks the three selection symbols exported by dispatch.
+It reads resolved `export`, `fromexport` and `exportexcept` edges from the
+compiler's semantic indices, using paths relative to `src` and sorted name
+lists. The inventory includes global and thread-local bindings, private
+concepts in public modules (including inherited requirements), and the three
+selection declarations exposed by dispatch. A compiled fixture checks the
+reader against conditional exclusions, concept inheritance and globals.
 After reviewing an intentional difference, use `tools/api.sh --list > /tmp/api`
 and copy the reviewed snapshot into the tree. Recheck after compiler upgrades:
 concrete generic instantiation keys are compiler-specific. This inventory isn't
@@ -89,9 +93,13 @@ fixed-width *kernel* ceiling. `CpuFeatures` describes usable instruction
 bundles, not just CPU advertising. The existing OSXSAVE/XCR0, POPCNT and FMA
 requirements still apply. In particular AVX-512BW does **not** imply VBMI2.
 
-* x86 byte groups use SSSE3 or AVX2 shuffles. Full 512-bit inputs can use
+* x86 byte groups of 32, 48 or 64 lanes can use SSSE3 or AVX2 shuffles.
+  A single 16-byte pack keeps the portable loop: the SSSE3 call and shuffle
+  setup regressed default-width filtering on Clang. Full 512-bit inputs can use
   `vpcompressb/w` with VBMI2 or `vpcompressd/q` with the wide target bundle.
-* Little-endian AArch64 uses NEON `tbl`. Scalable builds check SVE at runtime
+* Little-endian AArch64 with NEON uses `tbl`. Without NEON or on big-endian
+  AArch64 the fixed-width helper uses address-order scalar compaction instead.
+  Scalable builds check SVE at runtime
   before widening bytes to words for `compact`. RISC-V scalable builds already
   require V; `vcompress.vm` stores only the active prefix for each dynamic VL.
 * Other shapes, native and `-d:simdfonyScalar` retain the scalar reference.

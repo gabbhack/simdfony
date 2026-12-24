@@ -2,3 +2,4 @@
 # Use an explicit list: stale binaries in build/ must not become tests.
 test_cases=(comparisons core laneImports arithmeticBindings laneops rounding half iteration activePacks blocks checkedWrites backendContracts moveOnlyBackend forbiddenBindings kernels runtime multiversion pluginbindings signatures unused)
 if [[ $(uname -s) == Linux ]]; then test_cases+=(guard); fi
+test_cases+=(forwarded)

@@ -1,6 +1,6 @@
 import simdfony, std/[assertions, syncio]
 when defined(amd64) and not defined(nimNativeBackend) and not defined(simdfonyScalar):
-  import simdfony/private/trusted/compact
+  import simdfony/private/trusted/capabilities
   let cpu = usableFeatures()
   assert sse2 in cpu
   if avx512vbmi2 in cpu: assert avx512bw in cpu and avx512f in cpu

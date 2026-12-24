@@ -2,6 +2,7 @@
 ## Pack, return it from a kernel, pass through the ABI or take its size.
 import simdfony/private/accelerate
 import selection, std/assertions
+import simdfony/private/trusted/capabilities
 when scalableKernels: import scalable
 
 when scalableKernels or defined(nimonyPlugin):
@@ -39,7 +40,7 @@ template mapVL*(values: var openArray[float32]; count, item, expression: untyped
 
 template chooseVL*(variable, fixed: untyped) {.untyped.} =
   when scalableKernels:
-    if hasVectors(): variable
+    if scalableAvailable(): variable
     else: fixed
   else: fixed
 

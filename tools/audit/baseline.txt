@@ -10,11 +10,18 @@
       1 src/simdfony/private/trusted/bytes.nim header
       1 src/simdfony/private/trusted/bytes.nim importc
       2 src/simdfony/private/trusted/bytes.nim ptr
+      2 src/simdfony/private/trusted/capabilities.nim header
+      2 src/simdfony/private/trusted/capabilities.nim importc
       1 src/simdfony/private/trusted/compact.h foreign
      18 src/simdfony/private/trusted/compact.nim addr
-      8 src/simdfony/private/trusted/compact.nim header
-      8 src/simdfony/private/trusted/compact.nim importc
+      6 src/simdfony/private/trusted/compact.nim header
+      6 src/simdfony/private/trusted/compact.nim importc
      12 src/simdfony/private/trusted/compact.nim ptr
+      1 src/simdfony/private/trusted/filter.h foreign
+      1 src/simdfony/private/trusted/filter.nim addr
+      1 src/simdfony/private/trusted/filter.nim header
+      1 src/simdfony/private/trusted/filter.nim importc
+      1 src/simdfony/private/trusted/filter.nim ptr
       1 src/simdfony/private/trusted/half.h foreign
       7 src/simdfony/private/trusted/halfblocks.nim addr
       4 src/simdfony/private/trusted/halfblocks.nim header
@@ -40,8 +47,8 @@
       5 src/simdfony/private/trusted/scalable.nim ptr
       2 src/simdfony/private/trusted/selection.nim cstring
       1 src/simdfony/private/trusted/selection.nim emit
-      3 src/simdfony/private/trusted/selection.nim header
-      3 src/simdfony/private/trusted/selection.nim importc
+      2 src/simdfony/private/trusted/selection.nim header
+      2 src/simdfony/private/trusted/selection.nim importc
       6 src/simdfony/private/trusted/storage.nim addr
       3 src/simdfony/private/trusted/storage.nim copymem
       1 src/simdfony/private/trusted/targets.h foreign

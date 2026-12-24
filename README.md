@@ -330,7 +330,23 @@ The `{.simdLoop.}` annotation and the original `simdLoop:` block invoke
 the same plugin and generate the same overloads. Use either form, not both.
 See the [example](examples/loop.nim). The declaration must be a `func` or `proc`
 returning nothing, without defaults, generics or additional pragmas. Its first parameter must be
-`var openArray[float32]`, followed by zero or more `float32` parameters.
+`var openArray[float32]`, followed by scalar `float32` parameters and/or
+read-only `openArray[float32]` inputs. For example:
+
+```nim
+import simdfony/multiversion
+
+func blend(dst: var openArray[float32]; a, b: openArray[float32];
+           weight: float32) {.simdLoop.} =
+  for i in 0 ..< dst.len:
+    dst[i] = a[i] * weight + b[i]
+```
+
+All spans must have the same length. Each input must either be identical to
+or disjoint from the destination. Read-only inputs may overlap each other.
+Lengths and overlaps are checked before dispatch, even with `-d:noAssertions`.
+Empty spans are valid. Reads of the destination and inputs are at `i` only.
+
 The span and loop index must be named. Unused scalar parameters may be `_`.
 Documentation comments (`##`) are allowed in the function and loop bodies.
 The plugin checks the exact full-span range shown above, with one write to the current
@@ -340,7 +356,8 @@ These are built-in operations, not user-defined overloads. Neighbour accesses,
 calls, captured globals, reductions, index arithmetic and extra statements
 are rejected at compile time. Use `simdKernel` for more general algorithms.
 
-On the C backend the plugin emits `simdMap` specializations. Ordinary builds
+On the C backend the plugin emits `simdMap` specializations for one span
+and a shared block offset with separate loads for multiple spans. Ordinary builds
 have a single wrapper with a default `avx512` ceiling: `let callback = affine`
 works and `callback(samples, 2'f32, 1'f32, simd128)` passes an explicit level.
 
@@ -369,11 +386,30 @@ a variable-length vector can be wider than 512 bits. If SVE is disabled the
 same binary falls back to fixed width. The plugin binds typed intrinsics in
 the NIF tree; it does not interpolate identifiers or expressions in C.
 
+For controlled experiments, select **at most one** `simdLoop` plan at build
+time. The default is automatic. These defines do not change `simdKernel`,
+public signatures, ISA gates or the span checks:
+
+| Define | Lowering |
+| --- | --- |
+| `-d:simdfonyLoopScalar` | One logical lane (`Pack[1]`), no CPU query or wide dispatch. |
+| `-d:simdfonyLoopArray` | Ordinary indexed loop. On native, expressions outside the literal-free register budget are rejected rather than miscompiled. |
+| `-d:simdfonyLoopFixed` | Explicit packs; use the supported width up to the ceiling even for short spans. |
+| `-d:simdfonyLoopScalable` | Requires a `simdfonyScalable` build. Only uncapped calls on a supported CPU use SVE/RVV; other calls fall back to fixed width. |
+
+These are source lowerings. In particular, a compiler may auto-vectorize a
+one-lane loop or leave an array loop scalar. `tools/loopplans.sh` checks
+which code is reached in the semantic NIF, then runs the same client with
+each plan. `tools/scalable.sh` also traces the variable-width entry in QEMU.
+
 Ordinary imports stay plugin-free. Floating-point contraction
 may differ between targets; like `simdMap`, the fixed-width tail may compute
 on padded lanes. Do not use this API with trapping FP exceptions.
 
 ## Reproducing CI
+
+[Measured kernel trade-offs](docs/performance.md) compare the ordinary loop,
+checked `simdLoop`, explicit packs, direct intrinsics and dispatch on one host.
 
 See [mutation checks and paired host profiles](docs/validation.md) for
 `tools/mutations.sh` and `tools/profile.sh` (`--smoke`, `--full`, `--perf`).
@@ -391,7 +427,11 @@ tools/ci.sh
 If these tools are already installed, skip bootstrap and run the test script
 directly. The [source audit](docs/safety.md) needs the pinned Nimony checkout,
 not just the driver binary. Set `NIMONY_ROOT` if its `bin/` is not the directory
-containing `nimony`. GitHub Actions runs the same script on PRs and main.
+containing `nimony`. With no arguments this runs every group locally. On PRs and main, Actions
+runs `tools/ci.sh contracts`, `release`, `sanitize`, `x86` and `cross` in
+parallel on clean checkouts. `tools/ci.sh debug` runs nightly, and a manual
+run includes all six groups. The patched Arkham compiler has its own manual
+workflow; it is never a prerequisite for the library.
 `tools/headers.sh` also compiles ARM without NEON and runs a big-endian ARM
 mask test (`QEMU_ARM_BE` overrides `qemu-aarch64_be`). If `clang-15` or
 `aarch64-linux-gnu-gcc-12` is on PATH it checks the baseline FP16 headers

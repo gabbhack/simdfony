@@ -82,8 +82,14 @@ lists. The inventory includes global and thread-local bindings, private
 concepts in public modules (including inherited requirements), and the three
 selection declarations exposed by dispatch. A compiled fixture checks the
 reader against conditional exclusions, concept inheritance and globals.
-After reviewing an intentional difference, use `tools/api.sh --list > /tmp/api`
-and copy the reviewed snapshot into the tree. Recheck after compiler upgrades:
+The full diff is advisory (also printed in the Actions summary); changing
+private representation does not require updating the snapshot. `--strict`
+opts into exact matching and `--list` prints a new inventory. The mandatory
+policy rejects unexpected private re-exports and new `proc` overloads under
+names recorded as `func`. It compares the module, name and normalized generic
+and parameter signature (not parameter names or result types). Removing one
+`proc` cannot hide the weakening of a different overload. Type, borrowing, allocation and
+negative compilation checks run independently. Recheck after compiler upgrades:
 concrete generic instantiation keys are compiler-specific. This inventory isn't
 an ABI or source compatibility proof: it ignores routine bodies and pragmas,
 normalizes symbol suffixes and does not enumerate every conditional build.
@@ -126,3 +132,44 @@ For AVX-512BW without VBMI2, `tools/compaction.sh` also compiles a test-only
 CPU profile with marker writes in place of hardware calls. This exercises the
 actual Nimony dispatch for all four lane sizes on a baseline machine. It
 complements (but does not replace) hardware runs and instruction checks.
+
+### Filtering versus compaction
+
+`Pack` describes a logical value, not a physical register or an execution
+policy. `private/trusted/capabilities` reads the existing OS-gated decoder;
+`private/policy` maps features to fixed-width targets and chooses a byte
+filter separately. The public `SimdLevel` is a ceiling for explicit kernels,
+not permission to execute VBMI2. Scalable availability is checked independently.
+
+Default `removeByte` selects once per span. On x86-64 C, a full block and
+usable VBMI2 allow register compression and an ordinary 64-byte store. At
+entry to each iteration, written <= read; after loading the entire block,
+written + 64 <= read + 64 <= length. Thus no unread input is overwritten.
+The discarded suffix is unspecified. A short span or missing capability
+selects a simple Nimony loop. Explicit `U8x64` can also use this kernel.
+General predicates and partition use an exact-prefix `compressStore` instead:
+empty masks do nothing and full masks store directly. `compress` itself still
+returns a zero-padded value and can dispatch independently per value.
+
+`tools/compaction.sh` additionally traces the actual shuffle instruction PCs
+in a single-shape `U8x64` probe, with positive and negative checks on four
+virtual CPUs. The probe never infers execution from CPUID output alone.
+The synthetic x86 client also counts calls to the feature reader and the
+whole-span filter: zero of either below 64 bytes, one query and at most one
+kernel entry even for 1025 bytes. This checks dispatch, not ISA execution.
+
+
+### Generated loop inputs
+
+`loopvalidate` accepts only same-index reads and a single same-index write.
+`loopplan` estimates native register pressure on the validated expression,
+but the **client** selects the plan, not the machine running the plugin.
+`loopgen` binds the operations for each lowering. `checkLoopInput` runs on
+every input in the entry wrapper, before dispatch and before any write.
+For equal nonempty spans identical start addresses are allowed. Otherwise
+the unsigned distance between start addresses divided by the element size
+must be at least the common element count.
+The check never computes an end address or takes an address for an empty span.
+Read-only inputs need not be mutually disjoint. Each block consumes all its
+inputs before the store; the fixed tail uses bounded loads/stores and the
+scalable version advances by the hardware's actual active count.

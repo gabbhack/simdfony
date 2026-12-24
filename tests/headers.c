@@ -2,6 +2,9 @@
    arm64 ABI. Also use this TU to compile-check older intrinsic headers. */
 #include "../src/simdfony/private/trusted/bytes.h"
 #include "../src/simdfony/private/trusted/compact.h"
+#if defined(__x86_64__)
+#include "../src/simdfony/private/trusted/filter.h"
+#endif
 #include "../src/simdfony/private/trusted/half.h"
 #include "../src/simdfony/private/trusted/halfops.h"
 

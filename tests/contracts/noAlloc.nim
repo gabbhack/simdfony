@@ -1,4 +1,4 @@
-import simdfony, simdfony/dispatch, std/[assertions, options, syncio]
+import simdfony, simdfony/dispatch, simdfony/multiversion, std/[assertions, options, syncio]
 {.compile: "allocations.c".}
 {.passL: "-Wl,--wrap=mi_malloc,--wrap=mi_calloc,--wrap=mi_realloc,--wrap=malloc,--wrap=calloc,--wrap=realloc".}
 proc allocations(): csize_t {.importc: "sf_allocations".}
@@ -8,6 +8,9 @@ template assertNoAlloc(body: untyped) {.untyped.} =
     let before = allocations()
     body
     if allocations() != before: failedAssertImpl("unexpected kernel allocation")
+
+func blend(dst: var openArray[float32]; a, b: openArray[float32]; gain: float32) {.simdLoop.} =
+  for i in 0 ..< dst.len: dst[i] = a[i] * gain + b[i]
 
 proc check(data: var openArray[byte]; x, y: var openArray[float32]) {.noinline.} =
   let plan = prepareGather([3, 0, 0, 2]).get
@@ -22,6 +25,8 @@ proc check(data: var openArray[byte]; x, y: var openArray[float32]) {.noinline.}
     axpy(y, x, 2'f32)
     assert dot(x, y) == float32(2 * x.len)
     assert dotWide(x, y) == float64(2 * x.len)
+    blend(y, x, y, 3'f32)
+    assert dot(x, y) == float32(5 * x.len)
 
 var data = default(array[257, byte])
 var x, y: array[65, float32]

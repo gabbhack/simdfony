@@ -164,3 +164,6 @@ done
 reference numeric sf_affine
 grep -m1 -w mulps "$exe.s"
 grep -m1 -w addps "$exe.s"
+reference loops sf_blend
+grep -m1 -w mulps "$exe.s"
+grep -m1 -w addps "$exe.s"

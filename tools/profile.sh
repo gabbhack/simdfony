@@ -4,14 +4,22 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=quick
 perf=0
+costs=0
+suite=normal
+src=profile
 args=()
 runner=()
 for arg in "$@"; do
   case $arg in
     --smoke) mode=smoke; args=(-d:profileSmoke) ;;
     --full) mode=full; args=(-d:profileFull) ;;
+    --costs) costs=1 ;;
+    --density) suite=density ;;
+    --loops|--loops=auto) suite=loops-auto ;;
+    --loops=scalar|--loops=array|--loops=fixed) suite=loops-${arg#*=} ;;
+    --direct) suite=direct ;;
     --perf) perf=1 ;;
-    *) echo "Usage: $0 [--smoke|--full] [--perf]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--smoke|--full] [--density|--direct|--loops[=auto|scalar|array|fixed]] [--costs] [--perf]" >&2; exit 2 ;;
   esac
 done
 backend=${BACKEND:-c}
@@ -20,10 +28,35 @@ case $backend in
   n) compiler=native ;;
   *) echo 'BACKEND must be n or c' >&2; exit 2 ;;
 esac
+case $suite in
+  density) args+=(-d:profileDensity) ;;
+  loops-*)
+    src=loops
+    plan=${suite#loops-}
+    if [[ $plan != auto ]]; then args+=(-d:"simdfonyLoop${plan^}"); fi ;;
+  direct)
+    [[ $backend == c && $(uname -m) == x86_64 ]] || { echo 'direct requires x86-64 C' >&2; exit 2; }
+    args+=(-d:profileDirect) ;;
+esac
 mkdir -p build
-exe="$PWD/build/profile-${compiler##*/}-$mode"
-"${NIMONY:-nimony}" "$backend" -d:release --silentMake --path:src "${args[@]}" \
-  --nimcache:"$exe.cache" -o:"$exe" bench/profile.nim >&2
+exe="$PWD/build/profile-${compiler##*/}-$mode-$suite"
+cache="$exe.cache"
+if (( costs )); then
+  cache=$(mktemp -d build/profile.XXXXXX)
+  trap 'rm -rf -- "$cache"' EXIT
+fi
+compile() {
+  "${NIMONY:-nimony}" "$backend" -d:release --silentMake --path:src "${args[@]}" \
+      --nimcache:"$cache" -o:"$exe" "bench/$src.nim" >&2
+}
+if (( costs )); then
+  TIMEFORMAT='clean build (seconds): %3R'
+  time compile
+  echo "executable (bytes): $(stat -c %s "$exe")" >&2
+  size "$exe" >&2
+else
+  compile
+fi
 if [[ -n ${CPU:-} ]]; then runner+=(taskset -c "$CPU"); fi
 if (( perf )); then
   events=cycles,instructions,cache-references,cache-misses

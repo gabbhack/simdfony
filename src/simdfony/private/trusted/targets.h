@@ -17,7 +17,7 @@ static __attribute__((target("xsave"))) uint64_t sf_xcr0(void) {
     return _xgetbv(0);
 }
 /* Flags describe usable target bundles, not merely CPUID bits. Keep their
-   positions in sync with CpuFeature in compact.nim. */
+   positions in sync with CpuFeature in capabilities.nim. */
 enum sf_feature {
     SF_SSE2 = 1u, SF_SSSE3 = 2u, SF_POPCNT = 4u, SF_AVX2 = 8u,
     SF_FMA = 16u, SF_F16C = 32u, SF_AVX512F = 64u, SF_AVX512BW = 128u,

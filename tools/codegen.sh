@@ -144,10 +144,10 @@ reference() {
 }
 reference search sf_sse2
 grep -m1 -w pcmpeqb "$exe.s"
-# Test both iterator kernels themselves, not the manual controls alongside them.
-for op in iterScalar iterMask; do
+# Test the iterator kernels themselves, not the manual controls alongside them.
+for op in iterScalar iterMask iterActive; do
   inspect "${op}_0_sea" "$exe-$op.s"
-  # The first backward jump closes the full-pack loop. iterMask also
+  # The first backward jump closes the full-pack loop. Masked searches also
   # emits this pair in its zero-padded tail, which must not count.
   awk '
     $1 ~ /^[0-9a-f]+:$/ { line[$1] = NR }

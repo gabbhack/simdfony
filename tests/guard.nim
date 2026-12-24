@@ -27,6 +27,10 @@ proc readPacks[N: static[int]](xs: openArray[byte]; V: typedesc[Pack[N, byte]]) 
     assert start == n
     inc n, (v.eq(V.zero) and active).countTrue
   assert n == xs.len
+  var valid = 0
+  for part in xs.activePacks(V):
+    inc valid, (not part.ne(V.zero)).countTrue
+  assert valid == xs.len
 
 proc main() =
   let p = allocGuard()

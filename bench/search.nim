@@ -57,6 +57,15 @@ func iterMask(xs: openArray[byte]; key: byte): int {.noinline.} =
     if j >= 0: return offset + j
   -1
 
+func iterActive(xs: openArray[byte]; key: byte): int {.noinline.} =
+  let needle = U8s.splat(key)
+  var offset = 0
+  for part in xs.activePacks(U8s):
+    let j = part.eq(needle).firstTrue
+    if j >= 0: return offset + j
+    inc offset, U8s.lanes
+  -1
+
 template measure(name, data, rounds, needle, operation: untyped) {.untyped.} =
   block:
     var best = 1.0e9
@@ -92,6 +101,7 @@ proc run(length, rounds: int) =
   measure("fullPacks + scalar tail", x, rounds, k, iterScalar(x, k))
   measure("while + masked tail", x, rounds, k, manualMask(x, k))
   measure("packs + masked tail", x, rounds, k, iterMask(x, k))
+  measure("activePacks", x, rounds, k, iterActive(x, k))
 
 run(65, 200000)
 run(4099, 10000)

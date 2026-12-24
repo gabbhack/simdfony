@@ -31,6 +31,8 @@ iterator packs*[N: static[int]; T: Lane](xs: openArray[T]; V: typedesc[Pack[N, T
     let (v, n) = V.loadPart(span, i)
     yield (i, v, V.firstN(n))
 
+include private/activepacks
+
 iterator mutablePacks[N: static[int]; T: Lane](xs: var openArray[T]; V: typedesc[Pack[N, T]]):
     var Pack[N, T] =
   # The checked var parameter enforces mutability even from an untyped template.

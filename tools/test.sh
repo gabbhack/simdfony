@@ -19,6 +19,8 @@ for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
     *badName*) expect='conflicting simdKernel parameter' ;;
     *twoBodies*) expect='expected one func or proc' ;;
     *default*) expect='plain parameters without defaults' ;;
+    *activeMaskConversion*) expect="type mismatch: got: ActiveMask" ;;
+    *activePackField*) expect="undeclared field: 'value'" ;;
     *mapImmutable*) expect="cannot pass data to var/out" ;;
     *map*Result*) expect="type mismatch: got: Pack" ;;
     *borrow*) expect="borrowed and cannot be mutated" ;;

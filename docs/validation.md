@@ -19,7 +19,7 @@ the expected diagnostic fails the check. The original source is never edited.
 | Generate generic `..<` in `simdLoop` | Native client with an overloaded integer `<` |
 | Re-export `Lane` via a private module | Combined import client |
 | Insert a cast in a disabled branch | Boundary audit |
-| Change `func` to `proc` | Semantic API snapshot |
+| Change `func` to `proc` | Mandatory effect policy |
 | Allocate a temporary sequence | Allocator hook |
 | Require AVX in addition to SSSE3 to shuffle | Nehalem profile under QEMU |
 | Skip the SSSE3 leaf with correct CPUID | Missing executed shuffle PC in the Nehalem probe |

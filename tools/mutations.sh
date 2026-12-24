@@ -69,7 +69,7 @@ mutate owner src/simdfony/vectors.nim \
 mutate unsafe src/simdfony/kernels.nim '$a when false:\n  let raw = cast[uint32](1.0\x27f32)' \
   'out of boundary:.*kernels.nim cast' tools/audit.sh
 mutate effect src/simdfony/kernels.nim 's/^func dotOrdered\*/proc dotOrdered*/' \
-  '^\+kernels.dotOrdered proc ' tools/api.sh
+  'Unexpected proc for func API: kernels.dotOrdered' tools/api.sh
 mutate allocation tests/contracts/noAlloc.nim '/^  assertNoAlloc:/a\    let extra = newSeq[byte](data.len)\n    assert extra[0] == 0' \
   'unexpected kernel allocation' tools/allocations.sh
 # Simulate losing the SSSE3 bit in the register probe, not the decoder:

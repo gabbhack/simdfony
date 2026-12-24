@@ -5,42 +5,49 @@ cd "$(dirname "$0")/.."
 source tools/cases.sh
 mkdir -p build
 n=${NIMONY:-nimony}
-for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
-  case $f in
-    *varargs*) expect="varargs would conflict" ;;
-    *loopDiscardIndex*) expect="expected a named loop index" ;;
-    *loopDiscardSpan*) expect="expected a named span" ;;
-    *loopPragmaExtra*) expect="additional routine pragmas are not supported" ;;
-    *loopShadowFloat*) expect="simdLoop: expected built-in float32" ;;
-    *loopShadowSpan*) expect="simdLoop: expected built-in openArray" ;;
-    *loop*) expect='simdLoop:' ;;
-    *badBody*) expect='undeclared identifier: V' ;;
-    *badLane*) expect='built-in SIMD lane' ;;
-    *badName*) expect='conflicting simdKernel parameter' ;;
-    *twoBodies*) expect='expected one func or proc' ;;
-    *default*) expect='plain parameters without defaults' ;;
-    *sumTooSmall*) expect="accumulator cannot hold" ;;
-    *sumSign*) expect="signed lanes require" ;;
-    *satDirection*) expect="narrowSat requires" ;;
-    *activeMaskConversion*) expect="type mismatch: got: ActiveMask" ;;
-    *planField*) expect="undeclared field: 'indices'" ;;
-    *activePackField*) expect="undeclared field: 'value'" ;;
-    *filterMask*) expect="type mismatch: got: Mask" ;;
-    *filterImmutable*|*mapImmutable*) expect="cannot pass data to var/out" ;;
-    *map*Result*) expect="type mismatch: got: Pack" ;;
-    *borrow*) expect="borrowed and cannot be mutated" ;;
-    *effect*) expect="global/thread-local" ;;
-    *privateCompare*) expect="undeclared identifier: 'rawCompare'" ;;
-    *shortLoad*|*shortStorage*) expect='contract violated' ;;
-    *byteMaskWidth*|*tooWide*|*zeroMask*|*zeroPack*) expect='1..64 lanes' ;;
-    *reinterpretSize*|*storageBits*) expect='equal byte sizes' ;;
-    *) expect='Type mismatch' ;;
-  esac
-  if "$n" check --silentMake --path:src --nimcache:build/reject "$f" >build/diagnostic 2>&1 ||
-      ! grep -Fq "$expect" build/diagnostic; then
-    cat build/diagnostic; echo "expected $expect: $f"; exit 1
-  fi
-done
+reject() {
+  for f in tests/reject/*.nim tests/plugins/reject/*.nim; do
+    case $f in
+      *varargs*) expect="varargs would conflict" ;;
+      *loopDiscardIndex*) expect="expected a named loop index" ;;
+      *loopDiscardSpan*) expect="expected a named span" ;;
+      *loopPragmaExtra*) expect="additional routine pragmas are not supported" ;;
+      *loopShadowFloat*) expect="simdLoop: expected built-in float32" ;;
+      *loopShadowSpan*) expect="simdLoop: expected built-in openArray" ;;
+      *loop*) expect='simdLoop:' ;;
+      *badBody*) expect='undeclared identifier: V' ;;
+      *badLane*) expect='built-in SIMD lane' ;;
+      *badName*) expect='conflicting simdKernel parameter' ;;
+      *twoBodies*) expect='expected one func or proc' ;;
+      *default*) expect='plain parameters without defaults' ;;
+      *sumTooSmall*) expect="accumulator cannot hold" ;;
+      *sumSign*) expect="signed lanes require" ;;
+      *satDirection*) expect="narrowSat requires" ;;
+      *activeMaskConversion*) expect="type mismatch: got: ActiveMask" ;;
+      *planField*) expect="undeclared field: 'indices'" ;;
+      *activePackField*) expect="undeclared field: 'value'" ;;
+      *filterMask*) expect="type mismatch: got: Mask" ;;
+      *filterImmutable*|*mapImmutable*) expect="cannot pass data to var/out" ;;
+      *map*Result*) expect="type mismatch: got: Pack" ;;
+      *borrow*) expect="borrowed and cannot be mutated" ;;
+      *effect*) expect="global/thread-local" ;;
+      *privateCompare*) expect="undeclared identifier: 'rawCompare'" ;;
+      *shortLoad*|*shortStorage*) expect='contract violated' ;;
+      *byteMaskWidth*|*tooWide*|*zeroMask*|*zeroPack*) expect='1..64 lanes' ;;
+      *reinterpretSize*|*storageBits*) expect='equal byte sizes' ;;
+      *) expect='Type mismatch' ;;
+    esac
+    if "$n" check --silentMake --path:src --nimcache:build/reject "$f" >build/diagnostic 2>&1 ||
+        ! grep -Fq "$expect" build/diagnostic; then
+      cat build/diagnostic; echo "expected $expect: $f"; exit 1
+    fi
+  done
+}
+case ${1:-} in
+  --reject) reject; exit ;;
+  --suite) shift; [[ $# -ge 2 ]] || { echo 'Expected suite name and backend' >&2; exit 2; } ;;
+  *) reject ;;
+esac
 suite() {
   local name=$1; shift
   local cases=() src actual

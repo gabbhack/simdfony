@@ -82,8 +82,12 @@ lists. The inventory includes global and thread-local bindings, private
 concepts in public modules (including inherited requirements), and the three
 selection declarations exposed by dispatch. A compiled fixture checks the
 reader against conditional exclusions, concept inheritance and globals.
-After reviewing an intentional difference, use `tools/api.sh --list > /tmp/api`
-and copy the reviewed snapshot into the tree. Recheck after compiler upgrades:
+The full diff is advisory (also printed in the Actions summary); changing
+private representation does not require updating the snapshot. `--strict`
+opts into exact matching and `--list` prints a new inventory. The mandatory
+policy rejects new `proc` overloads under names recorded as `func` and
+unexpected re-exports from private modules. Type, borrowing, allocation and
+negative compilation checks run independently. Recheck after compiler upgrades:
 concrete generic instantiation keys are compiler-specific. This inventory isn't
 an ABI or source compatibility proof: it ignores routine bodies and pragmas,
 normalizes symbol suffixes and does not enumerate every conditional build.

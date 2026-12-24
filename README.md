@@ -391,7 +391,11 @@ tools/ci.sh
 If these tools are already installed, skip bootstrap and run the test script
 directly. The [source audit](docs/safety.md) needs the pinned Nimony checkout,
 not just the driver binary. Set `NIMONY_ROOT` if its `bin/` is not the directory
-containing `nimony`. GitHub Actions runs the same script on PRs and main.
+containing `nimony`. With no arguments this runs every group locally. On PRs and main, Actions
+runs `tools/ci.sh contracts`, `release`, `sanitize`, `x86` and `cross` in
+parallel on clean checkouts. `tools/ci.sh debug` runs nightly, and a manual
+run includes all six groups. The patched Arkham compiler has its own manual
+workflow; it is never a prerequisite for the library.
 `tools/headers.sh` also compiles ARM without NEON and runs a big-endian ARM
 mask test (`QEMU_ARM_BE` overrides `qemu-aarch64_be`). If `clang-15` or
 `aarch64-linux-gnu-gcc-12` is on PATH it checks the baseline FP16 headers

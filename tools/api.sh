@@ -44,4 +44,30 @@ for src in src/simdfony.nim src/simdfony/*.nim src/simdfony/private/trusted/sele
   inventory "$src"
 done | sort >"$tmp/signatures"
 if [[ ${1:-} == --list ]]; then cat "$tmp/signatures"; exit; fi
-diff -u tools/audit/api.txt "$tmp/signatures"
+case ${1:-} in
+  --strict|'') ;;
+  *) echo "Usage: $0 [--list|--strict]" >&2; exit 2 ;;
+esac
+# Drift is informative, not permission to change effects or leak internals.
+# Test those checks independently of the snapshot's current contents.
+policy() { awk -f tools/audit/policy.awk "$1" "$2"; }
+echo 'sample.foo func . (params) .' >"$tmp/base"
+for change in 'sample.foo proc . (params) .' 'sample (export simdfony/private/trusted/filter.nim)' \
+  'dispatch (fromexport simdfony/private/trusted/selection.nim capLevel)'; do
+  echo "$change" >"$tmp/change"
+  if policy "$tmp/base" "$tmp/change" 2>"$tmp/error" || ! grep -q '^Unexpected ' "$tmp/error"; then
+    echo "API policy accepted $change" >&2; exit 1
+  fi
+done
+snapshot=tools/audit/api.txt
+if diff -u "$snapshot" "$tmp/signatures" >"$tmp/diff"; then
+  :
+else
+  rc=$?; [[ $rc == 1 ]] || exit "$rc"
+  cat "$tmp/diff"
+  if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+    { echo '### Experimental API changes'; echo '```diff'; cat "$tmp/diff"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+  fi
+  if [[ ${1:-} == --strict ]]; then exit 1; fi
+fi
+policy "$snapshot" "$tmp/signatures"

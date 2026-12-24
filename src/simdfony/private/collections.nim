@@ -44,10 +44,10 @@ template simdCountIf*(V, xs, item, predicate: untyped): untyped {.untyped.} =
   queryBlocks(V, xs, item, predicate, countMatches)
 
 template simdAnyIt*(V, xs, item, predicate: untyped): untyped {.untyped.} =
-  queryBlocks(V, xs, item, predicate, findFirst) >= 0
+  system.`<=`(0, queryBlocks(V, xs, item, predicate, findFirst))
 
 template simdAllIt*(V, xs, item, predicate: untyped): untyped {.untyped.} =
-  queryBlocks(V, xs, item, predicate, firstMiss) < 0
+  system.`<`(queryBlocks(V, xs, item, predicate, firstMiss), 0)
 
 func appendSelected[N: static[int]; T: Lane](xs: var openArray[T]; written: var int;
     v: Pack[N, T]; keep: Mask[N]) {.inline.} =
@@ -79,8 +79,14 @@ func removeByte*[N: static[int]](xs: var openArray[byte]; V: typedesc[Pack[N, by
 
 func removeByte*(xs: var openArray[byte]; key: byte): int = xs.removeByte(U8s, key)
 
+# On the pinned compiler an iterator's requires clause does not emit a
+# runtime check. Validate the bound arguments before the first yield.
+func checkScratch(length, capacity: int) {.inline, requires: length <= capacity.} = discard
+func checkMapLengths(source, destination: int) {.inline, requires: source == destination.} = discard
+
 iterator partitionPacks[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; xs, scratch: var openArray[T];
-    written: var int; hits: var Mask[N]): Pack[N, T] {.requires: scratch.len >= xs.len.} =
+    written: var int; hits: var Mask[N]): Pack[N, T] =
+  checkScratch(xs.len, scratch.len)
   var rejected = 0
   for part in xs.packs(V):
     yield part.value
@@ -98,7 +104,8 @@ template simdPartition*(V, xs, scratch, item, predicate: untyped): untyped {.unt
     written
 
 iterator mapIntoPacks[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; dst: var openArray[T];
-    src: openArray[T]; mapped: var Pack[N, T]): Pack[N, T] {.requires: dst.len == src.len.} =
+    src: openArray[T]; mapped: var Pack[N, T]): Pack[N, T] =
+  checkMapLengths(src.len, dst.len)
   for part in src.packs(V):
     yield part.value
     dst.storePart(part.offset, mapped, part.active.countTrue)

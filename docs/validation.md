@@ -22,6 +22,7 @@ the expected diagnostic fails the check. The original source is never edited.
 | Allocate a temporary sequence | Allocator hook |
 | Require AVX in addition to SSSE3 to shuffle | Nehalem profile under QEMU |
 | Scalarize full search blocks but keep a SIMD tail | Assembly loop check |
+| Truncate `single` or remove the tail of `four` (two mutants) | Per-key smoke checks |
 
 The `SIMD mutation checks` workflow is manual or weekly (Monday 04:17 UTC)
 once the workflow is on the default branch. The curated edits are coupled to
@@ -41,7 +42,7 @@ BACKEND=n tools/profile.sh >native.csv
 ```
 
 Run after other builds have finished. The default sizes are 15/16/17,
-31/32/33, 63/64/65 bytes, 16 KiB and 256 KiB. `--full` adds 4 MiB and 64 MiB.
+31/32/33, 63/64/65 bytes, 4 KiB, 16 KiB and 256 KiB. `--full` adds 4 MiB and 64 MiB.
 These are working set **proxies** for L1/L2/L3/DRAM, not a way to force cache
 placement or cold misses. Compare them to the host cache sizes. Offsets 0, 1
 and 7 are relative to the allocation, not promises of absolute alignment.
@@ -50,15 +51,19 @@ and 7 are relative to the allocation, not promises of absolute alignment.
 * `independent`: four interleaved chains for throughput. Both use a simple loop,
   one pack accumulator and four independent pack accumulators. The simple loop
   may itself be autovectorized. This measures whole passes, not instruction latency.
-* `filter`: simple stable filtering versus `removeByte(U8x64, ...)`. Rows are
+* `filter`: simple stable filtering versus default-width `removeByte` (`U8s`)
+  and explicit `removeByte(U8x64, ...)`. Rows are
   reset **outside** the timer. `offset` for batches is the start of the first
   row; subsequent rows are tightly packed. The count and every retained byte
   must agree with the reference. The benchmark uses roughly 1/16 zeros.
 
-Variants get identical inputs in reproducibly shuffled order (fixed seed).
-The first trial warms up; the remaining nine contribute per-pass nanoseconds.
-The CSV reports median and IQR (seventh minus third sorted sample). All scans
-check each chain checksum, including in release mode. Hardware counters via
+Input generation is seeded by length only: offsets and sweep modes use the
+same logical bytes for a given length. A separate generator shuffles the trial
+schedule. After one warm-up, the nine timed trials cover all six permutations
+plus a balanced three-order cycle. Each variant runs first, second and third
+exactly three times. The CSV reports per-pass median and IQR (seventh minus
+third sorted sample). Before timing, both scans must match the loop for every
+key from 0 to 15. Timed runs also check each chain checksum. Hardware counters via
 `--perf` are optional and aggregate the **whole process**, including setup and
 checks. They go to stderr, as does a warning when `perf` is unavailable. Never
 use timing thresholds on shared CI runners. The existing `tools/bench.sh`

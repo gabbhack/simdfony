@@ -26,6 +26,7 @@ control() (
   tools/allocations.sh
   tools/compaction.sh
   tools/codegen.sh
+  tools/profile.sh --smoke
 )
 mutate() {
   local name=$1 file=$2 script=$3 diagnostic=$4 log="$tmp/$1.log"
@@ -86,4 +87,10 @@ func iterMask(xs: openArray[byte]; key: byte): int {.noinline.} =\
     if j >= 0: return i+j\
   -1' \
   'Missing pcmpeqb/pmovmskb in full-pack loop of .*iterMask' tools/codegen.sh
+# A chain checksum can still agree with the reference after losing a tail.
+mutate singleTail bench/profile.nim \
+  's/simdCountIf(U8x16, xs, x)/simdCountIf(U8x16, xs.toOpenArray(0, xs.len - xs.len mod 16 - 1), x)/' \
+  'profile single count mismatch' tools/profile.sh --smoke
+mutate fourTail bench/profile.nim '/^  while i < xs.len:/,+2d' \
+  'profile four count mismatch' tools/profile.sh --smoke
 echo 'All mutations detected'

@@ -29,6 +29,9 @@ the expected diagnostic fails the check. The original source is never edited.
 | Skip the SSSE3 leaf with correct CPUID | Missing executed shuffle PC in the Nehalem probe |
 | Skip the VBMI2 span kernel at exactly 64 bytes | Whole-span call counter with simulated features |
 | Infer VBMI2 from AVX-512BW | Raw CPUID decoder fixture without VBMI2 |
+| Advance output by two for a selected byte | Scalar filter loop invariant |
+| Skip generated filter at exactly 64 bytes | Count comparisons in the test register model |
+| Lower unsigned `>=` to `>` | Compare prefix and count with the independent byte oracle |
 | Scalarize full search blocks but keep a SIMD tail | Assembly loop check |
 | Truncate `single` or remove the tail of `four` (two mutants) | Per-key smoke checks |
 | Alternate +1 and -1 in filter counts by row alignment | Per-row smoke check |
@@ -72,6 +75,7 @@ CPU=3 CC=clang tools/profile.sh --full --perf >clang.csv
 BACKEND=n tools/profile.sh >native.csv
 # Filter selectivity and build size (the latter on stderr)
 CPU=3 tools/profile.sh --density --costs >density.csv
+CPU=3 tools/profile.sh --predicates --costs >predicates.csv
 # x86-64 C, only on hosts with usable VBMI2
 CPU=3 tools/profile.sh --direct >direct.csv
 # Same blend expression under each host lowering (or BACKEND=n)
@@ -108,6 +112,12 @@ and 7 are relative to the allocation, not promises of absolute alignment.
   comparing direct register kernel (no dispatch), default dispatch and a separate
   hand-written VBMI2 compress-store loop (including a scalar tail, excluding
   feature detection). No native comparisons are mislabeled as intrinsics.
+* `--predicates` compares the generated `x != 0` with `removeByte` and
+  `simdKeepIf` on the same `dropK` inputs. `upperDropK` preserves those
+  masks but puts removed bytes below 128 and kept bytes at or above 128.
+  It compares generated `x >= 128`, a scalar loop and a pack predicate.
+  The scalar oracle builds a separate prefix for each distribution outside
+  timing. See [the predicate experiment](predicates.md).
 * `--loops` builds a separate `float32` client. Each pass writes `dst[i] =
   a[i] * gain + b[i]` on three disjoint spans. Swap the destination and the
   first input between passes. `gain` is loaded via a volatile read outside

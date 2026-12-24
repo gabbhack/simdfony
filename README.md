@@ -417,6 +417,35 @@ Ordinary imports stay plugin-free. Floating-point contraction
 may differ between targets; like `simdMap`, the fixed-width tail may compute
 on padded lanes. Do not use this API with trapping FP exceptions.
 
+## Filtering bytes in place (experimental plugin)
+
+```nim
+import simdfony/experimental, std/assertions
+
+func atLeast(data: var openArray[byte]; key: byte): int {.simdFilter.} =
+  for x in data: keep x >= key
+
+func nonzero(data: var openArray[byte]): int {.simdFilter.} =
+  for x in data: keep x != 0'u8
+
+var data = [1'u8, 255'u8, 0'u8, 128'u8]
+let n = atLeast(data, 128'u8)
+assert n == 2 and data[0] == 255 and data[1] == 128
+```
+
+The result is the length of the stable prefix, **not** a resized array. The
+remaining bytes are unspecified. `keep` is syntax inside the annotation, not
+an exported function. Use one unsigned comparison (`==`, `!=`, `<`, `<=`,
+`>`, `>=`) with the item on the left and a byte parameter or `u8` literal on
+the right. No callbacks, external reads or other statements. The plugin
+binds the comparison itself, not a client overload.
+
+This opt-in experiment does not change `import simdfony`, `removeByte` or
+`simdKeepIf`. On x86-64 C, full blocks can use AVX-512 VBMI2 after one
+capability check per span. The remainder and other targets use a scalar
+Nimony loop. See the [predicate experiment](docs/predicates.md) for paired
+measurements and limitations.
+
 ## Reproducing CI
 
 [Measured kernel trade-offs](docs/performance.md) compare the ordinary loop,

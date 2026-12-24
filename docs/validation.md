@@ -23,6 +23,7 @@ the expected diagnostic fails the check. The original source is never edited.
 | Require AVX in addition to SSSE3 to shuffle | Nehalem profile under QEMU |
 | Scalarize full search blocks but keep a SIMD tail | Assembly loop check |
 | Truncate `single` or remove the tail of `four` (two mutants) | Per-key smoke checks |
+| Alternate +1 and -1 in filter counts by row alignment | Per-row smoke check |
 
 The `SIMD mutation checks` workflow is manual or weekly (Monday 04:17 UTC)
 once the workflow is on the default branch. The curated edits are coupled to
@@ -54,8 +55,9 @@ and 7 are relative to the allocation, not promises of absolute alignment.
 * `filter`: simple stable filtering versus default-width `removeByte` (`U8s`)
   and explicit `removeByte(U8x64, ...)`. Rows are
   reset **outside** the timer. `offset` for batches is the start of the first
-  row; subsequent rows are tightly packed. The count and every retained byte
-  must agree with the reference. The benchmark uses roughly 1/16 zeros.
+  row; subsequent rows are tightly packed. An untimed pass checks each
+  row's return value separately so opposite errors cannot cancel. The timed
+  batch total and every retained byte must also agree with the reference. The benchmark uses roughly 1/16 zeros.
 
 Input generation is seeded by length only: offsets and sweep modes use the
 same logical bytes for a given length. A separate generator shuffles the trial

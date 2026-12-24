@@ -93,4 +93,7 @@ mutate singleTail bench/profile.nim \
   'profile single count mismatch' tools/profile.sh --smoke
 mutate fourTail bench/profile.nim '/^  while i < xs.len:/,+2d' \
   'profile four count mismatch' tools/profile.sh --smoke
+# 504 rows of odd length in the smoke run: +1 and -1 cancel exactly.
+mutate filterRows bench/profile.nim '/of 1: view.removeByte/s/$/ + (if (base and 1) == 0: 1 else: -1)/' \
+  'profile filter row count mismatch' tools/profile.sh --smoke
 echo 'All mutations detected'

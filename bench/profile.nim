@@ -109,6 +109,13 @@ func removeScalar(xs: var openArray[byte]): int {.noinline.} =
       xs[result] = xs[i]
       inc result
 
+func filterRow(data: var openArray[byte]; base, n, id: int): int {.inline.} =
+  var view = data.toOpenArray(base, base+n-1)
+  case id
+  of 0: removeScalar(view)
+  of 1: view.removeByte(0'u8)
+  else: view.removeByte(U8x64, 0'u8)
+
 proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32) =
   # Prepare independent rows before timing; the benchmark never times copying
   # the input back, nor re-filters an already compacted prefix.
@@ -117,6 +124,14 @@ proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32) =
   var expected = newSeq[byte](xs.len)
   for i in 0 ..< xs.len: expected[i] = xs[i]
   let keep = removeScalar(expected)
+  # Counts from adjacent alignments can cancel in the timed sum. Exercise
+  # the same rows and implementations individually outside the timer.
+  for id in 0 .. 2:
+    for row in 0 ..< rows:
+      let base = offset + row * xs.len
+      for i in 0 ..< xs.len: data[base+i] = xs[i]
+      if filterRow(data, base, xs.len, id) != keep:
+        failedAssertImpl("profile filter row count mismatch")
   var samples = default(array[3, Samples])
   let orders = trialOrders(seed)
   for trial, order in orders:
@@ -128,11 +143,7 @@ proc measureFilter(xs: openArray[byte]; offset: int; seed: var uint32) =
       var total = 0
       for row in 0 ..< rows:
         let base = offset + row * xs.len
-        var view = data.toOpenArray(base, base+xs.len-1)
-        case id
-        of 0: inc total, removeScalar(view)
-        of 1: inc total, view.removeByte(0'u8)
-        else: inc total, view.removeByte(U8x64, 0'u8)
+        inc total, filterRow(data, base, xs.len, id)
       let elapsed = ticks(getMonoTime()) - start
       if total != rows * keep: failedAssertImpl("profile filter count mismatch")
       for row in 0 ..< rows:

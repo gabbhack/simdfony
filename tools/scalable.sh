@@ -31,7 +31,7 @@ dump_function() {
 
 build() {
   local isa=$1 cpu=$2 src exe op helper target
-  for src in kernels guard activePacks checkedWrites runtime multiversion pluginbindings forbiddenBindings signatures vlprobe; do
+  for src in kernels guard compaction activePacks checkedWrites runtime multiversion pluginbindings forbiddenBindings signatures vlprobe; do
     exe="$PWD/build/$isa-$src"
     "$n" c --cpu:"$cpu" --cc:"$PWD/build/$isa-cc" -d:simdfonyScalable \
       --silentMake --path:src --nimcache:"$exe.cache" -d:release -o:"$exe" "tests/$src.nim"
@@ -39,6 +39,13 @@ build() {
   exe="build/$isa-vlprobe"
   "$objdump" -t "$exe" >"$exe.symbols"
   dump_function "$exe" tmp_4_vlp "build/$isa-expression.s"
+  "$objdump" -d "build/$isa-compaction" >"build/$isa-compaction.s"
+  if [[ $isa == sve ]]; then
+    grep -m1 -w tbl "build/$isa-compaction.s"
+    grep -m1 -w compact "build/$isa-compaction.s"
+  else
+    grep -m1 -F vcompress.vm "build/$isa-compaction.s"
+  fi
   exe="build/$isa-kernels"
   "$objdump" -t "$exe" >"$exe.symbols"
   for op in findByte countByte isAscii dot axpy; do
@@ -75,6 +82,7 @@ check() {
   "$runner" -cpu "$cpu" "build/$isa-kernels" | tee "build/$isa-$bytes.log"
   grep -qx "scalable bytes: $bytes" "build/$isa-$bytes.log"
   "$runner" -cpu "$cpu" "build/$isa-guard"
+  "$runner" -cpu "$cpu" "build/$isa-compaction"
   "$runner" -cpu "$cpu" "build/$isa-activePacks"
   "$runner" -cpu "$cpu" "build/$isa-checkedWrites"
   "$runner" -cpu "$cpu" "build/$isa-runtime"

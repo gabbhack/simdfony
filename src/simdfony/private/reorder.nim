@@ -27,6 +27,9 @@ func unzip*[N: static[int]; T: Lane](lo, hi: Pack[N, T]): tuple[a, b: Pack[N, T]
 
 func compress*[N: static[int]; T: Lane](a: Pack[N, T]; m: Mask[N]): Pack[N, T] {.inline.} =
   result = default(Pack[N, T])
+  when compactHardware and ((sizeof(T) == 1 and N >= 16 and N mod 16 == 0) or
+      (defined(amd64) and N * sizeof(T) == 64)):
+    if compactArray(result.data, a.data, m.toBitMask): return
   var j = 0
   for i in 0 ..< N:
     if m[i]:

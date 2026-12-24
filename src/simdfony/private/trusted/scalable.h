@@ -41,6 +41,23 @@ static inline int sf_has_vectors(void) {
 #error "simdfonyScalable on Arm needs Linux HWCAP detection"
 #endif
 static inline SF_SVE size_t sf_vector_bytes(void) { return svcntb(); }
+/* SVE COMPACT operates on 32/64-bit elements. Keep masks in logical
+   little-endian lane order and never store a compacted inactive suffix. */
+static SF_SVE void sf_compact_sve(uint8_t *dst, const uint8_t *src, size_t n, uint64_t bits) {
+    for (size_t i = 0; i < n;) {
+        size_t take = svcntw() < n-i ? svcntw() : n-i;
+        if (take > 32) take = 32;
+        svbool_t valid = svwhilelt_b32_u64(0, take);
+        svuint32_t lane = svindex_u32(0, 1);
+        svuint32_t flags = svlsr_u32_x(valid, svdup_u32((uint32_t)(bits >> i)), lane);
+        svbool_t keep = svcmpne_n_u32(valid, svand_n_u32_x(valid, flags, 1), 0);
+        svuint32_t packed = svcompact_u32(keep, svld1ub_u32(valid, src+i));
+        size_t used = svcntp_b32(valid, keep);
+        svst1b_u32(svwhilelt_b32_u64(0, used), dst, packed);
+        dst += used;
+        i += take;
+    }
+}
 
 static inline SF_SVE ptrdiff_t sf_scan(const uint8_t *x, size_t n, uint8_t key,
                                 int count, int high) {

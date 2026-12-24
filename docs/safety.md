@@ -80,3 +80,24 @@ GCC and Clang, `-d:useMimalloc` and GNU linker wrapping of malloc, calloc and
 realloc (libc and mi_ variants). A real `newSeq` must increment the counter.
 This counts calls, not net live bytes. It does not instrument the default
 region allocator, native code, library-internal calls or every execution path.
+
+### Compaction feature gates
+
+`compress` retains its portable stable, zero-filling semantics. Hardware
+selection is internal to the trusted C path, independent of the public
+fixed-width *kernel* ceiling. `CpuFeatures` describes usable instruction
+bundles, not just CPU advertising. The existing OSXSAVE/XCR0, POPCNT and FMA
+requirements still apply. In particular AVX-512BW does **not** imply VBMI2.
+
+* x86 byte groups use SSSE3 or AVX2 shuffles. Full 512-bit inputs can use
+  `vpcompressb/w` with VBMI2 or `vpcompressd/q` with the wide target bundle.
+* Little-endian AArch64 uses NEON `tbl`. Scalable builds check SVE at runtime
+  before widening bytes to words for `compact`. RISC-V scalable builds already
+  require V; `vcompress.vm` stores only the active prefix for each dynamic VL.
+* Other shapes, native and `-d:simdfonyScalar` retain the scalar reference.
+  The adapter restricts shapes and sizes at instantiation. Suffixes are
+  initialized independently of the hardware's inactive-lane policy.
+
+`tools/compaction.sh` checks x86 lowering, host results and baseline musl
+execution on older virtual CPUs. `tools/scalable.sh` covers additional VLs.
+These are correctness and instruction checks, not throughput guarantees.

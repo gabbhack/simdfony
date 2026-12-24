@@ -16,26 +16,45 @@
 static __attribute__((target("xsave"))) uint64_t sf_xcr0(void) {
     return _xgetbv(0);
 }
-static int sf_probe_width(void) {
-    unsigned a, b, c, d;
-    if (!__get_cpuid(1, &a, &b, &c, &d) || !(c & bit_OSXSAVE) || !(c & bit_AVX)) return 16;
-    /* GCC and Clang can emit POPCNT in an AVX2-targeted function. It
-       has a separate CPUID bit and may be masked by a hypervisor. */
-    if (!(c & bit_POPCNT)) return 16;
-    unsigned fma = c & bit_FMA;
+/* Flags describe usable target bundles, not merely CPUID bits. Keep their
+   positions in sync with CpuFeature in compact.nim. */
+enum sf_feature {
+    SF_SSE2 = 1u, SF_SSSE3 = 2u, SF_POPCNT = 4u, SF_AVX2 = 8u,
+    SF_FMA = 16u, SF_F16C = 32u, SF_AVX512F = 64u, SF_AVX512BW = 128u,
+    SF_VBMI2 = 256u
+};
+static unsigned sf_probe_features(void) {
+    unsigned a, b, c, d, usable = SF_SSE2;
+    if (!__get_cpuid(1, &a, &b, &c, &d)) return usable;
+    if (c & bit_SSSE3) usable |= SF_SSSE3;
+    if (c & bit_POPCNT) usable |= SF_POPCNT;
+    if (!(c & bit_OSXSAVE) || !(c & bit_AVX)) return usable;
     uint64_t regs = sf_xcr0();
-    if ((regs & 6) != 6 || !__get_cpuid_count(7, 0, &a, &b, &c, &d) || !(b & bit_AVX2)) return 16;
-    if ((regs & 0xe0) == 0xe0 && fma && (b & bit_AVX512F) && (b & bit_AVX512BW)) return 64;
-    return 32;
+    if ((regs & 6) != 6) return usable;
+    if (c & bit_FMA) usable |= SF_FMA;
+    if (c & (1u << 29)) usable |= SF_F16C;
+    /* Compilers may emit POPCNT for AVX2. A hypervisor can mask it. */
+    if (!(usable & SF_POPCNT) || !__get_cpuid_count(7, 0, &a, &b, &c, &d) || !(b & bit_AVX2)) return usable;
+    usable |= SF_AVX2;
+    if ((regs & 0xe0) != 0xe0 || !(usable & SF_FMA) || !(b & bit_AVX512F)) return usable;
+    usable |= SF_AVX512F;
+    if (!(b & bit_AVX512BW)) return usable;
+    usable |= SF_AVX512BW;
+    if (c & (1u << 6)) usable |= SF_VBMI2; /* CPUID.7.0:ECX[6], not VBMI */
+    return usable;
+}
+static inline unsigned sf_x86_features(void) {
+    static unsigned cached;
+    unsigned features = __atomic_load_n(&cached, __ATOMIC_RELAXED);
+    if (!features) {
+        features = sf_probe_features();
+        __atomic_store_n(&cached, features, __ATOMIC_RELAXED);
+    }
+    return features;
 }
 static inline int sf_x86_width(void) {
-    static int cached;
-    int n = __atomic_load_n(&cached, __ATOMIC_RELAXED);
-    if (!n) {
-        n = sf_probe_width();
-        __atomic_store_n(&cached, n, __ATOMIC_RELAXED);
-    }
-    return n;
+    unsigned features = sf_x86_features();
+    return (features & SF_AVX512BW) ? 64 : (features & SF_AVX2) ? 32 : 16;
 }
 
 static inline __attribute__((target(SF_MID)))

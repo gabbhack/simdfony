@@ -10,6 +10,11 @@
       1 src/simdfony/private/trusted/bytes.nim header
       1 src/simdfony/private/trusted/bytes.nim importc
       2 src/simdfony/private/trusted/bytes.nim ptr
+      1 src/simdfony/private/trusted/compact.h foreign
+     18 src/simdfony/private/trusted/compact.nim addr
+      7 src/simdfony/private/trusted/compact.nim header
+      7 src/simdfony/private/trusted/compact.nim importc
+     12 src/simdfony/private/trusted/compact.nim ptr
       1 src/simdfony/private/trusted/half.h foreign
       7 src/simdfony/private/trusted/halfblocks.nim addr
       4 src/simdfony/private/trusted/halfblocks.nim header

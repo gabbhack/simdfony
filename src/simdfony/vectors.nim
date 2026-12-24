@@ -4,6 +4,9 @@ import std/[math, assertions, options]
 import simdfony/private/accelerate
 import simdfony/private/lanes as laneTypes
 import simdfony/private/trusted/[bits, bitcount, storage]
+const compactHardware = not defined(nimNativeBackend) and not defined(simdfonyScalar) and
+  (defined(amd64) or defined(arm64) or (defined(riscv64) and scalableKernels))
+when compactHardware: import simdfony/private/trusted/compact
 when accelerateBytes: import simdfony/private/trusted/bytes
 when nativeWords: import simdfony/private/trusted/wordbytes
 when arkhamSse2: import simdfony/private/trusted/arkbytes

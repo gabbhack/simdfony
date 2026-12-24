@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+tools/audit.sh
 tools/language-lint.sh
 tools/test.sh
 tools/noopt.sh

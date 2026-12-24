@@ -2,7 +2,7 @@
 ## memory indices. Scatter visits lanes in increasing order (last writer wins).
 func shuffle*[N: static[int]; T: Lane](a, b: Pack[N, T]; order: array[N, int]): Pack[N, T] {.inline.} =
   result = default(Pack[N, T])
-  for i in 0 ..< N:
+  for i in laneIndices(0, N):
     let j = order[i]
     if j >= 0 and j < N: result.data[i] = a.data[j]
     elif j >= N and j < 2 * N: result.data[i] = b.data[j-N]
@@ -13,7 +13,7 @@ func swizzle*[N: static[int]; T: Lane](a: Pack[N, T]; order: array[N, int]): Pac
 func zip*[N: static[int]; T: Lane](a, b: Pack[N, T]): tuple[lo, hi: Pack[N, T]] {.inline.} =
   ## Split the interleaved sequence a0 b0 a1 b1 ... into two packs.
   var x = default(array[2, Pack[N, T]])
-  for i in 0 ..< N:
+  for i in laneIndices(0, N):
     x[(2*i) div N].data[(2*i) mod N] = a.data[i]
     x[(2*i+1) div N].data[(2*i+1) mod N] = b.data[i]
   return (lo: x[0], hi: x[1])
@@ -21,14 +21,14 @@ func zip*[N: static[int]; T: Lane](a, b: Pack[N, T]): tuple[lo, hi: Pack[N, T]] 
 func unzip*[N: static[int]; T: Lane](lo, hi: Pack[N, T]): tuple[a, b: Pack[N, T]] {.inline.} =
   let x = [lo, hi]
   result = (a: default(Pack[N, T]), b: default(Pack[N, T]))
-  for i in 0 ..< N:
+  for i in laneIndices(0, N):
     result.a.data[i] = x[(2*i) div N].data[(2*i) mod N]
     result.b.data[i] = x[(2*i+1) div N].data[(2*i+1) mod N]
 
 func compress*[N: static[int]; T: Lane](a: Pack[N, T]; m: Mask[N]): Pack[N, T] {.inline.} =
   result = default(Pack[N, T])
   var j = 0
-  for i in 0 ..< N:
+  for i in laneIndices(0, N):
     if m[i]:
       result.data[j] = a.data[i]
       inc j
@@ -36,19 +36,19 @@ func compress*[N: static[int]; T: Lane](a: Pack[N, T]; m: Mask[N]): Pack[N, T] {
 func expand*[N: static[int]; T: Lane](a: Pack[N, T]; m: Mask[N]): Pack[N, T] {.inline.} =
   result = default(Pack[N, T])
   var j = 0
-  for i in 0 ..< N:
+  for i in laneIndices(0, N):
     if m[i]:
       result.data[i] = a.data[j]
       inc j
 
 func gather*[N: static[int]; T: Lane](_: typedesc[Pack[N, T]]; xs: openArray[T]; indices: array[N, int]): Pack[N, T] {.inline.} =
   result = default(Pack[N, T])
-  for i in 0 ..< N: result.data[i] = xs[indices[i]]
+  for i in laneIndices(0, N): result.data[i] = xs[indices[i]]
 
 func scatter*[N: static[int]; T: Lane](xs: var openArray[T]; indices: array[N, int]; a: Pack[N, T]) {.inline.} =
   # `indices` can be a by-reference view of xs. Snapshot before writing.
   let original = indices
-  for i in 0 ..< N: xs[original[i]] = a.data[i]
+  for i in laneIndices(0, N): xs[original[i]] = a.data[i]
 
 func tryScatter*[N: static[int]; T: Lane](xs: var openArray[T]; indices: array[N, int]; a: Pack[N, T]): bool =
   ## Reject any invalid index before writing. Scatter snapshots aliased indices

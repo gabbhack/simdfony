@@ -31,7 +31,7 @@ func integral[T: SomeFloat](x: T; mode: RoundMode): T {.inline.} =
 template integralPack(op, mode: untyped) {.untyped.} =
   func op*[N: static[int]; T: SomeFloat](a: Pack[N, T]): Pack[N, T] {.inline.} =
     result = default(Pack[N, T])
-    for i in 0 ..< N: result.data[i] = integral(a.data[i], mode)
+    for i in laneIndices(0, N): result.data[i] = integral(a.data[i], mode)
 
 integralPack(floor, down)
 integralPack(ceil, up)

@@ -1,0 +1,21 @@
+name: SIMD mutation checks
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user clang
+          tools/bootstrap.sh
+          export PATH="$PWD/.tools/nimony/bin:$PWD/.tools/zig:$PATH"
+          tools/mutations.sh

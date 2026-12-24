@@ -146,6 +146,10 @@ Each of 36 files contains 16,404 data rows: 260 lengths (0–257, 1024,
 24 check controls. `bytes` and `offset` refer to one span. `gain` is loaded
 through a volatile read and equals one. Inputs keep every pass exact and
 bounded; alternate source and destination, except for the in-place update.
+A subsequent review added an untimed preflight, also in smoke mode: one
+pass per implementation with gain 3.25, non-unit factors and power-of-two
+divisors, checked against an independent single-element oracle before any
+CSV output. The timed inputs above did not change.
 Check both buffers and end sentinels outside timing. The trial order is
 [balanced](validation.md#paired-performance-profiles), with one warm-up and
 nine timed trials. CSV gives median and IQR. For absolute times take the

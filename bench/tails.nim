@@ -86,6 +86,42 @@ func run[op: static[Work]; id: static[int]](d: var openArray[float32];
     else: updateLoop(d, a, k)
   else: reference[op](d, a, b, c, k)
 
+# The timed feedback loops intentionally use identities to stay bounded.
+# Before timing, distinguish all operations with one exact dyadic pass, a
+# nonzero old destination and both full blocks and incomplete final blocks.
+func oracle(op: Work; old, a, b, c, gain: float32): float32 {.noinline.} =
+  case op
+  of copy: a
+  of addition: a + b
+  of scale: a * gain
+  of blend: a * gain + b
+  of product: a * b + c
+  of ratio: (a + b) / c
+  of update: old + a * gain
+
+proc preflight[op: static[Work]]() =
+  var a, b, c, d = default(array[52, float32])
+  let gain = 3.25'f32
+  for i in 0 ..< a.len:
+    a[i] = float32(i mod 7 + 1)
+    b[i] = float32(i mod 5 + 2)
+    c[i] = float32(1 shl (i mod 3 + 1))
+  for n in [3, 17, 32, 51]:
+    for id in 0 .. 2:
+      for i in 0 ..< d.len: d[i] = -float32(i+1)
+      template once(variant: untyped) {.untyped.} =
+        run[op, variant](d.toOpenArray(0,n-1), a.toOpenArray(0,n-1),
+          b.toOpenArray(0,n-1), c.toOpenArray(0,n-1), gain)
+      case id
+      of 0: once(0)
+      of 1: once(1)
+      else: once(2)
+      for i in 0 ..< d.len:
+        let old = -float32(i+1)
+        let want = if i < n: oracle(op, old, a[i], b[i], c[i], gain) else: old
+        if d[i] != want:
+          failedAssertImpl("tail preflight mismatch: " & $op & " variant " & $id)
+
 proc measure[op: static[Work]](n, shift: int) =
   var state = 0x9e3779b9'u32 xor uint32(n)
   let orders = trialOrders(state)
@@ -178,6 +214,13 @@ proc spanCost(d, a, b: openArray[float32]; label: string) =
       if trial != 0: samples[id][trial-1] = float64(elapsed)/float64(rounds)
   for i in 0 .. 2: report(label, "checks-" & $i, d.len*4, 0, rounds, samples[i])
 
+preflight[copy]()
+preflight[addition]()
+preflight[scale]()
+preflight[blend]()
+preflight[product]()
+preflight[ratio]()
+preflight[update]()
 echo "workload,variant,bytes,offset,passes,median_ns,iqr_ns"
 for n in [0, 1, 33, 1024]:
   var d = newSeq[float32](n)

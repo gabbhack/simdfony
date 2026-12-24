@@ -1,6 +1,7 @@
 ## Statically specialized kernels. Input and output of axpy must be disjoint
 ## or the same span. For a partially overlapping input take a copy first.
 import simdfony/[vectors, concepts]
+import simdfony/private/width
 import simdfony/private/accelerate
 when arkhamSse2: import simdfony/private/trusted/arkbytes
 elif nativeWords: import simdfony/private/trusted/wordbytes

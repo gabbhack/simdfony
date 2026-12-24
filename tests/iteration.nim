@@ -138,4 +138,23 @@ slices()
 expressions()
 rebinding()
 controlFlow()
+
+proc snapshot[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]) =
+  var current = V.iota
+  var seen = 0
+  for lane in current:
+    current = V.zero
+    assert int(lane) == seen
+    inc seen
+  assert seen == N
+  current = V.iota
+  seen = 0
+  for i, lane in current:
+    current = V.zero
+    assert i == seen and int(lane) == i
+    inc seen
+  assert seen == N
+
+snapshot(U8x16)
+snapshot(Pack[64, float64])
 echo "iteration ok"

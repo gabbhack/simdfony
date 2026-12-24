@@ -52,3 +52,12 @@ hook insertion on the pinned version. The strict bounds client uses
 Dynamic failures for full loads and stores are checked with `-d:noAssertions`.
 The checks do not certify arbitrary unchecked builds or prove zero allocations
 or zero machine-level copies. See [API preconditions](api.md) for user code.
+
+### Backend authors and value iteration
+
+All five generic kernels check `lanes(V) > 0` before entering the loop. Build
+with `-d:simdfonyCheckBackend` to additionally check the range of `firstTrue`
+(-1 or a lane index) and `countTrue` (0 through width) per block. These checks
+cannot establish whether a backend actually loads or stores the right data.
+`tools/imports.sh` checks qualified types in both orders of each public
+facade/vectors/blocks/dispatch pair.

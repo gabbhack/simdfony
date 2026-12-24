@@ -9,6 +9,7 @@ Packs and masks have value semantics;
   for 128/256/512 logical bits. `U8x32` is always 32 lanes, `U8s` is a build
   preference. `I` and `U` use 8/16/32/64-bit integers; `F` uses 32/64-bit floats.
   `V.lanes`, `V.zero`, `V.splat(k)`, `V.iota` (from zero), `v[i]`, `v.len`.
+  `items` and `pairs` iterate a snapshot, even if you reassign the pack during iteration.
   The dot notation uses Nim's ordinary call syntax: `V.splat(k)` is `splat(V,k)`.
 * `V.load(xs,i)` / `xs.store(i,v)` need a full pack at i, not vector alignment.
   `let (v, n) = V.loadPart(xs,i)` reads up to `V.lanes` elements, zero-filling

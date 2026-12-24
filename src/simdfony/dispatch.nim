@@ -1,6 +1,7 @@
 ## Explicit whole-kernel selection. An argument is a ceiling, not evidence
 ## that the caller may use an instruction set. Always cap it at the host.
 import simdfony/[vectors, kernels]
+import simdfony/private/width
 
 import simdfony/private/trusted/selection
 export SimdLevel, supported, detectSimd

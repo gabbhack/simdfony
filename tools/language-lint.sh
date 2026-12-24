@@ -45,3 +45,22 @@ for cc in gcc clang; do
   done
   echo "$cc: checked load/store with assertions disabled"
 done
+
+# Don't let a zero-width regression hang CI. Require the exact contract,
+# not just an abnormal exit or timeout.
+for mode in n c; do
+  for action in width count find; do
+    args=()
+    case $action in
+      width) expected='0 < width' ;;
+      count) expected='count <= width'; args=(-d:simdfonyCheckBackend) ;;
+      find) expected='index < width'; args=(-d:simdfonyCheckBackend) ;;
+    esac
+    exe="$tmp/$mode-$action"
+    "$n" "$mode" -d:release -d:noAssertions "${args[@]}" --silentMake --path:src \
+      --nimcache:"$exe.cache" -o:"$exe" tests/contracts/backend.nim
+    if timeout 5 "$exe" "$action" >"$exe.log" 2>&1 || ! grep -Fq "$expected" "$exe.log"; then
+      cat "$exe.log"; echo "Expected $expected in $mode $action" >&2; exit 1
+    fi
+  done
+done

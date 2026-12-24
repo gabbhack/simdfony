@@ -61,7 +61,9 @@ func len*[N: static[int]; T: Lane](v: Pack[N, T]): int {.inline.} =
 
 iterator items*[N: static[int]; T: Lane](v: Pack[N, T]): T =
   ## Read lanes in increasing index order, by value.
-  for i in 0 ..< N: yield v.data[i]
+  let snapshot = v
+  for i in 0 ..< N: yield snapshot.data[i]
 
 iterator pairs*[N: static[int]; T: Lane](v: Pack[N, T]): tuple[key: int, val: T] =
-  for i in 0 ..< N: yield (i, v.data[i])
+  let snapshot = v
+  for i in 0 ..< N: yield (i, snapshot.data[i])

@@ -1,9 +1,10 @@
 ## Generic range iterators must not borrow the caller's integer ordering.
-import simdfony, std/assertions
+import simdfony/multiversion, std/assertions
 
 func `<`(a, b: int): bool = false
 
 type V = Pack[5, int32]
+assert V.zero.eq(V.zero).countTrue == 5 and V.iota[4] == 4
 let input = [3'i32, 7, 11, 13, 17]
 let order = [2, 3, 4, 0, 1]
 var dest = [99'i32, 99, 99, 99, 99]
@@ -23,7 +24,19 @@ assert dest[1] == 11 and dest[3] == 17 and dest[4] == 11
 var sum = 0'i32
 for x in a: sum = sum + x
 assert sum == 51
+for _, x in a: sum = sum - x
+assert sum == 0
 assert not dest.tryScatter([0, 1, 2, 3, -1], V.zero)
 assert dest[0] == 13 and dest[3] == 17
 let halves = Pack[3, float32].splat(1'f32).toHalfBits
 assert halves[2] == 0x3c00'u16 and halves.fromHalfBits[2] == 1'f32
+
+# Exercise both the native array loop and a fixed pack with a partial tail.
+func scale(xs: var openArray[float32]; k: float32) {.simdLoop.} =
+  for i in 0 ..< xs.len: xs[i] = xs[i] * k
+
+var xs = [1'f32, 2'f32, 3'f32, 4'f32, 5'f32]
+scale(xs, 2'f32)
+assert xs[0] == 2'f32 and xs[4] == 10'f32, "simdLoop skipped lanes"
+scale(xs, 3'f32, simd128)
+assert xs[0] == 6'f32 and xs[4] == 30'f32, "capped simdLoop skipped lanes"

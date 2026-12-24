@@ -79,3 +79,11 @@ else:
   let callback = userloops.linear
 callback(data, 2'f32, 1'f32, simd128)
 assert data[0] == 23'f32 and data[1] == 39'f32
+
+# A default ceiling is still a parameter of the routine type. Keep the
+# documented adapter usable with a callback expecting the original signature.
+proc applyLinear(xs: var openArray[float32]; gain, bias: float32) =
+  userloops.linear(xs, gain, bias)
+let uncapped: proc(xs: var openArray[float32]; a, b: float32) = applyLinear
+uncapped(data, 2'f32, 1'f32)
+assert data[0] == 47'f32 and data[1] == 79'f32

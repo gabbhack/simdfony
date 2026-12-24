@@ -43,7 +43,7 @@ build() {
   # still gated at runtime; Fixed must not reach the variable-width body.
   for target in Scalable Fixed; do
     exe="build/$isa-vlprobe-$target"
-    "$n" c --cpu:"$cpu" --cc:"$PWD/build/$isa-cc" -d:simdfonyScalable -d:"simdfonyLoop$target" \
+    "$n" c --cpu:"$cpu" --cc:"$PWD/build/$isa-cc" -d:simdfonyScalable -d:simdfonyScalarTail -d:"simdfonyLoop$target" \
       --silentMake --path:src --nimcache:"$exe.cache" -d:release -o:"$exe" tests/vlprobe.nim
     if [[ $target == Scalable ]]; then
       "$objdump" -t "$exe" >"$exe.symbols"

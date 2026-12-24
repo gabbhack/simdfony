@@ -14,6 +14,7 @@ $1 == "(at" && $2 ~ /^Pack\./ && instance {
 }
 $1 ~ /^\(call/ && $2 ~ /^loopRead\./ { reads[owner] = 1 }
 $1 ~ /^\(call/ && $2 ~ /^laneIndices\./ { lanes[owner] = 1 }
+$1 ~ /^\(call/ && $2 ~ /^tailStart\./ { suffix[owner] = 1 }
 owner ~ /^blend\./ && $1 == "(ranges" { split($2, level, "."); arm = level[1] }
 owner ~ /^blend\./ && $1 ~ /^\(call/ && $2 ~ /^tmp\./ {
   calls[arm] = $2
@@ -37,6 +38,8 @@ END {
       fail("missing blend " a " -> Pack[" expected[a] "]")
     else if (plan == "Array" ? (!lanes[fn] || reads[fn]) : !reads[fn])
       fail("wrong blend body for " a)
+    else if ((tail == "Scalar" && plan == "Fixed") ? (!suffix[fn] || !lanes[fn]) : suffix[fn])
+      fail("wrong blend tail for " a)
   }
   for (a in calls) if (!(a in expected)) fail("unexpected blend call: " a)
   exit failed+0

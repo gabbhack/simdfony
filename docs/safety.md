@@ -67,8 +67,12 @@ facade/vectors/blocks/dispatch pair.
 `tools/api.sh` compares the default `nimony check` interface against
 `tools/audit/api.txt`. The NIF reader keeps the declaring module, declaration
 kind, type variables, parameters, passing modes, return types and type shapes.
-It reads export statements from parsed NIF because those edges disappear from
-semantic NIF. It also tracks the three selection symbols exported by dispatch.
+It reads resolved `export`, `fromexport` and `exportexcept` edges from the
+compiler's semantic indices, using paths relative to `src` and sorted name
+lists. The inventory includes global and thread-local bindings, private
+concepts in public modules (including inherited requirements), and the three
+selection declarations exposed by dispatch. A compiled fixture checks the
+reader against conditional exclusions, concept inheritance and globals.
 After reviewing an intentional difference, use `tools/api.sh --list > /tmp/api`
 and copy the reviewed snapshot into the tree. Recheck after compiler upgrades:
 concrete generic instantiation keys are compiler-specific. This inventory isn't

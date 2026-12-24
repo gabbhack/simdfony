@@ -64,3 +64,28 @@ for mode in n c; do
     fi
   done
 done
+
+# A late store failure is not an entry check. Reject before the callback,
+# even when the predicate would reject nothing and scratch would stay unused.
+for mode in n c; do
+  exe="$tmp/$mode-lengths"
+  "$n" "$mode" -d:release -d:noAssertions --silentMake --path:src \
+    --nimcache:"$exe.cache" -o:"$exe" tests/contracts/collectionLengths.nim
+  for action in map partition; do
+    "$exe" "$action" equal >"$exe.log"
+    grep -qx callback "$exe.log"
+    grep -qx finished "$exe.log"
+    if [[ $action == map ]]; then
+      expected='source == destination'; sizes=(short long)
+    else
+      expected='length <= capacity'; sizes=(short)
+    fi
+    for size in "${sizes[@]}"; do
+      if "$exe" "$action" "$size" >"$exe.log" 2>&1 || grep -qx callback "$exe.log" ||
+          ! grep -Fq "$expected" "$exe.log"; then
+        cat "$exe.log"; echo "Expected entry failure for $mode $action $size" >&2; exit 1
+      fi
+    done
+  done
+  echo "$mode: collection lengths checked before callbacks"
+done

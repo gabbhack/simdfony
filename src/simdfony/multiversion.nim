@@ -1,10 +1,13 @@
 ## Opt in to compiler-driven specialization of user-defined kernels.
-# Import directly: a second re-export through simdfony makes qualified Lane
-# ambiguous for clients importing both facades on the pinned compiler.
 import simdfony/[vectors, concepts, kernels, blocks, half, dispatch]
 import simdfony/private/accelerate
-import simdfony/private/trusted/loopops
-export vectors, concepts, kernels, blocks, half, dispatch
+import simdfony/private/trusted/[loopops, selection]
+
+# Export from the defining modules: diamond re-exports make qualified
+# Lane and SimdLevel ambiguous on the pinned Nimony.
+export vectors, concepts, kernels, blocks, half
+export dispatch.findByte, dispatch.countByte, dispatch.isAscii, dispatch.dot, dispatch.axpy
+export selection.SimdLevel, selection.detectSimd, selection.supported
 
 template simdKernel*(lane, V, body: untyped) {.plugin: "private/expandkernels".}
 

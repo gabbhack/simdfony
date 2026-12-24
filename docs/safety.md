@@ -118,3 +118,8 @@ requirements still apply. In particular AVX-512BW does **not** imply VBMI2.
 `tools/compaction.sh` checks x86 lowering, host results and baseline musl
 execution on older virtual CPUs. `tools/scalable.sh` covers additional VLs.
 These are correctness and instruction checks, not throughput guarantees.
+
+For AVX-512BW without VBMI2, `tools/compaction.sh` also compiles a test-only
+CPU profile with marker writes in place of hardware calls. This exercises the
+actual Nimony dispatch for all four lane sizes on a baseline machine. It
+complements (but does not replace) hardware runs and instruction checks.

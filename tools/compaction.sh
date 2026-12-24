@@ -29,3 +29,15 @@ check qemu64,-ssse3 portable
 check Nehalem ssse3
 check Haswell-noTSX avx2
 check Haswell-noTSX,-popcnt ssse3
+
+# QEMU need not emulate AVX-512. Supply a BW-only profile to the real
+# dispatcher and replace the instruction helpers with observable test doubles.
+cat >build/compact-bw-cc <<'SH'
+#!/bin/sh
+exec gcc -include "$(dirname "$0")/../tests/contracts/noVbmi2.h" "$@"
+SH
+chmod +x build/compact-bw-cc
+exe="$PWD/build/compact-bw"
+"${NIMONY:-nimony}" c --cc:"$PWD/build/compact-bw-cc" --path:src --silentMake \
+  --nimcache:"$exe.cache" -d:release -o:"$exe" tests/contracts/noVbmi2.nim
+"$exe"

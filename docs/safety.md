@@ -152,6 +152,9 @@ returns a zero-padded value and can dispatch independently per value.
 `tools/compaction.sh` additionally traces the actual shuffle instruction PCs
 in a single-shape `U8x64` probe, with positive and negative checks on four
 virtual CPUs. The probe never infers execution from CPUID output alone.
+The synthetic x86 client also counts calls to the feature reader and the
+whole-span filter: zero of either below 64 bytes, one query and at most one
+kernel entry even for 1025 bytes. This checks dispatch, not ISA execution.
 
 
 ### Generated loop inputs

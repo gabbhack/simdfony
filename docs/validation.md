@@ -23,6 +23,7 @@ the expected diagnostic fails the check. The original source is never edited.
 | Allocate a temporary sequence | Allocator hook |
 | Require AVX in addition to SSSE3 to shuffle | Nehalem profile under QEMU |
 | Skip the SSSE3 leaf with correct CPUID | Missing executed shuffle PC in the Nehalem probe |
+| Skip the VBMI2 span kernel at exactly 64 bytes | Whole-span call counter with simulated features |
 | Infer VBMI2 from AVX-512BW | Raw CPUID decoder fixture without VBMI2 |
 | Scalarize full search blocks but keep a SIMD tail | Assembly loop check |
 | Truncate `single` or remove the tail of `four` (two mutants) | Per-key smoke checks |

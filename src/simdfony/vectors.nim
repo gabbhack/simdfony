@@ -1,6 +1,7 @@
 ## Fixed logical packs. Lane zero is always the element at the lowest address.
 ## N is the number of lanes (1..64), never a byte count. default is all-zero.
 import std/[math, assertions]
+from simdfony/private/lanes import laneIndices
 import simdfony/private/[accelerate, bitcount]
 when nativeWords: import simdfony/private/wordbytes
 when arkhamSse2: import simdfony/private/arkbytes

@@ -1,16 +1,16 @@
 func reduceAddOrdered*[N: static[int]; T: Lane](x: Pack[N, T]): T {.inline.} =
   result = x.data[0]
-  for i in 1 ..< N:
+  for i in laneIndices(1, N):
     result = laneAdd(result, x.data[i])
 
 func reduceAdd*[N: static[int]; T: Lane](x: Pack[N, T]): T {.inline.} = reduceAddOrdered(x)
 func reduceMin*[N: static[int]; T: Lane](x: Pack[N, T]): T {.inline.} =
   result = x.data[0]
-  for i in 1 ..< N:
+  for i in laneIndices(1, N):
     if laneLt(x.data[i], result): result = x.data[i]
 func reduceMax*[N: static[int]; T: Lane](x: Pack[N, T]): T {.inline.} =
   result = x.data[0]
-  for i in 1 ..< N:
+  for i in laneIndices(1, N):
     if laneLt(result, x.data[i]): result = x.data[i]
 func mulAdd*[N: static[int]; T: Lane](a, b, c: Pack[N, T]): Pack[N, T] {.inline.} = a * b + c
 
@@ -19,7 +19,7 @@ func mulAdd*[N: static[int]; T: Lane](a, b, c: Pack[N, T]): Pack[N, T] {.inline.
 func roundedProduct[T: SomeFloat](x, y: T): T {.noinline.} = laneMul(x, y)
 func mulAddSeparate*[N: static[int]; T: SomeFloat](a, b, c: Pack[N, T]): Pack[N, T] {.inline.} =
   result = default(Pack[N, T])
-  for i in 0 ..< N: result.data[i] = laneAdd(roundedProduct(a.data[i], b.data[i]), c.data[i])
+  for i in laneIndices(0, N): result.data[i] = laneAdd(roundedProduct(a.data[i], b.data[i]), c.data[i])
 
 func min*[N: static[int]; T: Lane](a, b: Pack[N, T]): Pack[N, T] {.inline.} = select(lt(b, a), b, a)
 func max*[N: static[int]; T: Lane](a, b: Pack[N, T]): Pack[N, T] {.inline.} = select(gt(b, a), b, a)
@@ -27,7 +27,7 @@ func clamp*[N: static[int]; T: Lane](x, lo, hi: Pack[N, T]): Pack[N, T] {.inline
 
 func satAdd*[N: static[int]; T: SomeInteger](a, b: Pack[N, T]): Pack[N, T] {.inline.} =
   result = a + b
-  for i in 0 ..< N:
+  for i in laneIndices(0, N):
     when T is SomeSignedInt:
       if laneLt(b.data[i], T(0)) and laneLt(a.data[i], result.data[i]): result.data[i] = low(T)
       elif laneLt(T(0), b.data[i]) and laneLt(result.data[i], a.data[i]): result.data[i] = high(T)
@@ -36,7 +36,7 @@ func satAdd*[N: static[int]; T: SomeInteger](a, b: Pack[N, T]): Pack[N, T] {.inl
 
 func satSub*[N: static[int]; T: SomeInteger](a, b: Pack[N, T]): Pack[N, T] {.inline.} =
   result = a - b
-  for i in 0 ..< N:
+  for i in laneIndices(0, N):
     when T is SomeSignedInt:
       if laneLt(T(0), b.data[i]) and laneLt(a.data[i], result.data[i]): result.data[i] = low(T)
       elif laneLt(b.data[i], T(0)) and laneLt(result.data[i], a.data[i]): result.data[i] = high(T)
@@ -46,14 +46,14 @@ func satSub*[N: static[int]; T: SomeInteger](a, b: Pack[N, T]): Pack[N, T] {.inl
 func `shl`*[N: static[int]; T: SomeInteger](a: Pack[N, T]; n: int): Pack[N, T] {.inline.} =
   let shift = n and (8 * sizeof(T) - 1)
   result = default(Pack[N, T])
-  for i in 0 ..< N: result.data[i] = cast[T](cast[uint64](a.data[i]) shl shift)
+  for i in laneIndices(0, N): result.data[i] = cast[T](cast[uint64](a.data[i]) shl shift)
 
 func laneShr[T: SomeInteger](x: T; n: int): T {.inline, untyped.} = system.`shr`(x, n)
 
 func `shr`*[N: static[int]; T: SomeInteger](a: Pack[N, T]; n: int): Pack[N, T] {.inline.} =
   let shift = n and (8 * sizeof(T) - 1)
   result = default(Pack[N, T])
-  for i in 0 ..< N: result.data[i] = laneShr(a.data[i], shift)
+  for i in laneIndices(0, N): result.data[i] = laneShr(a.data[i], shift)
 
 func rotateLeft*[N: static[int]; T: SomeUnsignedInt](a: Pack[N, T]; n: int): Pack[N, T] {.inline.} =
   let shift = n and (8 * sizeof(T) - 1)
@@ -65,7 +65,7 @@ func rotateRight*[N: static[int]; T: SomeUnsignedInt](a: Pack[N, T]; n: int): Pa
 func convert*[N: static[int]; T, U: Lane](_: typedesc[Pack[N, U]]; x: Pack[N, T]): Pack[N, U] {.inline.} =
   ## Like U(x) on each lane. Inputs must be representable by U.
   result = default(Pack[N, U])
-  for i in 0 ..< N:
+  for i in laneIndices(0, N):
     when defined(nimNativeBackend) and defined(amd64) and T is SomeFloat and U is uint64:
       # Arkham uses a signed conversion. Above 2^63, subtract that exact
       # power of two in floating point before restoring the high bit.

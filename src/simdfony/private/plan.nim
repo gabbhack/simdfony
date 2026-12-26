@@ -155,37 +155,47 @@ func chooseFilter*(build: BuildFacts; cpu: CpuFacts; exec: Execution;
 
 func needsF32Probe*(build: BuildFacts; exec: Execution; length: int;
                     op: F32Op = f32OpAxpy): bool {.inline.} =
-  discard op
   if build.scalarOnly or exec == reference or length <= 0:
     return false
-  if build.canProbeSve and allowsScalable(exec) and length >= f32MinSve:
-    return true
-  if build.canProbeX86:
-    if allows512(exec) and length >= f32Min16:
+  if build.backend == backendNative:
+    return false
+  case op
+  of f32OpAxpy, f32OpDotFast:
+    if build.canProbeSve and allowsScalable(exec) and length >= f32MinSve:
       return true
-    if allows256(exec) and length >= f32Min8:
-      return true
+    if build.canProbeX86:
+      if allows512(exec) and length >= f32Min16:
+        return true
+      if allows256(exec) and length >= f32Min8:
+        return true
   false
 
 func chooseF32*(build: BuildFacts; cpu: CpuFacts; exec: Execution; length: int;
                 op: F32Op = f32OpAxpy): F32Path {.inline.} =
-  discard op
   if build.scalarOnly or exec == reference or length <= 0:
     return f32Plain
-  if allowsScalable(exec):
-    if build.canProbeSve and length >= f32MinSve and hasSve(cpu):
-      return f32Sve
-    if build.hasStaticRvv and length >= f32MinRvv:
-      return f32Rvv
-  if build.canProbeX86:
-    if allows512(exec) and length >= f32Min16 and hasAvx512Bw(cpu):
-      return f32Block16
-    if allows256(exec) and length >= f32Min8 and hasAvx2(cpu):
-      return f32Block8
-  if (build.hasSse2 or build.hasNeon or
-      (build.backend == backendNative and build.arch == archAmd64)) and length >= f32Min4:
-    return f32Block4
-  f32Plain
+  if build.backend == backendNative:
+    # §6.3 & §10.3.5: on native amd64, Shoggoth auto-vectorizes the indexed
+    # loop with 2x unrolling (and 2 accumulators for dotFast), outperforming
+    # explicit 128-bit Float128 control kernels across 1024..65536 elements.
+    case op
+    of f32OpAxpy, f32OpDotFast:
+      return f32Plain
+  case op
+  of f32OpAxpy, f32OpDotFast:
+    if allowsScalable(exec):
+      if build.canProbeSve and length >= f32MinSve and hasSve(cpu):
+        return f32Sve
+      if build.hasStaticRvv and length >= f32MinRvv:
+        return f32Rvv
+    if build.canProbeX86:
+      if allows512(exec) and length >= f32Min16 and hasAvx512Bw(cpu):
+        return f32Block16
+      if allows256(exec) and length >= f32Min8 and hasAvx2(cpu):
+        return f32Block8
+    if (build.hasSse2 or build.hasNeon) and length >= f32Min4:
+      return f32Block4
+    f32Plain
 
 # --- Map plan (simdLoop) ---
 

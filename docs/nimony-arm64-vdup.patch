@@ -1,0 +1,39 @@
+diff --git a/src/arkham/risc/value.nim b/src/arkham/risc/value.nim
+index aebda8c6..9c346673 100644
+--- a/src/arkham/risc/value.nim
++++ b/src/arkham/risc/value.nim
+@@ -4719,6 +4719,9 @@ when declared(FldrqOp):
+     of VdupOp:
+       let bits = g.vecLaneBits(argCurs[1])
+       var fv = dontCare
++      # Materialize literals at lane width: dup .4s copies the low word,
++      # it does not convert an f64 to f32.
++      fv.typ = AsmSlot(cls: AFloat, size: bits div 8, align: bits div 8)
+       g.emitFValue(argCurs[0], fv)
+       if dest.kind != InFReg:
+         dest = g.takeFTmp(Vec128Slot)
+diff --git a/tests/native/arkham/a64_vec_instr.c.nif b/tests/native/arkham/a64_vec_instr.c.nif
+index f61b6531..b4283b84 100644
+--- a/tests/native/arkham/a64_vec_instr.c.nif
++++ b/tests/native/arkham/a64_vec_instr.c.nif
+@@ -1,5 +1,5 @@
+ (.nif27)
+-(.indexat 2472           )
++(.indexat 2989           )
+ (stmts
+  (proc :exit.0
+   (params
+@@ -154,4 +154,12 @@
+      (i 64)
+      (sub
+       (f 64)sum.0 100.0)))
++   (var :words.0 . (array (u 32) 4) .)
++   (var :single.0 . (f 128) (instr vdup.0 (suf 3.25 "f32") 32))
++   (instr fstrq.0 (addr (at words.0 0)) 0 single.0)
++   (var :singleBits.0 . (u 32) (suf 1078984704u "u32"))
++   (if (elif (neq (at words.0 0) singleBits.0) (stmts (call exit.0 1))))
++   (if (elif (neq (at words.0 1) singleBits.0) (stmts (call exit.0 2))))
++   (if (elif (neq (at words.0 2) singleBits.0) (stmts (call exit.0 3))))
++   (if (elif (neq (at words.0 3) singleBits.0) (stmts (call exit.0 4))))
+    (call exit.0 (conv (i 32) r.0)))))(.index)
+\ No newline at end of file

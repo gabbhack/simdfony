@@ -1,15 +1,33 @@
-#ifndef SIMDFONY_LOOPOPS_H
-#define SIMDFONY_LOOPOPS_H
-#include "scalable.h"
+#ifndef SIMDFONY_V2_LOOPOPS_H
+#define SIMDFONY_V2_LOOPOPS_H
+#include <stddef.h>
+#include <stdint.h>
 
-/* The target applies to the whole generated loop, never to its dispatcher.
-   These macros consume the active count and value arguments once. */
+/* Scalable loop operations (SVE on AArch64 Linux, RVV on RISC-V with V+FP32).
+   The target applies to the whole generated loop, never to its dispatcher.
+   Sizeless C types remain strictly local inside the generated loop body. */
 #if defined(__aarch64__)
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC target("+sve")
+#ifndef __ARM_FEATURE_SVE_BITS
+#error "simdfonyScalable needs integrated GCC preprocessing to check -msve-vector-bits=scalable"
+#endif
+#endif
+#if defined(__ARM_FEATURE_SVE_BITS) && __ARM_FEATURE_SVE_BITS > 0
+#error "simdfonyScalable requires -msve-vector-bits=scalable"
+#endif
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
+
 #if defined(__clang__)
 #define SF_LOOP_TARGET "sve"
 #else
 #define SF_LOOP_TARGET "+sve"
 #endif
+#include <arm_sve.h>
+
 typedef svfloat32_t sf_lanes_f32;
 #define sf_loop_mask(n) svwhilelt_b32_u64(0, (n))
 static inline __attribute__((target(SF_LOOP_TARGET))) size_t sf_step(size_t left) {
@@ -24,8 +42,10 @@ static inline __attribute__((target(SF_LOOP_TARGET))) size_t sf_step(size_t left
 #define sf_times(n, a, b)   svmul_f32_x(sf_loop_mask(n), (a), (b))
 #define sf_ratio(n, a, b)   svdiv_f32_x(sf_loop_mask(n), (a), (b))
 #define sf_negate(n, a)     svneg_f32_x(sf_loop_mask(n), (a))
-#else
-/* RISC-V is statically targeted. The final vl may be smaller than VLMAX. */
+
+#elif defined(__riscv_vector) && __riscv_v_elen_fp >= 32
+#include <riscv_vector.h>
+
 typedef vfloat32m1_t sf_lanes_f32;
 #define sf_step(left)       __riscv_vsetvl_e32m1(left)
 #define sf_read(n, ptr)     __riscv_vle32_v_f32m1((ptr), (n))
@@ -36,5 +56,9 @@ typedef vfloat32m1_t sf_lanes_f32;
 #define sf_times(n, a, b)   __riscv_vfmul_vv_f32m1((a), (b), (n))
 #define sf_ratio(n, a, b)   __riscv_vfdiv_vv_f32m1((a), (b), (n))
 #define sf_negate(n, a)     __riscv_vfneg_v_f32m1((a), (n))
+
+#else
+#error "Use AArch64 Linux or RISC-V with V and FP32 enabled in the C compiler"
 #endif
+
 #endif

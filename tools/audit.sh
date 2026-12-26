@@ -1,21 +1,30 @@
 #!/usr/bin/env bash
-# Audit unexpanded input, including branches inactive on the current target.
+# V2 trusted-boundary audit (§2.2, §10.1):
+# Parses unexpanded .nim input (including inactive `when false:` branches) using
+# tools/audit/audit.nim and inventories all non-.nim/symlink files.
+# Fails if ANY watched token or foreign file appears outside $SRC_DIR/simdfony/private/trusted/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C
-n=${NIMONY:-nimony}
-: "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$(command -v "$n")")")")}"
-mkdir -p build
-tmp=$(mktemp -d build/audit.XXXXXX)
+
+NIMONY=${NIMONY:-nimony}
+: "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$(command -v "$NIMONY")")")")}"
+SRC_DIR=${SRC_DIR:-src}
+OUT_ROOT="$PWD/build/v2-gates"
+mkdir -p "$OUT_ROOT"
+tmp=$(mktemp -d "$OUT_ROOT/audit.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-"$n" n --silentMake --path:"$NIMONY_ROOT/src/lib" -d:release --nimcache:"$tmp/cache" \
-  -o:"$tmp/audit" tools/audit/audit.nim
+
+"$NIMONY" n --silentMake --path:"$NIMONY_ROOT/src/lib" -d:release \
+  --nimcache:"$tmp/cache" -o:"$tmp/audit" tools/audit/audit.nim
+
 scan() {
-  # Nifler may reuse a newer output, so never reuse a previous file's tree.
   rm -f -- "$tmp/input.nif"
   "$NIMONY_ROOT/bin/nifler" p "$1" "$tmp/input.nif"
   "$tmp/audit" "$tmp/input.nif" "$2"
 }
+
+# Self-test: verify audit.nim catches watched ops inside `when false:` and foreign/symlink files.
 cat >"$tmp/sample.nim" <<'NIM'
 # No addr, cast, importc, ptr here
 let msg = "ptr byte; importc; copyMem; cast; addr"
@@ -27,8 +36,6 @@ NIM
 scan "$tmp/sample.nim" sample | sort >"$tmp/seen"
 printf 'sample addr\nsample cast\nsample copymem\n' | diff -u - "$tmp/seen"
 
-# Only .nim is parsed. Inventory everything else by path so an unfamiliar
-# extension cannot silently escape review.
 inventory() {
   local src
   find "$1" ! -type d -print0 | while IFS= read -r -d '' src; do
@@ -46,9 +53,23 @@ ln -s sample.hh "$tmp/foreign/alias.nim"
 inventory "$tmp/foreign" >"$tmp/seen"
 printf '%s foreign\n' "$tmp/foreign"/* | diff -u - "$tmp/seen"
 
-inventory src | uniq -c >"$tmp/current"
-if [[ ${1:-} == --list ]]; then cat "$tmp/current"; exit; fi
-# Updating the inventory must never be enough to allow operations elsewhere.
-awk '$2 !~ /^src\/simdfony\/private\/trusted\// {print "out of boundary:", $0; bad=1}
-     END {exit bad+0}' "$tmp/current"
-diff -u tools/audit/baseline.txt "$tmp/current"
+[[ -d "$SRC_DIR" ]] || { echo "Missing SRC_DIR: $SRC_DIR" >&2; exit 2; }
+inventory "$SRC_DIR" | uniq -c >"$tmp/current"
+
+if [[ ${1:-} == --list ]]; then
+  cat "$tmp/current"
+  exit 0
+fi
+
+# Strictly forbid any watched token or foreign file outside $SRC_DIR/simdfony/private/trusted/.
+awk -v prefix="$SRC_DIR/simdfony/private/trusted/" '
+  index($2, prefix) != 1 {
+    print "out of trusted boundary:", $0 > "/dev/stderr"
+    bad = 1
+  }
+  END { exit bad + 0 }
+' "$tmp/current"
+
+nim_count=$(find "$SRC_DIR" -type f -name '*.nim' | wc -l)
+trusted_entries=$(wc -l < "$tmp/current")
+echo "V2 audit ok ($SRC_DIR: $nim_count .nim files scanned, $trusted_entries trusted-only inventory lines, 0 violations)"

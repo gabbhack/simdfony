@@ -1,8 +1,3 @@
-      6 src/simdfony/private/trusted/arkbytes.nim addr
-      2 src/simdfony/private/trusted/arkbytes.nim cast
-      4 src/simdfony/private/trusted/arkbytes.nim instruction
-      1 src/simdfony/private/trusted/arkbytes.nim magic
-      3 src/simdfony/private/trusted/arkbytes.nim ptr
       3 src/simdfony/private/trusted/bitcount.nim intrinsic
       8 src/simdfony/private/trusted/bits.nim cast
       1 src/simdfony/private/trusted/bytes.h foreign
@@ -10,59 +5,53 @@
       1 src/simdfony/private/trusted/bytes.nim header
       1 src/simdfony/private/trusted/bytes.nim importc
       2 src/simdfony/private/trusted/bytes.nim ptr
-      2 src/simdfony/private/trusted/capabilities.nim header
-      2 src/simdfony/private/trusted/capabilities.nim importc
+      1 src/simdfony/private/trusted/bytescan.h foreign
+     61 src/simdfony/private/trusted/bytescan.nim addr
+     43 src/simdfony/private/trusted/bytescan.nim cast
+     42 src/simdfony/private/trusted/bytescan.nim header
+     42 src/simdfony/private/trusted/bytescan.nim importc
+      1 src/simdfony/private/trusted/bytescan.nim passc
+    103 src/simdfony/private/trusted/bytescan.nim ptr
       1 src/simdfony/private/trusted/compact.h foreign
-     18 src/simdfony/private/trusted/compact.nim addr
-      6 src/simdfony/private/trusted/compact.nim header
-      6 src/simdfony/private/trusted/compact.nim importc
-     12 src/simdfony/private/trusted/compact.nim ptr
+      2 src/simdfony/private/trusted/compact.nim addr
+      1 src/simdfony/private/trusted/compact.nim header
+      1 src/simdfony/private/trusted/compact.nim importc
+      2 src/simdfony/private/trusted/compact.nim ptr
+      1 src/simdfony/private/trusted/f32ops.h foreign
+     37 src/simdfony/private/trusted/f32ops.nim addr
+      4 src/simdfony/private/trusted/f32ops.nim cast
+     14 src/simdfony/private/trusted/f32ops.nim header
+     14 src/simdfony/private/trusted/f32ops.nim importc
+      6 src/simdfony/private/trusted/f32ops.nim instruction
+      1 src/simdfony/private/trusted/f32ops.nim magic
+     34 src/simdfony/private/trusted/f32ops.nim ptr
+      4 src/simdfony/private/trusted/f32ops.nim uncheckedarray
       1 src/simdfony/private/trusted/filter.h foreign
-      1 src/simdfony/private/trusted/filter.nim addr
-      1 src/simdfony/private/trusted/filter.nim header
-      1 src/simdfony/private/trusted/filter.nim importc
-      1 src/simdfony/private/trusted/filter.nim ptr
+      6 src/simdfony/private/trusted/filter.nim addr
+      6 src/simdfony/private/trusted/filter.nim header
+      6 src/simdfony/private/trusted/filter.nim importc
+      6 src/simdfony/private/trusted/filter.nim ptr
       1 src/simdfony/private/trusted/half.h foreign
-      7 src/simdfony/private/trusted/halfblocks.nim addr
-      4 src/simdfony/private/trusted/halfblocks.nim header
-      4 src/simdfony/private/trusted/halfblocks.nim importc
-      7 src/simdfony/private/trusted/halfblocks.nim ptr
+     14 src/simdfony/private/trusted/halfblocks.nim addr
+      8 src/simdfony/private/trusted/halfblocks.nim header
+      8 src/simdfony/private/trusted/halfblocks.nim importc
+     14 src/simdfony/private/trusted/halfblocks.nim ptr
       1 src/simdfony/private/trusted/halfops.h foreign
       1 src/simdfony/private/trusted/loopops.h foreign
-      4 src/simdfony/private/trusted/loopops.nim addr
-      2 src/simdfony/private/trusted/loopops.nim cast
-      1 src/simdfony/private/trusted/loopops.nim cstring
-     11 src/simdfony/private/trusted/loopops.nim header
-     11 src/simdfony/private/trusted/loopops.nim importc
+      2 src/simdfony/private/trusted/loopops.nim addr
+      3 src/simdfony/private/trusted/loopops.nim cstring
+      1 src/simdfony/private/trusted/loopops.nim emit
+     13 src/simdfony/private/trusted/loopops.nim header
+     13 src/simdfony/private/trusted/loopops.nim importc
       4 src/simdfony/private/trusted/loopops.nim ptr
-      9 src/simdfony/private/trusted/native.nim addr
-      4 src/simdfony/private/trusted/native.nim cast
-      6 src/simdfony/private/trusted/native.nim instruction
-      1 src/simdfony/private/trusted/native.nim magic
-      6 src/simdfony/private/trusted/native.nim ptr
-      4 src/simdfony/private/trusted/native.nim uncheckedarray
-      1 src/simdfony/private/trusted/predicates.h foreign
-      2 src/simdfony/private/trusted/predicates.nim addr
-      1 src/simdfony/private/trusted/predicates.nim cstring
-      7 src/simdfony/private/trusted/predicates.nim header
-      7 src/simdfony/private/trusted/predicates.nim importc
-      4 src/simdfony/private/trusted/predicates.nim ptr
-      1 src/simdfony/private/trusted/scalable.h foreign
-      7 src/simdfony/private/trusted/scalable.nim addr
-      5 src/simdfony/private/trusted/scalable.nim header
-      5 src/simdfony/private/trusted/scalable.nim importc
-      5 src/simdfony/private/trusted/scalable.nim ptr
-      2 src/simdfony/private/trusted/selection.nim cstring
-      1 src/simdfony/private/trusted/selection.nim emit
-      2 src/simdfony/private/trusted/selection.nim header
-      2 src/simdfony/private/trusted/selection.nim importc
-      6 src/simdfony/private/trusted/storage.nim addr
-      3 src/simdfony/private/trusted/storage.nim copymem
-      1 src/simdfony/private/trusted/targets.h foreign
+      1 src/simdfony/private/trusted/looptargets.h foreign
+      1 src/simdfony/private/trusted/probe.h foreign
+      4 src/simdfony/private/trusted/probe.nim header
+      4 src/simdfony/private/trusted/probe.nim importc
+      2 src/simdfony/private/trusted/spans.nim addr
+      2 src/simdfony/private/trusted/spans.nim cast
+      8 src/simdfony/private/trusted/storage.nim addr
+      4 src/simdfony/private/trusted/storage.nim copymem
       1 src/simdfony/private/trusted/wordbytes.nim addr
       1 src/simdfony/private/trusted/wordbytes.nim cast
       1 src/simdfony/private/trusted/wordbytes.nim ptr
-      4 src/simdfony/private/trusted/x86calls.nim addr
-      4 src/simdfony/private/trusted/x86calls.nim header
-      4 src/simdfony/private/trusted/x86calls.nim importc
-      8 src/simdfony/private/trusted/x86calls.nim ptr

@@ -1,0 +1,502 @@
+#!/usr/bin/env bash
+# T0 compiler regression & profile verification runner (§3, §9.2 T0, §10.2, §11.2).
+#
+# Reports separately without masking failures:
+#   - Profile capabilities (V3 flag syntax, --fullCheck, no simdfonyArkhamSse2 on NEXT)
+#   - Native ARM64 (arm32literal, arm32openarray, arm32splat, diagnostic control, optional 30 clients)
+#   - C ARM64 (completely separate from native ARM64)
+#   - Native amd64 mul3 (mul3_plain, mul3_simdloop: baseline, V3, fixed/scalar, C control)
+#   - 8 combinations of bench/tails.nim (--with-tails)
+#   - PATCH-arm64 and PATCH-amd64 separately from unmodified NEXT
+#
+# Usage:
+#   tools/regressions.sh [--profile PIN|NEXT|PATCH-arm64|PATCH-amd64|all]
+#                           [--src src] [--with-arm-clients] [--with-tails]
+#                           [--strict]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source tools/env.sh
+
+PROFILES=()
+WITH_ARM_CLIENTS=0
+WITH_TAILS=0
+STRICT=0
+
+while (( $# > 0 )); do
+  case "$1" in
+    --profile)
+      shift
+      [[ $# -gt 0 ]] || { echo "Expected value after --profile" >&2; exit 2; }
+      if [[ $1 == all ]]; then
+        PROFILES=(PIN NEXT PATCH-arm64 PATCH-amd64)
+      else
+        PROFILES+=("$1")
+      fi
+      ;;
+    --profile=*)
+      val="${1#*=}"
+      if [[ $val == all ]]; then
+        PROFILES=(PIN NEXT PATCH-arm64 PATCH-amd64)
+      else
+        PROFILES+=("$val")
+      fi
+      ;;
+    --src)
+      shift
+      [[ $# -gt 0 ]] || { echo "Expected value after --src" >&2; exit 2; }
+      SIMDFONY_SRC="$1"
+      ;;
+    --src=*)
+      SIMDFONY_SRC="${1#*=}"
+      ;;
+    --with-arm-clients) WITH_ARM_CLIENTS=1 ;;
+    --with-tails) WITH_TAILS=1 ;;
+    --strict) STRICT=1 ;;
+    -h|--help)
+      sed -n '2,18p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+if (( ${#PROFILES[@]} == 0 )); then
+  PROFILES=(PIN NEXT PATCH-arm64 PATCH-amd64)
+fi
+
+v2_discover_tools
+v2_prepare_cc_wrappers
+
+TOTAL_PASS=0
+TOTAL_KNOWN_FAIL=0
+TOTAL_UNEXPECTED_PASS=0
+TOTAL_UNEXPECTED_FAIL=0
+TOTAL_SKIP=0
+SUMMARY_ROWS=()
+
+record() {
+  local profile=$1 section=$2 name=$3 status=$4 detail=$5
+  SUMMARY_ROWS+=("$(printf '%-11s | %-15s | %-28s | %-15s | %s' "$profile" "$section" "$name" "$status" "$detail")")
+  printf '[%s] %-15s %-28s %-15s %s\n' "$profile" "$section" "$name" "$status" "$detail"
+  case "$status" in
+    PASS) TOTAL_PASS=$((TOTAL_PASS + 1)) ;;
+    KNOWN-FAIL) TOTAL_KNOWN_FAIL=$((TOTAL_KNOWN_FAIL + 1)) ;;
+    UNEXPECTED-PASS) TOTAL_UNEXPECTED_PASS=$((TOTAL_UNEXPECTED_PASS + 1)) ;;
+    UNEXPECTED-FAIL) TOTAL_UNEXPECTED_FAIL=$((TOTAL_UNEXPECTED_FAIL + 1)) ;;
+    SKIP) TOTAL_SKIP=$((TOTAL_SKIP + 1)) ;;
+  esac
+}
+
+# Classify outcome against whether a documented blocker is expected for this exact case.
+# expected_outcome: "pass" or "known-fail:<substring-or-empty>"
+classify_and_record() {
+  local profile=$1 section=$2 name=$3 rc=$4 expected=$5 log_file=$6 note=$7
+  local matched_diag=0 diag_line=""
+  if [[ -f $log_file ]]; then
+    diag_line="$(grep -m1 -E 'Error|Assertion Failure|mismatch|unknown CPU|Operation' "$log_file" 2>/dev/null || tail -n 1 "$log_file" 2>/dev/null || true)"
+  fi
+
+  if [[ $expected == pass ]]; then
+    if (( rc == 0 )); then
+      record "$profile" "$section" "$name" "PASS" "$note"
+    else
+      record "$profile" "$section" "$name" "UNEXPECTED-FAIL" "rc=$rc ${diag_line:+(diag: $diag_line)}"
+    fi
+  else
+    local want_diag="${expected#known-fail:}"
+    if (( rc == 0 )); then
+      record "$profile" "$section" "$name" "UNEXPECTED-PASS" "known blocker passed! re-verify upstream ($note)"
+    else
+      if [[ -z $want_diag ]] || ([[ -f $log_file ]] && grep -Fq "$want_diag" "$log_file"); then
+        matched_diag=1
+      fi
+      if (( matched_diag )); then
+        record "$profile" "$section" "$name" "KNOWN-FAIL" "documented blocker: ${diag_line:-rc=$rc}"
+      else
+        record "$profile" "$section" "$name" "UNEXPECTED-FAIL" "failed with unexpected diagnostic (want '$want_diag'): ${diag_line:-rc=$rc}"
+      fi
+    fi
+  fi
+}
+
+# Build and run a single client under isolated cache.
+# Usage: run_case <section> <name> <backend> <target> <cc> <flags_tag> <src_file> <runner> <expected> [extra nimony args...]
+run_case() {
+  local section=$1 name=$2 backend=$3 target=$4 cc=$5 flags_tag=$6 src_file=$7 runner=$8 expected=$9
+  shift 9
+  v2_artifact_paths "$backend" "$target" "$cc" "$flags_tag" "$name"
+  rm -rf "$V2_CACHE" "$V2_EXE" "$V2_LOG"
+
+  local -a cmd=("$V2_NIMONY" "$backend" --silentMake "--path:$SIMDFONY_SRC" "--nimcache:$V2_CACHE" "-o:$V2_EXE")
+  if [[ $backend == c && $cc != native ]]; then
+    cmd+=("--cc:$cc")
+  fi
+  cmd+=("$@" "$src_file")
+
+  local rc=0
+  "${cmd[@]}" >"$V2_LOG" 2>&1 || rc=$?
+  if (( rc != 0 )); then
+    classify_and_record "$V2_PROFILE" "$section" "$name" "$rc" "$expected" "$V2_LOG" "compile"
+    return 0
+  fi
+
+  if [[ $runner == build-only ]]; then
+    classify_and_record "$V2_PROFILE" "$section" "$name" 0 "$expected" "$V2_LOG" "compiled (host lacks execution support)"
+    return 0
+  fi
+
+  if [[ -n $runner ]]; then
+    $runner "$V2_EXE" >>"$V2_LOG" 2>&1 || rc=$?
+  else
+    "$V2_EXE" >>"$V2_LOG" 2>&1 || rc=$?
+  fi
+  local out_tail
+  out_tail="$(tail -n 1 "$V2_LOG" 2>/dev/null || true)"
+  classify_and_record "$V2_PROFILE" "$section" "$name" "$rc" "$expected" "$V2_LOG" "${out_tail:-ok}"
+}
+
+check_profile_flags() {
+  local section="profile-flags"
+
+  # 1. Verify V3 flag syntax for this profile on a standalone client.
+  local v3_runner=""
+  if ! v2_host_supports_v3; then v3_runner="build-only"; fi
+  run_case "$section" "v3-flag-syntax" c amd64-v3 "$GCC" "release-v3" \
+    tests/t0/arm32literal.nim "$v3_runner" pass -d:release "${V2_V3_FLAGS[@]}"
+
+  # 2. On NEXT/PATCH-*, confirm legacy `--cpu:x86v3` is rejected (proving NEXT driver semantics).
+  if [[ $V2_PROFILE != PIN ]]; then
+    v2_artifact_paths c amd64-legacyv3 "$GCC" "reject-old-v3" "old-v3-flag"
+    rm -rf "$V2_CACHE" "$V2_EXE" "$V2_LOG"
+    local rc=0
+    if "$V2_NIMONY" c --silentMake --cpu:x86v3 "--nimcache:$V2_CACHE" "-o:$V2_EXE" \
+        tests/t0/arm32literal.nim >"$V2_LOG" 2>&1; then
+      record "$V2_PROFILE" "$section" "reject-old-cpu-x86v3" "UNEXPECTED-FAIL" "legacy --cpu:x86v3 unexpectedly accepted"
+    elif grep -Fq "unknown CPU: x86v3" "$V2_LOG"; then
+      record "$V2_PROFILE" "$section" "reject-old-cpu-x86v3" "PASS" "rejected with 'unknown CPU: x86v3'"
+    else
+      record "$V2_PROFILE" "$section" "reject-old-cpu-x86v3" "UNEXPECTED-FAIL" "unexpected error: $(tail -n 1 "$V2_LOG")"
+    fi
+  fi
+
+  # 3. Verify `check` (PIN) vs `check --fullCheck` (NEXT/PATCH).
+  v2_artifact_paths check host native "frontend-check" "arm32literal"
+  rm -rf "$V2_CACHE" "$V2_LOG"
+  local rc=0
+  v2_run_check "$V2_CACHE" tests/t0/arm32literal.nim >"$V2_LOG" 2>&1 || rc=$?
+  if (( V2_HAS_FULLCHECK )); then
+    classify_and_record "$V2_PROFILE" "$section" "check-fullCheck" "$rc" pass "$V2_LOG" "check --fullCheck ok"
+  else
+    classify_and_record "$V2_PROFILE" "$section" "check-plain" "$rc" pass "$V2_LOG" "check (no --fullCheck on PIN) ok"
+  fi
+
+  # 4. On NEXT/PATCH-*, if legacy src/ is selected, verify --fullCheck rejects late-pass errors (§3.0).
+  if (( V2_HAS_FULLCHECK )) && [[ $SIMDFONY_SRC == src && -f tests/moveOnlyBackend.nim ]]; then
+    v2_artifact_paths check host native "fullcheck-neg-copy" "moveOnlyBackend"
+    rm -rf "$V2_CACHE" "$V2_LOG"
+    if "$V2_NIMONY" check --fullCheck --silentMake "--path:$SIMDFONY_SRC" "--nimcache:$V2_CACHE" \
+        -d:simdfonyTestCopy tests/moveOnlyBackend.nim >"$V2_LOG" 2>&1; then
+      record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "UNEXPECTED-FAIL" "--fullCheck failed to reject =dup"
+    else
+      record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "PASS" "--fullCheck rejected =dup"
+    fi
+  fi
+
+  # 5. Confirm NEXT never requires simdfonyArkhamSse2.
+  if [[ $V2_PROFILE != PIN ]]; then
+    if [[ " ${NIMONY_EXTRA_FLAGS:-} " == *"simdfonyArkhamSse2"* ]]; then
+      record "$V2_PROFILE" "$section" "no-arkham-sse2" "UNEXPECTED-FAIL" "simdfonyArkhamSse2 must not be set on NEXT"
+    else
+      record "$V2_PROFILE" "$section" "no-arkham-sse2" "PASS" "not required or passed on $V2_PROFILE"
+    fi
+  fi
+}
+
+check_native_arm64() {
+  local section="native-arm64"
+  if [[ -z $QEMU_ARM || ! -x $QEMU_ARM ]]; then
+    record "$V2_PROFILE" "$section" "qemu-aarch64" "SKIP" "qemu-aarch64 not found"
+    return 0
+  fi
+
+  local lit_expect="pass" open_expect="pass" splat_expect="pass"
+  case "$V2_PROFILE" in
+    PIN)
+      lit_expect="pass"
+      open_expect="known-fail:T0 arm32openarray"
+      splat_expect="pass"
+      ;;
+    NEXT)
+      lit_expect="known-fail:T0 arm32literal"
+      open_expect="known-fail:T0 arm32openarray"
+      splat_expect="known-fail:T0 arm32splat"
+      ;;
+    PATCH-arm64)
+      lit_expect="pass"
+      open_expect="pass"
+      splat_expect="pass"
+      ;;
+    PATCH-amd64)
+      # PATCH-amd64 only patches x64 cmp; arm64 vdup remains blocked (§3.0).
+      lit_expect="known-fail:T0 arm32literal"
+      open_expect="known-fail:T0 arm32openarray"
+      splat_expect="known-fail:T0 arm32splat"
+      ;;
+  esac
+
+  unset SHOGGOTH_NO_VECTORIZE || true
+  run_case "$section" "arm32literal" n arm64 native "release" \
+    tests/t0/arm32literal.nim "$QEMU_ARM" "$lit_expect" -d:release --cpu:arm64
+
+  run_case "$section" "arm32openarray" n arm64 native "release" \
+    tests/t0/arm32openarray.nim "$QEMU_ARM" "$open_expect" -d:release --cpu:arm64
+
+  # Library splat regression client (works with src/simdfony/packs.nim).
+  local splat_ready=0
+  local -a splat_defs=()
+  if v2_src_uses_v2_layout "$SIMDFONY_SRC"; then
+    if [[ -f "$SIMDFONY_SRC/simdfony/packs.nim" ]]; then
+      splat_ready=1
+      splat_defs=(-d:simdfonyV2)
+    fi
+  elif [[ -f "$SIMDFONY_SRC/simdfony.nim" ]]; then
+    splat_ready=1
+  fi
+  if (( splat_ready )); then
+    run_case "$section" "arm32splat" n arm64 native "release" \
+      tests/t0/arm32splat.nim "$QEMU_ARM" "$splat_expect" -d:release --cpu:arm64 "${splat_defs[@]}"
+  else
+    record "$V2_PROFILE" "$section" "arm32splat" "SKIP" "$SIMDFONY_SRC/simdfony/packs.nim not present yet"
+  fi
+
+  # Diagnostic control: SHOGGOTH_NO_VECTORIZE=1 in an isolated cache.
+  # Reported separately; never masks primary native-arm64 failures (§3.1, §11.2).
+  SHOGGOTH_NO_VECTORIZE=1 run_case "arm64-diag" "arm32literal-novec" n arm64 native "release-novec" \
+    tests/t0/arm32literal.nim "$QEMU_ARM" pass -d:release --cpu:arm64
+  SHOGGOTH_NO_VECTORIZE=1 run_case "arm64-diag" "arm32openarray-novec" n arm64 native "release-novec" \
+    tests/t0/arm32openarray.nim "$QEMU_ARM" pass -d:release --cpu:arm64
+  unset SHOGGOTH_NO_VECTORIZE || true
+
+  # Optional full 30-client native ARM64 sweep (§3.1, §11.2) without stopping on first failure.
+  if (( WITH_ARM_CLIENTS )); then
+    if [[ $SIMDFONY_SRC != src ]]; then
+      record "$V2_PROFILE" "$section" "arm64-30-clients" "SKIP" "30 legacy clients require --src src (current: $SIMDFONY_SRC)"
+    else
+      # shellcheck source=tools/cases.sh
+      source tools/cases.sh
+      local t passed=0 failed=0 failed_list=""
+      for t in "${test_cases[@]}"; do
+        v2_artifact_paths n arm64 native "release-clients" "client-$t"
+        rm -rf "$V2_CACHE" "$V2_EXE" "$V2_LOG"
+        if "$V2_NIMONY" n -d:release --cpu:arm64 --path:src --silentMake \
+            "--nimcache:$V2_CACHE" "-o:$V2_EXE" "tests/$t.nim" >"$V2_LOG" 2>&1 && \
+           "$QEMU_ARM" "$V2_EXE" >>"$V2_LOG" 2>&1; then
+          passed=$((passed + 1))
+        else
+          failed=$((failed + 1))
+          failed_list+="${failed_list:+,}$t"
+        fi
+      done
+      local total=${#test_cases[@]}
+      if (( failed == 0 )); then
+        if [[ $V2_PROFILE == NEXT || $V2_PROFILE == PATCH-amd64 ]]; then
+          record "$V2_PROFILE" "$section" "arm64-clients" "UNEXPECTED-PASS" "$passed/$total passed"
+        else
+          record "$V2_PROFILE" "$section" "arm64-clients" "PASS" "$passed/$total passed"
+        fi
+      else
+        if [[ $V2_PROFILE == NEXT || $V2_PROFILE == PATCH-amd64 ]]; then
+          record "$V2_PROFILE" "$section" "arm64-clients" "KNOWN-FAIL" "$passed/$total passed; failed=[$failed_list]"
+        else
+          record "$V2_PROFILE" "$section" "arm64-clients" "UNEXPECTED-FAIL" "$passed/$total passed; failed=[$failed_list]"
+        fi
+      fi
+    fi
+  fi
+}
+
+check_c_arm64() {
+  local section="c-arm64"
+  if [[ -z $ZIG || ! -x $ZIG || -z $QEMU_ARM || ! -x $QEMU_ARM ]]; then
+    record "$V2_PROFILE" "$section" "toolchain" "SKIP" "zig or qemu-aarch64 not found"
+    return 0
+  fi
+
+  run_case "$section" "arm32literal" c arm64 "$V2_ARM64_CC" "release" \
+    tests/t0/arm32literal.nim "$QEMU_ARM" pass -d:release --cpu:arm64
+
+  run_case "$section" "arm32openarray" c arm64 "$V2_ARM64_CC" "release" \
+    tests/t0/arm32openarray.nim "$QEMU_ARM" pass -d:release --cpu:arm64
+
+  run_case "$section" "mul3_plain" c arm64 "$V2_ARM64_CC" "release" \
+    tests/t0/mul3_plain.nim "$QEMU_ARM" pass -d:release --cpu:arm64
+
+  local splat_ready=0
+  local -a splat_defs=()
+  if v2_src_uses_v2_layout "$SIMDFONY_SRC"; then
+    if [[ -f "$SIMDFONY_SRC/simdfony/packs.nim" ]]; then
+      splat_ready=1; splat_defs=(-d:simdfonyV2)
+    fi
+  elif [[ -f "$SIMDFONY_SRC/simdfony.nim" ]]; then
+    splat_ready=1
+  fi
+  if (( splat_ready )); then
+    run_case "$section" "arm32splat" c arm64 "$V2_ARM64_CC" "release" \
+      tests/t0/arm32splat.nim "$QEMU_ARM" pass -d:release --cpu:arm64 "${splat_defs[@]}"
+  else
+    record "$V2_PROFILE" "$section" "arm32splat" "SKIP" "$SIMDFONY_SRC/simdfony/packs.nim not present yet"
+  fi
+}
+
+check_mul3_amd64() {
+  local section="mul3-amd64"
+  local mul3_expect="pass"
+  case "$V2_PROFILE" in
+    PIN|PATCH-amd64) mul3_expect="pass" ;;
+    NEXT|PATCH-arm64) mul3_expect="known-fail:Operation 'cmp' requires compatible types" ;;
+  esac
+
+  local v3_runner=""
+  if ! v2_host_supports_v3; then v3_runner="build-only"; fi
+
+  # 1. Standalone mul3_plain: native baseline, native V3, and C baseline control.
+  unset SHOGGOTH_NO_VECTORIZE || true
+  run_case "$section" "mul3_plain-n-base" n amd64 native "release" \
+    tests/t0/mul3_plain.nim "" "$mul3_expect" -d:release
+
+  run_case "$section" "mul3_plain-n-v3" n amd64-v3 native "release-v3" \
+    tests/t0/mul3_plain.nim "$v3_runner" "$mul3_expect" -d:release "${V2_V3_FLAGS[@]}"
+
+  run_case "$section" "mul3_plain-c-base" c amd64 "$GCC" "release" \
+    tests/t0/mul3_plain.nim "" pass -d:release
+
+  # Diagnostic control for mul3_plain on native amd64.
+  SHOGGOTH_NO_VECTORIZE=1 run_case "mul3-diag" "mul3_plain-n-novec" n amd64 native "release-novec" \
+    tests/t0/mul3_plain.nim "" pass -d:release
+  unset SHOGGOTH_NO_VECTORIZE || true
+
+  # 2. Library mul3_simdloop: auto baseline, auto V3, fixed, scalar, C control.
+  local loop_ready=0
+  local -a loop_defs=()
+  if v2_src_uses_v2_layout "$SIMDFONY_SRC"; then
+    if [[ -f "$SIMDFONY_SRC/simdfony/loops.nim" ]]; then
+      loop_ready=1; loop_defs=(-d:simdfonyV2)
+    fi
+  elif [[ -f "$SIMDFONY_SRC/simdfony/multiversion.nim" ]]; then
+    loop_ready=1
+  fi
+
+  if (( loop_ready )); then
+    run_case "$section" "mul3_simdloop-n-auto" n amd64 native "release-auto" \
+      tests/t0/mul3_simdloop.nim "" "$mul3_expect" -d:release "${loop_defs[@]}"
+
+    run_case "$section" "mul3_simdloop-n-v3" n amd64-v3 native "release-v3-auto" \
+      tests/t0/mul3_simdloop.nim "$v3_runner" "$mul3_expect" -d:release "${V2_V3_FLAGS[@]}" "${loop_defs[@]}"
+
+    # Non-array controls on baseline amd64 (§3.3):
+    # On V2, -d:simdfonyNextAmd64Policy routes 3-read-slice forms conservatively to
+    # Pack[1]+Pack[4] padded blocks with zero indexed loop body (passes on unpatched NEXT!).
+    if v2_src_uses_v2_layout "$SIMDFONY_SRC"; then
+      run_case "$section" "mul3_simdloop-n-nextpol" n amd64 native "release-nextpol" \
+        tests/t0/mul3_simdloop.nim "" pass -d:release -d:simdfonyNextAmd64Policy "${loop_defs[@]}"
+      run_case "$section" "mul3_simdloop-n-scalar" n amd64 native "release-scalar" \
+        tests/t0/mul3_simdloop.nim "" "$mul3_expect" -d:release -d:simdfonyLoopScalar "${loop_defs[@]}"
+    elif [[ $SIMDFONY_SRC == src ]]; then
+      run_case "$section" "mul3_simdloop-n-fixed" n amd64 native "release-fixed" \
+        tests/t0/mul3_simdloop.nim "" pass -d:release -d:simdfonyLoopFixed "${loop_defs[@]}"
+      run_case "$section" "mul3_simdloop-n-scalar" n amd64 native "release-scalar" \
+        tests/t0/mul3_simdloop.nim "" pass -d:release -d:simdfonyLoopScalar "${loop_defs[@]}"
+    fi
+
+    run_case "$section" "mul3_simdloop-c-base" c amd64 "$GCC" "release-auto" \
+      tests/t0/mul3_simdloop.nim "" pass -d:release "${loop_defs[@]}"
+  else
+    record "$V2_PROFILE" "$section" "mul3_simdloop" "SKIP" "$SIMDFONY_SRC/simdfony/loops.nim not present yet"
+  fi
+}
+
+check_tails_matrix() {
+  local section="tails-8x"
+  if (( ! WITH_TAILS )); then
+    return 0
+  fi
+  if [[ $SIMDFONY_SRC != src || ! -f bench/tails.nim ]]; then
+    record "$V2_PROFILE" "$section" "bench-tails" "SKIP" "bench/tails.nim requires --src src (current: $SIMDFONY_SRC)"
+    return 0
+  fi
+
+  local tails_expect="pass"
+  case "$V2_PROFILE" in
+    PIN|PATCH-amd64) tails_expect="pass" ;;
+    NEXT|PATCH-arm64) tails_expect="known-fail:Operation 'cmp' requires compatible types" ;;
+  esac
+
+  unset SHOGGOTH_NO_VECTORIZE || true
+  local plan tail
+  for plan in auto array fixed scalar; do
+    for tail in padded scalar; do
+      local -a extra=(-d:release -d:profileSmoke "-d:simdfony${tail^}Tail")
+      if [[ $plan != auto ]]; then
+        extra+=("-d:simdfonyLoop${plan^}")
+      fi
+      run_case "$section" "tails-n-$plan-$tail" n amd64 native "release-$plan-$tail" \
+        bench/tails.nim "" "$tails_expect" "${extra[@]}"
+    done
+  done
+}
+
+for profile in "${PROFILES[@]}"; do
+  v2_load_profile "$profile"
+  v2_print_profile_header
+
+  if (( ! V2_PROFILE_AVAILABLE )); then
+    case "$profile" in
+      PATCH-arm64)
+        record "$profile" "toolchain" "patched-binary" "SKIP" "unset; build c50870a1 + docs/nimony-arm64-vdup.patch and set NIMONY_PATCH_ARM64"
+        ;;
+      PATCH-amd64)
+        record "$profile" "toolchain" "patched-binary" "SKIP" "unset; build c50870a1 + docs/nimony-x64-cmp.patch and set NIMONY_PATCH_AMD64"
+        ;;
+      NEXT)
+        record "$profile" "toolchain" "next-binary" "UNEXPECTED-FAIL" "NEXT nimony ($V2_NEXT_SHA) not found; set NIMONY_NEXT or bootstrap"
+        ;;
+      PIN)
+        record "$profile" "toolchain" "pin-binary" "UNEXPECTED-FAIL" "PIN nimony ($V2_PIN_SHA) not found; set NIMONY_PIN"
+        ;;
+    esac
+    continue
+  fi
+
+  check_profile_flags
+  check_native_arm64
+  check_c_arm64
+  check_mul3_amd64
+  check_tails_matrix
+done
+
+echo ""
+echo "======================== T0 REGRESSION SUMMARY ========================="
+printf '%-11s | %-15s | %-28s | %-15s | %s\n' "PROFILE" "SECTION" "CASE" "STATUS" "DETAIL"
+printf '%s\n' "------------------------------------------------------------------------------------------------------------"
+for row in "${SUMMARY_ROWS[@]}"; do
+  printf '%s\n' "$row"
+done
+echo "------------------------------------------------------------------------------------------------------------"
+echo "Totals: PASS=$TOTAL_PASS KNOWN-FAIL=$TOTAL_KNOWN_FAIL UNEXPECTED-PASS=$TOTAL_UNEXPECTED_PASS UNEXPECTED-FAIL=$TOTAL_UNEXPECTED_FAIL SKIP=$TOTAL_SKIP"
+
+if (( TOTAL_UNEXPECTED_FAIL > 0 )); then
+  echo "RESULT: FAILED ($TOTAL_UNEXPECTED_FAIL unexpected failures)" >&2
+  exit 1
+fi
+if (( STRICT && TOTAL_KNOWN_FAIL > 0 )); then
+  echo "RESULT: STRICT FAILED ($TOTAL_KNOWN_FAIL documented compiler blockers still active)" >&2
+  exit 1
+fi
+if (( TOTAL_UNEXPECTED_PASS > 0 )); then
+  echo "NOTICE: $TOTAL_UNEXPECTED_PASS known blocker(s) passed — verify upstream fix before changing nimony.rev (§3.0)"
+fi
+echo "RESULT: OK (0 unexpected failures; strict=$STRICT)"

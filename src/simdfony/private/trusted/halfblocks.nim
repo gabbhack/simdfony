@@ -1,13 +1,16 @@
 ## Trusted binary16 conversion and arithmetic boundary.
 ## Pack helpers use static compiler macros only (zero runtime CPU probing).
-## Slice helpers probe at most once per slice outside any per-pack loop.
+## Slice helpers obtain runtime F16C / AVX-512 FP16+VL / NEON / ASIMDHP
+## capabilities exclusively from `private/trusted/probe.nim` + `private/facts.nim`.
 import std/assertions
+import simdfony/private/facts
+import simdfony/private/trusted/probe
 
 type HalfOp* = enum halfAdd, halfSub, halfMul, halfDiv
 
 const
-  halfHardware* = not defined(nimNativeBackend) and not defined(simdfonyScalar) and
-    (defined(amd64) or defined(arm64))
+  halfHardware* = (currentBackend == backendC) and (not flagScalar) and
+    (currentArch == archAmd64 or currentArch == archArm64)
 
 when halfHardware:
   func checkedPrefix(n: csize_t; width: int): int {.inline.} =
@@ -21,8 +24,8 @@ when halfHardware:
   func rawOpStatic(a, b, dst: ptr uint16; n: csize_t; op: cint): csize_t
     {.importc: "sf_half_ops_static", header: "${path}/halfops.h".}
 
-  func rawHasF16c(): cint {.importc: "sf_has_f16c_runtime", header: "${path}/halfops.h".}
-  func rawHasHalfOps(): cint {.importc: "sf_has_half_ops_runtime", header: "${path}/halfops.h".}
+  func rawHalfOpsCompiled(): cint
+    {.importc: "sf_half_ops_compiled", header: "${path}/halfops.h".}
   func rawUnpackRuntime(src: ptr uint16; dst: ptr float32; n: csize_t): csize_t
     {.importc: "sf_half_load_f16c", header: "${path}/halfops.h".}
   func rawPackRuntime(src: ptr float32; dst: ptr uint16; n: csize_t): csize_t
@@ -50,11 +53,20 @@ when halfHardware:
     dst = tmp
 
 func conversionsAvailable*(): bool {.inline.} =
-  when halfHardware: rawHasF16c() != 0
+  when halfHardware:
+    let cpu = probeCpu()
+    when currentArch == archAmd64: hasF16c(cpu)
+    elif currentArch == archArm64: hasNeon(cpu)
+    else: false
   else: false
 
 func arithmeticAvailable*(): bool {.inline.} =
-  when halfHardware: rawHasHalfOps() != 0
+  when halfHardware:
+    if rawHalfOpsCompiled() == 0: return false
+    let cpu = probeCpu()
+    when currentArch == archAmd64: hasAvx512Fp16(cpu)
+    elif currentArch == archArm64: hasAsimdhp(cpu)
+    else: false
   else: false
 
 func unpackSlicePrefix*(dst: var openArray[float32]; src: openArray[uint16]): int {.inline.} =

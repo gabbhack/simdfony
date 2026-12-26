@@ -16,29 +16,31 @@ when sizeof(char) != 1:
 # --- 1. scanUntil2OrBelow ---
 
 func scanUntil2OrBelowWith*(exec: Execution; x: openArray[byte]; first: int;
-                            a, b, below: byte): ByteRun =
+                            a, b, below: byte): ByteRun {.inline.} =
   ## Find the first index `>= first` where `u == a`, `u == b`, or `u < below`,
   ## or `x.len` if none. `nonAscii` tracks any byte `>= 128` strictly in `[first, stop)`.
   requireFirst(system.len(x), first)
   scanUntil2OrBelowImpl(exec, x, first, a, b, below)
 
 func scanUntil2OrBelowWith*(exec: Execution; x: openArray[char]; first: int;
-                            a, b, below: byte): ByteRun =
+                            a, b, below: byte): ByteRun {.inline.} =
   requireFirst(system.len(x), first)
   scanUntil2OrBelowImpl(exec, x, first, a, b, below)
 
 func scanUntil2OrBelow*(x: openArray[byte]; first: int;
                         a, b, below: byte): ByteRun {.inline.} =
-  scanUntil2OrBelowWith(autoSelect, x, first, a, b, below)
+  requireFirst(system.len(x), first)
+  scanUntil2OrBelowAutoImpl(x, first, a, b, below)
 
 func scanUntil2OrBelow*(x: openArray[char]; first: int;
                         a, b, below: byte): ByteRun {.inline.} =
-  scanUntil2OrBelowWith(autoSelect, x, first, a, b, below)
+  requireFirst(system.len(x), first)
+  scanUntil2OrBelowAutoImpl(x, first, a, b, below)
 
 # --- 2. findAnyByte ---
 
 func findAnyByteWith*[K: static[int]](exec: Execution; x: openArray[byte]; first: int;
-                                      keys: array[K, byte]): int =
+                                      keys: array[K, byte]): int {.inline.} =
   ## Return the first index `>= first` whose byte is in `keys` (`1 <= K <= 8`), or `-1`.
   when K < 1 or K > 8:
     {.error: "Simdfony: key set size K must be in 1..8".}
@@ -46,7 +48,7 @@ func findAnyByteWith*[K: static[int]](exec: Execution; x: openArray[byte]; first
   findAnyByteImpl(exec, x, first, keys)
 
 func findAnyByteWith*[K: static[int]](exec: Execution; x: openArray[char]; first: int;
-                                      keys: array[K, byte]): int =
+                                      keys: array[K, byte]): int {.inline.} =
   when K < 1 or K > 8:
     {.error: "Simdfony: key set size K must be in 1..8".}
   requireFirst(system.len(x), first)
@@ -56,18 +58,20 @@ func findAnyByte*[K: static[int]](x: openArray[byte]; first: int;
                                   keys: array[K, byte]): int {.inline.} =
   when K < 1 or K > 8:
     {.error: "Simdfony: key set size K must be in 1..8".}
-  findAnyByteWith(autoSelect, x, first, keys)
+  requireFirst(system.len(x), first)
+  findAnyByteAutoImpl(x, first, keys)
 
 func findAnyByte*[K: static[int]](x: openArray[char]; first: int;
                                   keys: array[K, byte]): int {.inline.} =
   when K < 1 or K > 8:
     {.error: "Simdfony: key set size K must be in 1..8".}
-  findAnyByteWith(autoSelect, x, first, keys)
+  requireFirst(system.len(x), first)
+  findAnyByteAutoImpl(x, first, keys)
 
 # --- 3. skipWhileIn ---
 
 func skipWhileInWith*[K: static[int]](exec: Execution; x: openArray[byte]; first: int;
-                                      keys: array[K, byte]): int =
+                                      keys: array[K, byte]): int {.inline.} =
   ## Return the first index `>= first` whose byte is NOT in `keys` (`1 <= K <= 8`), or `x.len`.
   when K < 1 or K > 8:
     {.error: "Simdfony: key set size K must be in 1..8".}
@@ -75,7 +79,7 @@ func skipWhileInWith*[K: static[int]](exec: Execution; x: openArray[byte]; first
   skipWhileInImpl(exec, x, first, keys)
 
 func skipWhileInWith*[K: static[int]](exec: Execution; x: openArray[char]; first: int;
-                                      keys: array[K, byte]): int =
+                                      keys: array[K, byte]): int {.inline.} =
   when K < 1 or K > 8:
     {.error: "Simdfony: key set size K must be in 1..8".}
   requireFirst(system.len(x), first)
@@ -85,18 +89,20 @@ func skipWhileIn*[K: static[int]](x: openArray[byte]; first: int;
                                   keys: array[K, byte]): int {.inline.} =
   when K < 1 or K > 8:
     {.error: "Simdfony: key set size K must be in 1..8".}
-  skipWhileInWith(autoSelect, x, first, keys)
+  requireFirst(system.len(x), first)
+  skipWhileInAutoImpl(x, first, keys)
 
 func skipWhileIn*[K: static[int]](x: openArray[char]; first: int;
                                   keys: array[K, byte]): int {.inline.} =
   when K < 1 or K > 8:
     {.error: "Simdfony: key set size K must be in 1..8".}
-  skipWhileInWith(autoSelect, x, first, keys)
+  requireFirst(system.len(x), first)
+  skipWhileInAutoImpl(x, first, keys)
 
 # --- 4. skipWhileInRange ---
 
 func skipWhileInRangeWith*(exec: Execution; x: openArray[byte]; first: int;
-                           lo, hi: byte): int =
+                           lo, hi: byte): int {.inline.} =
   ## Return the first index `>= first` outside inclusive `[lo, hi]`, or `x.len`.
   ## Rejects `lo > hi` with `invalid-range` even on an empty suffix.
   requireFirst(system.len(x), first)
@@ -104,44 +110,50 @@ func skipWhileInRangeWith*(exec: Execution; x: openArray[byte]; first: int;
   skipWhileInRangeImpl(exec, x, first, lo, hi)
 
 func skipWhileInRangeWith*(exec: Execution; x: openArray[char]; first: int;
-                           lo, hi: byte): int =
+                           lo, hi: byte): int {.inline.} =
   requireFirst(system.len(x), first)
   requireByteRange(lo, hi)
   skipWhileInRangeImpl(exec, x, first, lo, hi)
 
 func skipWhileInRange*(x: openArray[byte]; first: int;
                        lo, hi: byte): int {.inline.} =
-  skipWhileInRangeWith(autoSelect, x, first, lo, hi)
+  requireFirst(system.len(x), first)
+  requireByteRange(lo, hi)
+  skipWhileInRangeAutoImpl(x, first, lo, hi)
 
 func skipWhileInRange*(x: openArray[char]; first: int;
                        lo, hi: byte): int {.inline.} =
-  skipWhileInRangeWith(autoSelect, x, first, lo, hi)
+  requireFirst(system.len(x), first)
+  requireByteRange(lo, hi)
+  skipWhileInRangeAutoImpl(x, first, lo, hi)
 
 # --- 5. findByte ---
 
-func findByteWith*(exec: Execution; x: openArray[byte]; first: int; k: byte): int =
+func findByteWith*(exec: Execution; x: openArray[byte]; first: int; k: byte): int {.inline.} =
   ## Return the first index `>= first` equal to `k`, or `-1`.
   requireFirst(system.len(x), first)
   findByteImpl(exec, x, first, k)
 
-func findByteWith*(exec: Execution; x: openArray[char]; first: int; k: byte): int =
+func findByteWith*(exec: Execution; x: openArray[char]; first: int; k: byte): int {.inline.} =
   requireFirst(system.len(x), first)
   findByteImpl(exec, x, first, k)
 
 func findByte*(x: openArray[byte]; first: int; k: byte): int {.inline.} =
-  findByteWith(autoSelect, x, first, k)
+  requireFirst(system.len(x), first)
+  findByteAutoImpl(x, first, k)
 
 func findByte*(x: openArray[char]; first: int; k: byte): int {.inline.} =
-  findByteWith(autoSelect, x, first, k)
+  requireFirst(system.len(x), first)
+  findByteAutoImpl(x, first, k)
 
 # --- 6. countByte ---
 
-func countByteWith*(exec: Execution; x: openArray[byte]; first: int; k: byte): int =
+func countByteWith*(exec: Execution; x: openArray[byte]; first: int; k: byte): int {.inline.} =
   ## Return the count of bytes equal to `k` in `[first, x.len)`.
   requireFirst(system.len(x), first)
   countByteImpl(exec, x, first, k)
 
-func countByteWith*(exec: Execution; x: openArray[char]; first: int; k: byte): int =
+func countByteWith*(exec: Execution; x: openArray[char]; first: int; k: byte): int {.inline.} =
   requireFirst(system.len(x), first)
   countByteImpl(exec, x, first, k)
 
@@ -153,12 +165,12 @@ func countByte*(x: openArray[char]; first: int; k: byte): int {.inline.} =
 
 # --- 7. isAscii ---
 
-func isAsciiWith*(exec: Execution; x: openArray[byte]; first: int): bool =
+func isAsciiWith*(exec: Execution; x: openArray[byte]; first: int): bool {.inline.} =
   ## Return `true` iff every byte in `[first, x.len)` is `< 128` (including NUL).
   requireFirst(system.len(x), first)
   isAsciiImpl(exec, x, first)
 
-func isAsciiWith*(exec: Execution; x: openArray[char]; first: int): bool =
+func isAsciiWith*(exec: Execution; x: openArray[char]; first: int): bool {.inline.} =
   requireFirst(system.len(x), first)
   isAsciiImpl(exec, x, first)
 

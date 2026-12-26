@@ -34,8 +34,8 @@
       6 src/simdfony/private/trusted/filter.nim ptr
       1 src/simdfony/private/trusted/half.h foreign
      14 src/simdfony/private/trusted/halfblocks.nim addr
-      8 src/simdfony/private/trusted/halfblocks.nim header
-      8 src/simdfony/private/trusted/halfblocks.nim importc
+      7 src/simdfony/private/trusted/halfblocks.nim header
+      7 src/simdfony/private/trusted/halfblocks.nim importc
      14 src/simdfony/private/trusted/halfblocks.nim ptr
       1 src/simdfony/private/trusted/halfops.h foreign
       1 src/simdfony/private/trusted/loopops.h foreign

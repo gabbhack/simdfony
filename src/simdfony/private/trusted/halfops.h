@@ -1,13 +1,14 @@
 #ifndef SIMDFONY_V2_HALFOPS_H
 #define SIMDFONY_V2_HALFOPS_H
 
-/* Binary16 hardware conversions (F16C / NEON) and arithmetic (AVX-512 FP16+VL /
-   AArch64 ASIMDHP) are strictly separate capabilities (§5.3, §6.3).
-   Static helpers perform zero runtime probing; runtime-dispatched slice helpers
-   are called at most once per slice outside any per-pack loop. */
+/* Binary16 hardware execution kernels ONLY (F16C / AVX-512 FP16+VL / NEON / ASIMDHP).
+   All runtime CPU/OS feature probing and atomic caching live strictly in `probe.h` /
+   `probe.nim` (§5, §6.3); callers gate these entry points via `probeCpu()`. */
 #include <stddef.h>
 #include <stdint.h>
 
+/* Older Clang (<16) and GCC (<12) headers hide FP16 arithmetic intrinsics before
+   per-function target attributes take effect. */
 #if defined(__clang__)
 #define SF_HAS_FP16_INTRINSICS (__clang_major__ >= 16)
 #elif defined(__GNUC__)
@@ -18,7 +19,6 @@
 
 #if defined(__x86_64__)
 #include <immintrin.h>
-#include <cpuid.h>
 
 #if defined(__clang__) && __clang_major__ >= 19 && __clang_major__ <= 21
 #define SF_HALF_WIDE "avx2,avx512f,avx512bw,evex512"
@@ -26,27 +26,6 @@
 #define SF_HALF_WIDE "avx2,avx512f,avx512bw"
 #endif
 #define SF_HALF_PH_TARGET SF_HALF_WIDE ",avx512vl,avx512fp16"
-
-static __attribute__((target("xsave"), unused)) uint64_t sf_half_xcr0(void) {
-    return _xgetbv(0);
-}
-
-/* F16C conversions only: OSXSAVE + AVX + XCR0[2:1] + CPUID.1:ECX[29]. */
-static inline int sf_has_f16c_runtime(void) {
-    static int cached;
-    int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
-    if (!v) {
-        unsigned a, b, c1, d;
-        int ok = 0;
-        if (__get_cpuid(1, &a, &b, &c1, &d) &&
-                (c1 & bit_OSXSAVE) && (c1 & bit_AVX) && (c1 & (1u << 29))) {
-            if ((sf_half_xcr0() & 6u) == 6u) ok = 1;
-        }
-        v = ok ? 1 : -1;
-        __atomic_store_n(&cached, v, __ATOMIC_RELAXED);
-    }
-    return v > 0;
-}
 
 static __attribute__((target("avx,f16c"), noinline, unused))
 size_t sf_half_load_f16c(const uint16_t *src, float *dst, size_t n) {
@@ -73,28 +52,7 @@ size_t sf_half_store_f16c(const float *src, uint16_t *dst, size_t n) {
 }
 
 #if SF_HAS_FP16_INTRINSICS
-/* AVX-512 FP16 + VL requires full wide OS state, FMA, POPCNT, AVX2, AVX512F, BW, VL, FP16. */
-static inline int sf_has_half_ops_runtime(void) {
-    static int cached;
-    int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
-    if (!v) {
-        unsigned a, b, c1, d, b7, c7, d7;
-        int ok = 0;
-        if (__get_cpuid(1, &a, &b, &c1, &d) &&
-                (c1 & bit_OSXSAVE) && (c1 & bit_AVX) && (c1 & bit_POPCNT) && (c1 & bit_FMA)) {
-            uint64_t xcr0 = sf_half_xcr0();
-            if ((xcr0 & 0xe6u) == 0xe6u && __get_cpuid_count(7, 0, &a, &b7, &c7, &d7)) {
-                if ((b7 & bit_AVX2) && (b7 & bit_AVX512F) && (b7 & bit_AVX512BW) &&
-                        (b7 & bit_AVX512VL) && (d7 & (1u << 23))) {
-                    ok = 1;
-                }
-            }
-        }
-        v = ok ? 1 : -1;
-        __atomic_store_n(&cached, v, __ATOMIC_RELAXED);
-    }
-    return v > 0;
-}
+static inline int sf_half_ops_compiled(void) { return 1; }
 
 static __attribute__((target(SF_HALF_PH_TARGET), noinline, unused))
 size_t sf_half_ops_runtime(const uint16_t *a, const uint16_t *b, uint16_t *dst, size_t n, int op) {
@@ -108,7 +66,7 @@ size_t sf_half_ops_runtime(const uint16_t *a, const uint16_t *b, uint16_t *dst, 
     return i;
 }
 #else
-static inline int sf_has_half_ops_runtime(void) { return 0; }
+static inline int sf_half_ops_compiled(void) { return 0; }
 static inline size_t sf_half_ops_runtime(const uint16_t *a, const uint16_t *b, uint16_t *dst, size_t n, int op) {
     (void)a; (void)b; (void)dst; (void)n; (void)op;
     return 0;
@@ -134,8 +92,6 @@ static inline size_t sf_half_ops_static(const uint16_t *a, const uint16_t *b, ui
 #elif defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 
-static inline int sf_has_f16c_runtime(void) { return 1; }
-
 static inline size_t sf_half_load_f16c(const uint16_t *src, float *dst, size_t n) {
     size_t i = 0;
     for (; i + 4 <= n; i += 4)
@@ -150,18 +106,9 @@ static inline size_t sf_half_store_f16c(const float *src, uint16_t *dst, size_t 
     return i;
 }
 
-#if SF_HAS_FP16_INTRINSICS && defined(__linux__) && (!defined(__STDC_HOSTED__) || __STDC_HOSTED__)
-#include <sys/auxv.h>
-static inline int sf_has_half_ops_runtime(void) {
-    static int cached;
-    int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
-    if (!v) {
-        /* Linux arm64 HWCAP_ASIMDHP (bit 10), separate from baseline NEON. */
-        v = ((getauxval(AT_HWCAP) & (1UL << 10)) != 0) ? 1 : -1;
-        __atomic_store_n(&cached, v, __ATOMIC_RELAXED);
-    }
-    return v > 0;
-}
+#if SF_HAS_FP16_INTRINSICS
+static inline int sf_half_ops_compiled(void) { return 1; }
+
 #if defined(__clang__)
 static __attribute__((target("+fp16"), noinline, unused))
 #else
@@ -179,7 +126,7 @@ size_t sf_half_ops_runtime(const uint16_t *a, const uint16_t *b, uint16_t *dst, 
     return i;
 }
 #else
-static inline int sf_has_half_ops_runtime(void) { return 0; }
+static inline int sf_half_ops_compiled(void) { return 0; }
 static inline size_t sf_half_ops_runtime(const uint16_t *a, const uint16_t *b, uint16_t *dst, size_t n, int op) {
     (void)a; (void)b; (void)dst; (void)n; (void)op;
     return 0;
@@ -204,8 +151,7 @@ static inline size_t sf_half_ops_static(const uint16_t *a, const uint16_t *b, ui
 }
 
 #else
-static inline int sf_has_f16c_runtime(void) { return 0; }
-static inline int sf_has_half_ops_runtime(void) { return 0; }
+static inline int sf_half_ops_compiled(void) { return 0; }
 static inline size_t sf_half_load_f16c(const uint16_t *src, float *dst, size_t n) {
     (void)src; (void)dst; (void)n; return 0;
 }

@@ -1,6 +1,15 @@
 ## Portable reference implementations and plan-driven dispatch for classic
 ## byte slice operations: `findByte`, `countByte`, `isAscii` (T4b byte part).
 ## Callers (`simdfony/bytes`) validate `0 <= first <= x.len` once before entry.
+##
+## Architecture:
+## - Each operation has ONE shared body template (`runFindByte`, `runCountByte`,
+##   `runIsAscii`) instantiated by production `func`s and (under
+##   `-d:simdfonyTracePlan`) the isolated `trace*` adapters so traced tests
+##   always execute the exact production prefix/dispatch logic with zero
+##   runtime overhead in normal release builds.
+## - Cold SIMD/SWAR dispatch lives in `{.noinline.}` `*Slow` helpers so hot
+##   short-hit callers keep a compact, leaf, canary-free fast path.
 import simdfony/execution
 import simdfony/private/facts
 import simdfony/private/plan
@@ -160,80 +169,147 @@ func isAsciiDispatch[T: byte | char](path: ScanPath; x: openArray[T];
     else:
       isAsciiPlain(x, start)
 
-# --- Entry points called by simdfony/bytes ---
+# --- Out-of-line slow dispatchers (keeps short-hit fast path compact & spill-free) ---
 
-func findByteImpl*[T: byte | char](exec: Execution; x: openArray[T];
-                                   first: int; k: byte): int =
-  let n = system.len(x)
-  if system.`==`(first, n): return -1
-  if system.`==`(exec, reference): return findBytePlain(x, first, k)
-  # Short indexed prefix before CPU probe (§7.3)
-  let prefixLim = scanPrefixLimit(exec, scanOpFind)
-  var i = first
-  if system.`<`(0, prefixLim):
-    let rem0 = n - i
-    let stopAt = if system.`<`(rem0, prefixLim): n else: i + prefixLim
-    while system.`<`(i, stopAt):
-      if system.`==`(toU8(x[i]), k): return i
-      inc i
-    if system.`==`(i, n): return -1
-  let path = selectScanPath(exec, n - i, scanOpFind)
-  findByteDispatch(path, x, i, k)
+func findByteSlow[T: byte | char](exec: Execution; x: openArray[T];
+                                  start: int; k: byte): int {.noinline.} =
+  let path = selectScanPath(exec, system.len(x) - start, scanOpFind)
+  findByteDispatch(path, x, start, k)
 
-func countByteImpl*[T: byte | char](exec: Execution; x: openArray[T];
-                                    first: int; k: byte): int =
-  let n = system.len(x)
-  if system.`==`(first, n): return 0
-  if system.`==`(exec, reference): return countBytePlain(x, first, k)
-  let path = selectScanPath(exec, n - first, scanOpCount)
+func countByteSlow[T: byte | char](exec: Execution; x: openArray[T];
+                                   first: int; k: byte): int {.noinline.} =
+  let path = selectScanPath(exec, system.len(x) - first, scanOpCount)
   countByteDispatch(path, x, first, k)
 
-func isAsciiImpl*[T: byte | char](exec: Execution; x: openArray[T];
-                                  first: int): bool =
-  let n = system.len(x)
-  if system.`==`(first, n): return true
-  if system.`==`(exec, reference): return isAsciiPlain(x, first)
-  let path = selectScanPath(exec, n - first, scanOpAscii)
+func isAsciiSlow[T: byte | char](exec: Execution; x: openArray[T];
+                                 first: int): bool {.noinline.} =
+  let path = selectScanPath(exec, system.len(x) - first, scanOpAscii)
   isAsciiDispatch(path, x, first)
 
+# --- Single-source shared bodies (used by both production funcs and trace adapters) ---
+
+template runFindBytePrefix(x, first, k, onSlow: untyped): untyped =
+  block:
+    let n = system.len(x)
+    var i = first
+    let rem0 = n - i
+    let stopAt = if system.`<`(rem0, scanPrefixBytes): n else: i + scanPrefixBytes
+    var hit = -1
+    while system.`<`(i, stopAt):
+      if system.`==`(toU8(x[i]), k):
+        hit = i
+        break
+      inc i
+    if system.`<=`(0, hit):
+      hit
+    elif system.`==`(i, n):
+      -1
+    else:
+      onSlow(i)
+
+template runFindByte(exec, x, first, k, onRef, onSlow: untyped): untyped =
+  block:
+    let n = system.len(x)
+    if system.`==`(first, n):
+      -1
+    elif system.`==`(exec, reference):
+      onRef(n - first)
+      findBytePlain(x, first, k)
+    else:
+      runFindBytePrefix(x, first, k, onSlow)
+
+template runCountByte(exec, x, first, k, onRef, onSlow: untyped): untyped =
+  block:
+    let n = system.len(x)
+    if system.`==`(first, n):
+      0
+    elif system.`==`(exec, reference):
+      onRef(n - first)
+      countBytePlain(x, first, k)
+    else:
+      onSlow(first)
+
+template runIsAscii(exec, x, first, onRef, onSlow: untyped): untyped =
+  block:
+    let n = system.len(x)
+    if system.`==`(first, n):
+      true
+    elif system.`==`(exec, reference):
+      onRef(n - first)
+      isAsciiPlain(x, first)
+    else:
+      onSlow(first)
+
+# --- Production entry points called by simdfony/bytes ---
+
+func findByteAutoImpl*[T: byte | char](x: openArray[T]; first: int;
+                                       k: byte): int {.inline.} =
+  template onSlow(i: int): int = findByteSlow(autoSelect, x, i, k)
+  runFindBytePrefix(x, first, k, onSlow)
+
+func findByteImpl*[T: byte | char](exec: Execution; x: openArray[T];
+                                   first: int; k: byte): int {.inline.} =
+  template onRef(rem: int) = discard
+  template onSlow(i: int): int = findByteSlow(exec, x, i, k)
+  runFindByte(exec, x, first, k, onRef, onSlow)
+
+func countByteImpl*[T: byte | char](exec: Execution; x: openArray[T];
+                                    first: int; k: byte): int {.inline.} =
+  template onRef(rem: int) = discard
+  template onSlow(i: int): int = countByteSlow(exec, x, i, k)
+  runCountByte(exec, x, first, k, onRef, onSlow)
+
+func isAsciiImpl*[T: byte | char](exec: Execution; x: openArray[T];
+                                  first: int): bool {.inline.} =
+  template onRef(rem: int) = discard
+  template onSlow(i: int): bool = isAsciiSlow(exec, x, i)
+  runIsAscii(exec, x, first, onRef, onSlow)
+
 # --- Isolated trace/measurement adapter (-d:simdfonyTracePlan, §6.1) ---
+# Expands the exact same `run*` bodies as production so trace tests cannot diverge.
 
 when flagTracePlan:
+  proc selectScanPathTraced*(t: var PlanTrace; exec: Execution;
+                             rem: int; op: ScanOp): ScanPath {.inline.} =
+    let cpu =
+      if needsScanProbe(currentBuild, exec, rem, op): probeCpu()
+      else: cpuNone
+    traceScan(t, currentBuild, cpu, exec, rem, op)
+
+  proc findByteSlowTraced[T: byte | char](t: var PlanTrace; exec: Execution;
+                                          x: openArray[T]; start: int;
+                                          k: byte): int {.noinline.} =
+    let path = selectScanPathTraced(t, exec, system.len(x) - start, scanOpFind)
+    findByteDispatch(path, x, start, k)
+
+  proc countByteSlowTraced[T: byte | char](t: var PlanTrace; exec: Execution;
+                                           x: openArray[T]; first: int;
+                                           k: byte): int {.noinline.} =
+    let path = selectScanPathTraced(t, exec, system.len(x) - first, scanOpCount)
+    countByteDispatch(path, x, first, k)
+
+  proc isAsciiSlowTraced[T: byte | char](t: var PlanTrace; exec: Execution;
+                                         x: openArray[T]; first: int): bool {.noinline.} =
+    let path = selectScanPathTraced(t, exec, system.len(x) - first, scanOpAscii)
+    isAsciiDispatch(path, x, first)
+
   proc traceFindByte*[T: byte | char](t: var PlanTrace; exec: Execution;
                                       x: openArray[T]; first: int; k: byte): int =
-    let n = system.len(x)
-    if system.`==`(first, n): return -1
-    if system.`==`(exec, reference):
-      discard traceScan(t, currentBuild, cpuNone, exec, n - first, scanOpFind)
-      return findBytePlain(x, first, k)
-    let prefixLim = scanPrefixLimit(exec, scanOpFind)
-    var i = first
-    if system.`<`(0, prefixLim):
-      let rem0 = n - i
-      let stopAt = if system.`<`(rem0, prefixLim): n else: i + prefixLim
-      while system.`<`(i, stopAt):
-        if system.`==`(toU8(x[i]), k): return i
-        inc i
-      if system.`==`(i, n): return -1
-    let rem = n - i
-    let cpu = if needsScanProbe(currentBuild, exec, rem, scanOpFind): probeCpu() else: cpuNone
-    let path = traceScan(t, currentBuild, cpu, exec, rem, scanOpFind)
-    findByteDispatch(path, x, i, k)
+    template onRef(rem: int) =
+      discard traceScan(t, currentBuild, cpuNone, exec, rem, scanOpFind)
+    template onSlow(i: int): int = findByteSlowTraced(t, exec, x, i, k)
+    runFindByte(exec, x, first, k, onRef, onSlow)
 
   proc traceCountByte*[T: byte | char](t: var PlanTrace; exec: Execution;
                                        x: openArray[T]; first: int; k: byte): int =
-    let n = system.len(x)
-    if system.`==`(first, n): return 0
-    let rem = n - first
-    let cpu = if needsScanProbe(currentBuild, exec, rem, scanOpCount): probeCpu() else: cpuNone
-    let path = traceScan(t, currentBuild, cpu, exec, rem, scanOpCount)
-    countByteDispatch(path, x, first, k)
+    template onRef(rem: int) =
+      discard traceScan(t, currentBuild, cpuNone, exec, rem, scanOpCount)
+    template onSlow(i: int): int = countByteSlowTraced(t, exec, x, i, k)
+    runCountByte(exec, x, first, k, onRef, onSlow)
 
   proc traceIsAscii*[T: byte | char](t: var PlanTrace; exec: Execution;
                                      x: openArray[T]; first: int): bool =
-    let n = system.len(x)
-    if system.`==`(first, n): return true
-    let rem = n - first
-    let cpu = if needsScanProbe(currentBuild, exec, rem, scanOpAscii): probeCpu() else: cpuNone
-    let path = traceScan(t, currentBuild, cpu, exec, rem, scanOpAscii)
-    isAsciiDispatch(path, x, first)
+    template onRef(rem: int) =
+      discard traceScan(t, currentBuild, cpuNone, exec, rem, scanOpAscii)
+    template onSlow(i: int): bool = isAsciiSlowTraced(t, exec, x, i)
+    runIsAscii(exec, x, first, onRef, onSlow)

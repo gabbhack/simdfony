@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# V2 test runner with profile separation and isolated caches under build/v2-ci/.
+# V2 test runner with profile separation, strict SHA verification, and isolated
+# caches under build/v2-ci/.
 #
 # Usage:
 #   tools/test.sh [--profile PIN|NEXT|PATCH-arm64|PATCH-amd64] [--src src]
-#                    [--reject] [--check-only] [--suite <name> <backend> [nimony args...]]
-#                    [--cases file1.nim,file2.nim]
+#                 [--reject] [--check-only] [--suite <name> <backend> [nimony args...]]
+#                 [--cases file1.nim,file2.nim]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/env.sh
@@ -136,7 +137,7 @@ run_suite() {
     return 0
   fi
 
-  # Extract target & cc labels for cache isolation.
+  # Extract target & cc labels for cache isolation and validate profile flags.
   local target="amd64" cc="native" arg flags_raw=""
   if [[ $backend == c ]]; then cc="$GCC"; fi
   for arg in "$@"; do
@@ -145,9 +146,25 @@ run_suite() {
       --cpu:*) target="${arg#--cpu:}" ;;
       --cpuExtension:*) target+="-${arg#--cpuExtension:}" ;;
       --cc:*) cc="${arg#--cc:}" ;;
-      -d:simdfonyArkhamSse2)
+      -d:simdfonyArkhamSse2|--define:simdfonyArkhamSse2)
         if [[ $V2_PROFILE != PIN ]]; then
           echo "Error: simdfonyArkhamSse2 is forbidden on profile $V2_PROFILE" >&2
+          exit 2
+        fi
+        ;;
+      -d:simdfonyNextAmd64Policy|--define:simdfonyNextAmd64Policy)
+        if [[ $V2_PROFILE == PIN ]]; then
+          echo "Error: simdfonyNextAmd64Policy is forbidden on profile PIN" >&2
+          exit 2
+        fi
+        if (( ! V2_NEXT_VERIFIED )); then
+          echo "Error: simdfonyNextAmd64Policy requires a SHA-verified NEXT profile" >&2
+          exit 2
+        fi
+        ;;
+      -d:simdfonyVerifiedNextProfile|--define:simdfonyVerifiedNextProfile)
+        if [[ $V2_PROFILE == PIN ]]; then
+          echo "Error: simdfonyVerifiedNextProfile is forbidden on profile PIN" >&2
           exit 2
         fi
         ;;
@@ -155,7 +172,7 @@ run_suite() {
   done
   local cc_label flags_tag
   cc_label="$(basename "$cc")"
-  flags_tag="$(v2_hash_text "$name|$flags_raw")"
+  flags_tag="$(v2_hash_text "$name|${V2_PROFILE_DEFINES[*]:-}|$flags_raw")"
 
   local f base failed=0
   for f in "${V2_CASES[@]}"; do
@@ -163,8 +180,8 @@ run_suite() {
     v2_artifact_paths "$backend" "$target" "$cc_label" "$name-$flags_tag" "$base"
     rm -rf "$V2_CACHE" "$V2_EXE" "$V2_LOG"
     echo "[$V2_PROFILE] $name: $f"
-    if ! "$V2_NIMONY" "$backend" "$@" --silentMake "--path:$SIMDFONY_SRC" \
-        "--nimcache:$V2_CACHE" "-o:$V2_EXE" "$f" >"$V2_LOG" 2>&1; then
+    local -a cmd=("$V2_NIMONY" "$backend" "${V2_PROFILE_DEFINES[@]}" "$@" --silentMake "--path:$SIMDFONY_SRC" "--nimcache:$V2_CACHE" "-o:$V2_EXE" "$f")
+    if ! "${cmd[@]}" >"$V2_LOG" 2>&1; then
       echo "[$V2_PROFILE] BUILD FAIL ($name): $f" >&2
       cat "$V2_LOG" >&2
       failed=$((failed + 1))

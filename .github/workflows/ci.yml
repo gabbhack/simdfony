@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   linux:
-    name: ${{ matrix.group }}
+    name: pin-${{ matrix.group }}
     strategy:
       fail-fast: false
       matrix:
@@ -28,13 +28,41 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-user clang llvm
-      - name: Bootstrap pinned Nimony
+      - name: Bootstrap pinned Nimony (PIN)
         run: |
-          tools/bootstrap.sh
-          echo "$PWD/.tools/nimony/bin" >> "$GITHUB_PATH"
+          tools/bootstrap.sh --profile PIN
+          echo "$PWD/.tools/pin/nimony/bin" >> "$GITHUB_PATH"
           echo "$PWD/.tools/zig" >> "$GITHUB_PATH"
-      - name: Run V2 CI group
+          echo "NIMONY_PIN=$PWD/.tools/pin/nimony/bin/nimony" >> "$GITHUB_ENV"
+          echo "ZIG=$PWD/.tools/zig/zig" >> "$GITHUB_ENV"
+      - name: Run V2 CI group (PIN)
         run: tools/ci.sh --profile PIN --src src "${{ matrix.group }}"
+  linux-next:
+    name: ${{ matrix.group }}
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [next-gates, next-release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install host tools and emulators
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user clang llvm
+      - name: Bootstrap candidate Nimony (NEXT)
+        run: |
+          tools/bootstrap.sh --profile NEXT
+          echo "$PWD/.tools/next/nimony/bin" >> "$GITHUB_PATH"
+          echo "$PWD/.tools/zig" >> "$GITHUB_PATH"
+          echo "NIMONY_NEXT=$PWD/.tools/next/nimony/bin/nimony" >> "$GITHUB_ENV"
+          echo "ZIG=$PWD/.tools/zig/zig" >> "$GITHUB_ENV"
+      - name: Run V2 CI group (NEXT)
+        run: tools/ci.sh --profile NEXT --src src "${{ matrix.group }}"
   compiler-compatibility:
     runs-on: ubuntu-24.04
     container: debian:bookworm-slim

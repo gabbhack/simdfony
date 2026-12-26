@@ -178,15 +178,23 @@ proc testF32AndMapTruthTables() =
   must(chooseF32(buildRvv, cpuRvv, autoSelect, 4) == f32Rvv, "f32 autoSelect RVV")
   must(chooseF32(buildRvv, cpuRvv, max512, 1024) == f32Plain, "f32 max512 never RVV")
 
-  # F32 x86 ceilings and lengths
-  must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 3) == f32Plain, "f32 len 3 plain")
-  must(not needsF32Probe(buildX86C, autoSelect, 7), "f32 len 7 zero probe")
-  must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 7) == f32Block4, "f32 len 7 block4")
-  must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 8) == f32Block8, "f32 len 8 block8")
-  must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 16) == f32Block16, "f32 len 16 block16")
-  must(chooseF32(buildX86C, cpuAvx512Bw, max256, 64) == f32Block8, "f32 max256 caps at 8")
-  must(chooseF32(buildX86C, cpuAvx512Bw, max128, 64) == f32Block4, "f32 max128 caps at 4")
-  must(not needsF32Probe(buildX86C, max128, 64), "f32 max128 zero probe")
+  # F32 x86 C ceilings and lengths
+  for op in [f32OpAxpy, f32OpDotFast]:
+    must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 3, op) == f32Plain, "f32 len 3 plain")
+    must(not needsF32Probe(buildX86C, autoSelect, 7, op), "f32 len 7 zero probe")
+    must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 7, op) == f32Block4, "f32 len 7 block4")
+    must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 8, op) == f32Block8, "f32 len 8 block8")
+    must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 16, op) == f32Block16, "f32 len 16 block16")
+    must(chooseF32(buildX86C, cpuAvx512Bw, max256, 64, op) == f32Block8, "f32 max256 caps at 8")
+    must(chooseF32(buildX86C, cpuAvx512Bw, max128, 64, op) == f32Block4, "f32 max128 caps at 4")
+    must(not needsF32Probe(buildX86C, max128, 64, op), "f32 max128 zero probe")
+
+  # F32 native amd64: both ops select f32Plain with zero probes (§6.3, §10.3.5)
+  for op in [f32OpAxpy, f32OpDotFast]:
+    for e in allExecs:
+      must(not needsF32Probe(buildX86Native, e, 1024, op), "f32 native zero probe")
+      must(chooseF32(buildX86Native, allFeatures, e, 1024, op) == f32Plain,
+           "f32 native amd64 selects f32Plain")
 
   # Map: autoSelect vs max512 with SVE/RVV, short auto threshold (32), native preferIndexed
   must(chooseMap(buildArmSve, cpuArmSve, autoSelect, 4) == mapSve, "map autoSelect SVE")

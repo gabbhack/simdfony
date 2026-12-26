@@ -1,9 +1,17 @@
 ## Exhaust the remainders without changing the width selector. The arithmetic
 ## receives only the inputs it needs, so the wrapper pays for 1, 2 or 3 checks.
-import simdfony/multiversion, simdfony/private/loopplan
-from simdfony/private/trusted/loopops import checkLoopInput
+import simdfony/loops, simdfony/private/[facts, validation]
 import std/[assertions, monotimes, syncio, volatile]
 include trials
+
+const
+  requestedPlanName =
+    when flagLoopScalar: "scalarLoop"
+    elif flagLoopArray: "arrayLoop"
+    elif flagLoopFixed: "fixedLoop"
+    elif flagLoopScalable: "scalableLoop"
+    else: "automatic"
+  usePaddedTail = flagPaddedTail
 
 func copyLoop(d: var openArray[float32]; a: openArray[float32]) {.simdLoop.} =
   for i in 0 ..< d.len: d[i] = a[i]
@@ -41,9 +49,9 @@ when manual:
 func plain[op: static[Work]; checked: static[bool]](d: var openArray[float32];
     a, b, c: openArray[float32]; k: float32) {.noinline.} =
   when checked:
-    checkLoopInput(d, a)
-    when op in {addition, blend, product, ratio}: checkLoopInput(d, b)
-    when op in {product, ratio}: checkLoopInput(d, c)
+    requireDisjointOrIdentical(d, a)
+    when op in {addition, blend, product, ratio}: requireDisjointOrIdentical(d, b)
+    when op in {product, ratio}: requireDisjointOrIdentical(d, c)
   for i in 0 ..< d.len:
     when op == copy: d[i] = a[i]
     elif op == addition: d[i] = a[i] + b[i]
@@ -172,9 +180,9 @@ proc measure[op: static[Work]](n, shift: int) =
         failedAssertImpl("profile tail overrun")
       if trial != 0: samples[id][trial-1] = float64(elapsed)/float64(rounds)
   const thirdName = if manual: "sse2" else: "checked-loop"
-  const suffix = if scalarTail: "-scalar" else: "-padded"
+  const suffix = if usePaddedTail: "-padded" else: "-scalar"
   report($op, "loop", 4*n, 4*shift, rounds, samples[0])
-  report($op, $requestedPlan & suffix, 4*n, 4*shift, rounds, samples[1])
+  report($op, requestedPlanName & suffix, 4*n, 4*shift, rounds, samples[1])
   report($op, thirdName, 4*n, 4*shift, rounds, samples[2])
 
 proc sweep(n, shift: int) =
@@ -189,8 +197,8 @@ proc sweep(n, shift: int) =
 # No arithmetic kernel, ISA selection or reading the payload here. The same
 # volatile store keeps even the zero-check control observable on every call.
 proc probe[count: static[int]](d, a, b: openArray[float32]; sink: ptr int) {.noinline.} =
-  when count >= 1: checkLoopInput(d, a)
-  when count >= 2: checkLoopInput(d, b)
+  when count >= 1: requireDisjointOrIdentical(d, a)
+  when count >= 2: requireDisjointOrIdentical(d, b)
   volatileStore(sink, d.len)
 
 proc spanCost(d, a, b: openArray[float32]; label: string) =

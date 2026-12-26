@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(github.event_name == 'schedule' && '["debug"]' || github.event_name == 'workflow_dispatch' && '["contracts","release","sanitize","x86","cross","debug"]' || '["contracts","release","sanitize","x86","cross"]') }}
+        group: ${{ fromJSON(github.event_name == 'schedule' && '["v2-debug"]' || github.event_name == 'workflow_dispatch' && '["v2-gates","v2-release","v2-sanitize","v2-x86","v2-cross","v2-debug"]' || '["v2-gates","v2-release","v2-sanitize","v2-x86","v2-cross"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -33,8 +33,8 @@ jobs:
           tools/bootstrap.sh
           echo "$PWD/.tools/nimony/bin" >> "$GITHUB_PATH"
           echo "$PWD/.tools/zig" >> "$GITHUB_PATH"
-      - name: Run checks
-        run: tools/ci.sh "${{ matrix.group }}"
+      - name: Run V2 CI group
+        run: tools/ci.sh --profile PIN --src src "${{ matrix.group }}"
   compiler-compatibility:
     runs-on: ubuntu-24.04
     container: debian:bookworm-slim
@@ -47,5 +47,5 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Check FP16 and fixed versus scalable SVE targets
+      - name: Check V2 headers (FP16 and fixed versus scalable SVE targets)
         run: tools/compat.sh

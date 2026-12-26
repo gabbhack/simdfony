@@ -1,85 +1,149 @@
 #!/usr/bin/env bash
+# V2 public API surface gate (§4.2–4.4, §10.1):
+# Extracts semantic public signatures of all V2 public modules across:
+#   1. baseline
+#   2. reference (-d:simdfonyScalar)
+#   3. V3 (PIN: --cpu:x86v3; NEXT: --cpu:amd64 --cpuExtension:x86v3)
+#   4. scalable (--cpu:arm64 -d:simdfonyScalable)
+# Verifies:
+# - ZERO private re-exports (`simdfony/private/...`) from any public module
+# - Root `simdfony.nim` re-exports ONLY `simdfony/{execution,bytes,f32}.nim`
+# - ZERO `func` -> `proc` weakening across configurations
+# - Identical public API surface across baseline, reference, V3, and scalable builds
 set -euo pipefail
 cd -P "$(dirname "$0")/.."
 export LC_ALL=C
-n=${NIMONY:-nimony}
-: "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$(command -v "$n")")")")}"
-mkdir -p build
-tmp=$(mktemp -d build/api.XXXXXX)
+
+NIMONY=${NIMONY:-nimony}
+: "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$(command -v "$NIMONY")")")")}"
+SRC_DIR=${SRC_DIR:-src}
+PROFILE=${PROFILE:-PIN}
+OUT_ROOT="$PWD/build/v2-gates"
+mkdir -p "$OUT_ROOT"
+tmp=$(mktemp -d "$OUT_ROOT/api.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-"$n" n -d:release --silentMake --path:"$NIMONY_ROOT/src/lib" --nimcache:"$tmp/cache" \
-    -o:"$tmp/api" tools/audit/publicapi.nim
-inventory() {
-  local src=$1 name file
-  name=$(basename "$src" .nim)
-  file=$(grep -lF "(stmts@,1,$src" "$tmp/sem/"*.s.nif)
-  [[ -f $file ]] || { echo "Missing or ambiguous semantic module: $src" >&2; exit 1; }
-  "$tmp/api" "$file" "$name" "$PWD/src/"
-  "$tmp/api" "${file%.nif}.idx.nif" "$name" "$PWD/src/"
+
+"$NIMONY" n -d:release --silentMake --path:"$NIMONY_ROOT/src/lib" \
+  --nimcache:"$tmp/tool-cache" -o:"$tmp/api" tools/audit/publicapi.nim
+
+# Build V2-strict policy awk script:
+# - Forbids ANY private re-export from ANY public module (unlike V1's selection.nim carveout).
+# - Forbids ANY func -> proc weakening relative to baseline.
+# - Enforces root `simdfony.nim` exports ONLY execution, bytes, f32.
+cat >"$tmp/v2_policy.awk" <<'AWK'
+function overload(    key,i,token,depth,params) {
+  key = $1
+  for (i = 3; i <= NF; i++) {
+    token = $i
+    if (token ~ /^\(params/) params = 1
+    if ($(i-1) != "(param") key = key " " token
+    depth += gsub(/\(/, "", token)
+    depth -= gsub(/\)/, "", token)
+    if (params && !depth) break
+  }
+  return key
 }
+NR == FNR {
+  if ($2 == "func") pure[$1] = 1
+  if ($2 == "proc") previous[overload()] = 1
+  next
+}
+$2 == "proc" && ($1 in pure) && !(overload() in previous) {
+  print "Unexpected proc weakening for func API:", overload() > "/dev/stderr"
+  failed = 1
+}
+$2 ~ /^\((export|fromexport|exportexcept)$/ && $3 ~ /^simdfony\/private\// {
+  print "Unexpected private re-export:", $0 > "/dev/stderr"
+  failed = 1
+}
+$1 == "simdfony" && $2 ~ /^\((export|fromexport|exportexcept)$/ {
+  target = $3
+  sub(/\)$/, "", target)
+  if (target != "simdfony/execution.nim" &&
+      target != "simdfony/bytes.nim" &&
+      target != "simdfony/f32.nim") {
+    print "Unexpected root simdfony re-export:", $0 > "/dev/stderr"
+    failed = 1
+  }
+}
+END { exit failed + 0 }
+AWK
 
-# Compile a real client so these controls also exercise the compiler's lowering.
-cat >"$tmp/client.nim" <<'NIM'
-import simdfony, simdfony/multiversion, simdfony/concepts, simdfony/experimental
-when true:
-  export concepts except DotVector
-var myVar*: int
-let myLet*: int = 0
-var local* {.threadvar.}: int
-type
-  Parent = concept
-    func required(x: Self): int
-  Derived* = concept of Parent
-NIM
-"$n" check --silentMake --path:src --nimcache:"$tmp/sem" "$tmp/client.nim"
-inventory "$tmp/client.nim" >"$tmp/control"
-grep -Fxq 'client (exportexcept simdfony/concepts.nim DotVector)' "$tmp/control"
-grep -Fq 'client.Parent type private' "$tmp/control"
-grep -Fq '(func required ' "$tmp/control"
-grep -Fq 'client.myVar gvar (i ' "$tmp/control"
-grep -Fq 'client.myLet glet (i ' "$tmp/control"
-grep -Fq 'client.local tvar (i ' "$tmp/control"
-
-for src in src/simdfony.nim src/simdfony/*.nim src/simdfony/private/trusted/selection.nim; do
-  inventory "$src"
-done | sort >"$tmp/signatures"
-if [[ ${1:-} == --list ]]; then cat "$tmp/signatures"; exit; fi
-case ${1:-} in
-  --strict|'') ;;
-  *) echo "Usage: $0 [--list|--strict]" >&2; exit 2 ;;
-esac
-# Drift is informative, not permission to change effects or leak internals.
-# Test those checks independently of the snapshot's current contents.
-policy() { awk -f tools/audit/policy.awk "$1" "$2"; }
-echo 'sample.foo func . (params) .' >"$tmp/base"
-for change in 'sample.foo proc . (params) .' 'sample (export simdfony/private/trusted/filter.nim)' \
-  'dispatch (fromexport simdfony/private/trusted/selection.nim capLevel)'; do
-  echo "$change" >"$tmp/change"
-  if policy "$tmp/base" "$tmp/change" 2>"$tmp/error" || ! grep -q '^Unexpected ' "$tmp/error"; then
-    echo "API policy accepted $change" >&2; exit 1
+# Self-test the policy script independently (must reject private leaks, root leaks, and func->proc).
+echo 'sample.foo func . (params) .' >"$tmp/p_base"
+for bad in \
+  'sample.foo proc . (params) .' \
+  'bytes (export simdfony/private/trusted/filter.nim)' \
+  'simdfony (export simdfony/packs.nim)'
+do
+  echo "$bad" >"$tmp/p_bad"
+  if awk -f "$tmp/v2_policy.awk" "$tmp/p_base" "$tmp/p_bad" 2>"$tmp/p_err"; then
+    echo "FAIL: V2 API policy failed to reject: $bad" >&2
+    exit 1
   fi
 done
-# Dropping one proc and weakening a different overload keeps the count
-# unchanged. Conversely, renaming a parameter is only snapshot drift.
-cat >"$tmp/base" <<'API'
-sample.foo func . (params (param x . . (i 64) .)) (i 64)
-sample.foo proc . (params (param x . . (f 32) .)) (f 32)
-API
-echo 'sample.foo proc . (params (param y . . (f 32) .)) (f 32)' >"$tmp/change"
-policy "$tmp/base" "$tmp/change"
-echo 'sample.foo proc . (params (param y . . (i 64) .)) (f 32)' >"$tmp/change"
-if policy "$tmp/base" "$tmp/change" 2>"$tmp/error" || ! grep -Fq 'Unexpected proc for func API: sample.foo' "$tmp/error"; then
-  echo 'Effect policy accepted a replaced overload' >&2; exit 1
+
+collect_profile() {
+  local label=$1
+  shift
+  local sem="$tmp/sem-$label"
+  local out="$tmp/sigs-$label"
+  local client="$tmp/all_public.nim"
+  cat >"$client" <<'NIM'
+import simdfony
+import simdfony/[execution, bytes, byteTypes, f32, packs, blocks, half, fixed, loops]
+NIM
+  "$NIMONY" check --silentMake --path:"$SRC_DIR" --nimcache:"$sem" "$@" "$client"
+
+  local src name file
+  {
+    for src in "$SRC_DIR/simdfony.nim" "$SRC_DIR"/simdfony/*.nim; do
+      name=$(basename "$src" .nim)
+      file=$(grep -lF "(stmts@,1,$src" "$sem/"*.s.nif)
+      [[ -f "$file" ]] || { echo "Missing or ambiguous semantic module for $label: $src" >&2; exit 1; }
+      "$tmp/api" "$file" "$name" "$PWD/$SRC_DIR/"
+      "$tmp/api" "${file%.nif}.idx.nif" "$name" "$PWD/$SRC_DIR/"
+    done
+  } | sort >"$out"
+}
+
+echo "=== 1. Collecting V2 public API across baseline, reference, V3 ($PROFILE), scalable ==="
+collect_profile baseline
+if [[ ${1:-} == --list ]]; then
+  cat "$tmp/sigs-baseline"
+  exit 0
 fi
-snapshot=tools/audit/api.txt
-if diff -u "$snapshot" "$tmp/signatures" >"$tmp/diff"; then
-  :
+
+collect_profile reference -d:simdfonyScalar
+
+if [[ "$PROFILE" == NEXT ]]; then
+  collect_profile v3 --cpu:amd64 --cpuExtension:x86v3
 else
-  rc=$?; [[ $rc == 1 ]] || exit "$rc"
-  cat "$tmp/diff"
-  if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
-    { echo '### Experimental API changes'; echo '```diff'; cat "$tmp/diff"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
-  fi
-  if [[ ${1:-} == --strict ]]; then exit 1; fi
+  collect_profile v3 --cpu:x86v3
 fi
-policy "$snapshot" "$tmp/signatures"
+
+collect_profile scalable --cpu:arm64 -d:simdfonyScalable
+
+echo "=== 2. Enforcing V2 policy (no private leaks, exact root exports, no func->proc) ==="
+for cfg in baseline reference v3 scalable; do
+  awk -f "$tmp/v2_policy.awk" "$tmp/sigs-baseline" "$tmp/sigs-$cfg"
+  # Verify root simdfony exports all 3 required modules
+  for req in simdfony/execution.nim simdfony/bytes.nim simdfony/f32.nim; do
+    if ! grep -Fq "simdfony (export $req)" "$tmp/sigs-$cfg"; then
+      echo "FAIL ($cfg): root simdfony missing required re-export: $req" >&2
+      exit 1
+    fi
+  done
+done
+
+echo "=== 3. Verifying identical public signatures across baseline / reference / V3 / scalable ==="
+for cfg in reference v3 scalable; do
+  if ! diff -u "$tmp/sigs-baseline" "$tmp/sigs-$cfg" >"$tmp/diff-$cfg"; then
+    echo "FAIL: public API differed between baseline and $cfg:" >&2
+    cat "$tmp/diff-$cfg" >&2
+    exit 1
+  fi
+done
+
+sig_count=$(wc -l < "$tmp/sigs-baseline")
+echo "V2 API gate ALL PASSED ($sig_count public declarations identical across baseline, reference, V3, and scalable; 0 private leaks; 0 func->proc weakenings)"

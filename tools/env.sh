@@ -1,0 +1,287 @@
+#!/usr/bin/env bash
+# Shared V2 toolchain profiles, prebuilt tool discovery, and isolated cache keys.
+# Source this file from tools/*.sh; do not execute directly.
+#
+# Profiles (§3.0 of docs/architecture-v2.ru.md):
+#   PIN         e5cbbd7794d574cfa4be22057ba1f9c851d80b74 (--cpu:x86v3, no --fullCheck)
+#   NEXT        c50870a19c00524c77dc1768ba84056b3a5e3d4a (--cpu:amd64 --cpuExtension:x86v3, --fullCheck)
+#   PATCH-arm64 NEXT + docs/nimony-arm64-vdup.patch (isolated cache w/ patch hash)
+#   PATCH-amd64 NEXT + docs/nimony-x64-cmp.patch    (isolated cache w/ patch hash)
+#
+# Never selects profiles from `nimony --version` (both PIN and NEXT report 0.6.5).
+# Never requires or enables `-d:simdfonyArkhamSse2` on NEXT.
+
+V2_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+V2_PIN_SHA="e5cbbd7794d574cfa4be22057ba1f9c851d80b74"
+V2_NEXT_SHA="c50870a19c00524c77dc1768ba84056b3a5e3d4a"
+
+# Build & cache root: strictly isolated under build/v2-ci/
+V2_BUILD_ROOT="${V2_BUILD_ROOT:-$V2_REPO_ROOT/build/v2-ci}"
+
+# Library source root: defaults to src.
+SIMDFONY_SRC="${SIMDFONY_SRC:-src}"
+
+# Discover prebuilt host/cross tools (caller env overrides take precedence).
+v2_find_first_exec() {
+  local cand
+  for cand in "$@"; do
+    if [[ -n $cand && -x $cand ]]; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+v2_discover_tools() {
+  if [[ -z ${NIMONY_PIN:-} ]]; then
+    NIMONY_PIN="$(v2_find_first_exec \
+      "$(command -v nimony 2>/dev/null || true)" \
+      /tmp/sfony/boot9.Z3NdrW/nimony/bin/nimony \
+      /tmp/sfony/bootci.W7l0eM/bin/nimony \
+      /tmp/sersir02.NnlWC7/compiler/bin/nimony \
+      /tmp/sersir-1.0/compiler/e5cbbd77/bin/nimony || true)"
+  fi
+
+  if [[ -z ${NIMONY_NEXT:-} ]]; then
+    # Prefer /tmp/nimony-3628/bin/nimony-before (clean c50870a1 binaries with
+    # non-symlinked lib/ and vendor/, avoiding stdlib path-hash mismatch on
+    # symlinked lib/ in /tmp/nimony-fork-1-review/original).
+    NIMONY_NEXT="$(v2_find_first_exec \
+      /tmp/nimony-3628/bin/nimony-before \
+      /tmp/nimony-fork-1-review/original/bin/nimony || true)"
+  fi
+
+  # Optional patched NEXT binaries (never fall back to stock NEXT!).
+  NIMONY_PATCH_ARM64="${NIMONY_PATCH_ARM64:-}"
+  NIMONY_PATCH_AMD64="${NIMONY_PATCH_AMD64:-}"
+
+  if [[ -z ${ZIG:-} ]]; then
+    ZIG="$(v2_find_first_exec \
+      "$(command -v zig 2>/dev/null || true)" \
+      /tmp/sfony/boot9.Z3NdrW/zig/zig || true)"
+  fi
+
+  if [[ -z ${QEMU_X86:-} ]]; then
+    QEMU_X86="$(v2_find_first_exec \
+      "$(command -v qemu-x86_64 2>/dev/null || true)" \
+      /tmp/sfony/usr/bin/qemu-x86_64 || true)"
+  fi
+  if [[ -z ${QEMU_ARM:-} ]]; then
+    QEMU_ARM="$(v2_find_first_exec \
+      "$(command -v qemu-aarch64 2>/dev/null || true)" \
+      /tmp/sfony/usr/bin/qemu-aarch64 || true)"
+  fi
+  if [[ -z ${QEMU_RV:-} ]]; then
+    QEMU_RV="$(v2_find_first_exec \
+      "$(command -v qemu-riscv64 2>/dev/null || true)" \
+      /tmp/sfony/usr/bin/qemu-riscv64 || true)"
+  fi
+
+  GCC="${GCC:-$(command -v gcc 2>/dev/null || true)}"
+  CLANG="${CLANG:-$(command -v clang 2>/dev/null || true)}"
+  LLVM_OBJDUMP="${LLVM_OBJDUMP:-$(command -v llvm-objdump 2>/dev/null || true)}"
+}
+
+v2_hash_text() {
+  printf '%s' "$1" | sha256sum | awk '{print substr($1, 1, 12)}'
+}
+
+v2_file_hash() {
+  if [[ -f $1 ]]; then
+    sha256sum "$1" | awk '{print substr($1, 1, 12)}'
+  else
+    printf 'none'
+  fi
+}
+
+v2_nimony_git_sha() {
+  local bin=$1 root
+  root="$(cd "$(dirname "$bin")/.." 2>/dev/null && pwd || true)"
+  if [[ -n $root && -e "$root/.git" ]]; then
+    git -C "$root" rev-parse HEAD 2>/dev/null || true
+  fi
+}
+
+v2_headers_hash() {
+  local src_dir=$1 trusted="$V2_REPO_ROOT/$1/simdfony/private/trusted"
+  if [[ -d $trusted ]]; then
+    local -a hdrs=()
+    mapfile -t hdrs < <(find "$trusted" -maxdepth 2 -name '*.h' -type f 2>/dev/null | LC_ALL=C sort)
+    if (( ${#hdrs[@]} > 0 )); then
+      sha256sum "${hdrs[@]}" | sha256sum | awk '{print substr($1, 1, 10)}'
+      return 0
+    fi
+  fi
+  printf 'nohdr'
+}
+
+v2_src_uses_v2_layout() {
+  local src_dir=$1
+  [[ -f "$V2_REPO_ROOT/$src_dir/simdfony/execution.nim" ||
+     -f "$V2_REPO_ROOT/$src_dir/simdfony/packs.nim" ||
+     -f "$V2_REPO_ROOT/$src_dir/simdfony/loops.nim" ||
+     "$src_dir" == "src-v2" ]]
+}
+
+v2_host_supports_v3() {
+  [[ $(uname -m) == x86_64 && -r /proc/cpuinfo ]] || return 1
+  local flags
+  flags="$(grep -m1 '^flags' /proc/cpuinfo || true)"
+  local req
+  for req in avx2 bmi1 bmi2 f16c fma movbe popcnt sse4_2; do
+    [[ " $flags " == *" $req "* ]] || return 1
+  done
+  return 0
+}
+
+# Load an explicit compiler profile. Sets V2_PROFILE, V2_NIMONY, V2_EXPECTED_SHA,
+# V2_ACTUAL_SHA, V2_BIN_HASH, V2_PATCH_ID, V2_HAS_FULLCHECK, V2_V3_FLAGS,
+# V2_PROFILE_AVAILABLE.
+v2_load_profile() {
+  local profile=$1
+  v2_discover_tools
+
+  V2_PROFILE="$profile"
+  V2_PROFILE_AVAILABLE=0
+  V2_NIMONY=""
+  V2_EXPECTED_SHA=""
+  V2_ACTUAL_SHA=""
+  V2_BIN_HASH="none"
+  V2_PATCH_ID="none"
+  V2_HAS_FULLCHECK=0
+  V2_V3_FLAGS=()
+
+  case "$profile" in
+    PIN)
+      V2_NIMONY="$NIMONY_PIN"
+      V2_EXPECTED_SHA="$V2_PIN_SHA"
+      V2_HAS_FULLCHECK=0
+      V2_V3_FLAGS=(--cpu:x86v3)
+      ;;
+    NEXT)
+      V2_NIMONY="$NIMONY_NEXT"
+      V2_EXPECTED_SHA="$V2_NEXT_SHA"
+      V2_HAS_FULLCHECK=1
+      V2_V3_FLAGS=(--cpu:amd64 --cpuExtension:x86v3)
+      ;;
+    PATCH-arm64)
+      V2_NIMONY="$NIMONY_PATCH_ARM64"
+      V2_EXPECTED_SHA="$V2_NEXT_SHA"
+      V2_HAS_FULLCHECK=1
+      V2_V3_FLAGS=(--cpu:amd64 --cpuExtension:x86v3)
+      V2_PATCH_ID="arm64-vdup-$(v2_file_hash "$V2_REPO_ROOT/docs/nimony-arm64-vdup.patch")"
+      ;;
+    PATCH-amd64)
+      V2_NIMONY="$NIMONY_PATCH_AMD64"
+      V2_EXPECTED_SHA="$V2_NEXT_SHA"
+      V2_HAS_FULLCHECK=1
+      V2_V3_FLAGS=(--cpu:amd64 --cpuExtension:x86v3)
+      V2_PATCH_ID="amd64-cmp-$(v2_file_hash "$V2_REPO_ROOT/docs/nimony-x64-cmp.patch")"
+      ;;
+    *)
+      echo "Unknown V2 profile: $profile (expected PIN, NEXT, PATCH-arm64, PATCH-amd64)" >&2
+      return 2
+      ;;
+  esac
+
+  if [[ -n $V2_NIMONY && -x $V2_NIMONY ]]; then
+    V2_PROFILE_AVAILABLE=1
+    V2_ACTUAL_SHA="$(v2_nimony_git_sha "$V2_NIMONY")"
+    if [[ -z $V2_ACTUAL_SHA ]]; then
+      V2_ACTUAL_SHA="snapshot-${V2_EXPECTED_SHA:0:8}"
+    fi
+    local arkham_bin="$(dirname "$V2_NIMONY")/arkham"
+    V2_BIN_HASH="$(v2_hash_text "$(v2_file_hash "$V2_NIMONY"):$(v2_file_hash "$arkham_bin")")"
+  fi
+}
+
+# Build isolated output and nimcache paths strictly under build/v2-ci/.
+# Usage: v2_artifact_paths <backend> <target> <cc> <flags_tag> <client_tag>
+# Sets: V2_EXE, V2_CACHE, V2_LOG
+v2_artifact_paths() {
+  local backend=$1 target=$2 cc=$3 flags_tag=$4 client_tag=$5
+  local short_sha="${V2_EXPECTED_SHA:0:8}"
+  local hdr_hash vec_tag src_tag key_hash base_dir safe_client safe_cc
+  hdr_hash="$(v2_headers_hash "$SIMDFONY_SRC")"
+  if [[ -n ${SHOGGOTH_NO_VECTORIZE:-} ]]; then
+    vec_tag="novec${SHOGGOTH_NO_VECTORIZE}"
+  else
+    vec_tag="vec"
+  fi
+  src_tag="${SIMDFONY_SRC//\//_}"
+  safe_client="${client_tag//\//_}"
+  safe_client="${safe_client// /_}"
+  safe_cc="$(basename "$cc")"
+  key_hash="$(v2_hash_text "${V2_PROFILE}|${V2_ACTUAL_SHA}|${V2_BIN_HASH}|${V2_PATCH_ID}|${src_tag}|${hdr_hash}|${vec_tag}|${backend}|${target}|${cc}|${flags_tag}|${safe_client}")"
+
+  base_dir="$V2_BUILD_ROOT/${V2_PROFILE}-${short_sha}-${V2_PATCH_ID}/${backend}-${target}-${safe_cc}"
+  mkdir -p "$base_dir/bin" "$base_dir/cache" "$base_dir/log"
+
+  # Isolate Nimony's stdlib cache ($XDG_CACHE_HOME/nimony/stdlib) per profile,
+  # patch, binary hash, and SHOGGOTH_NO_VECTORIZE strictly under build/v2-ci/.
+  export XDG_CACHE_HOME="$V2_BUILD_ROOT/xdg/${V2_PROFILE}-${short_sha}-${V2_PATCH_ID}-${V2_BIN_HASH}-${vec_tag}"
+  export ZIG_GLOBAL_CACHE_DIR="$V2_BUILD_ROOT/zig-cache"
+  mkdir -p "$XDG_CACHE_HOME" "$ZIG_GLOBAL_CACHE_DIR"
+
+  V2_EXE="$base_dir/bin/${safe_client}-${key_hash}"
+  V2_CACHE="$base_dir/cache/${safe_client}-${key_hash}.cache"
+  V2_LOG="$base_dir/log/${safe_client}-${key_hash}.log"
+}
+
+# Generate C cross/sanitizer compiler wrappers strictly inside build/v2-ci/cc/.
+v2_prepare_cc_wrappers() {
+  local cc_dir="$V2_BUILD_ROOT/cc"
+  mkdir -p "$cc_dir"
+
+  V2_ARM64_CC="$cc_dir/arm64-cc"
+  cat >"$V2_ARM64_CC" <<SH
+#!/bin/sh
+exec "${ZIG:-zig}" cc -target aarch64-linux-musl -mcpu=baseline -Wno-unknown-warning-option "\$@"
+SH
+  chmod +x "$V2_ARM64_CC"
+
+  V2_RVV_CC="$cc_dir/rvv-cc"
+  cat >"$V2_RVV_CC" <<SH
+#!/bin/sh
+exec "${ZIG:-zig}" cc -target riscv64-linux-musl -mcpu=baseline+v -Wno-unknown-warning-option "\$@"
+SH
+  chmod +x "$V2_RVV_CC"
+
+  V2_ASAN_CC="$cc_dir/asan-cc"
+  cat >"$V2_ASAN_CC" <<SH
+#!/bin/sh
+exec "${CLANG:-clang}" -fsanitize=address,undefined -fno-sanitize=function -fno-sanitize-recover=all -fno-omit-frame-pointer "\$@"
+SH
+  chmod +x "$V2_ASAN_CC"
+}
+
+# Run frontend check respecting profile capabilities (§3.0):
+#   PIN  -> `nimony check` (never passes --fullCheck)
+#   NEXT -> `nimony check --fullCheck` (never falls back to plain `check` on failure)
+v2_run_check() {
+  local cache_dir=$1 src_file=$2
+  shift 2
+  local -a args=(check --silentMake "--path:$SIMDFONY_SRC" "--nimcache:$cache_dir")
+  if (( V2_HAS_FULLCHECK )); then
+    args+=(--fullCheck)
+  fi
+  "$V2_NIMONY" "${args[@]}" "$@" "$src_file"
+}
+
+v2_print_profile_header() {
+  local v3_str="${V2_V3_FLAGS[*]}"
+  echo "========================================================================"
+  echo "Profile      : $V2_PROFILE"
+  echo "Nimony       : ${V2_NIMONY:-<missing>}"
+  echo "Expected SHA : $V2_EXPECTED_SHA"
+  echo "Resolved SHA : ${V2_ACTUAL_SHA:-<n/a>} (bin-hash=$V2_BIN_HASH)"
+  echo "Patch ID     : $V2_PATCH_ID"
+  echo "FullCheck    : $V2_HAS_FULLCHECK"
+  echo "V3 flags     : $v3_str"
+  echo "Source tree  : $SIMDFONY_SRC"
+  echo "Build root   : $V2_BUILD_ROOT"
+  echo "ArkhamSse2   : forbidden/unused on NEXT"
+  echo "========================================================================"
+}

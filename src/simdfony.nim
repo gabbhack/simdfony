@@ -1,3 +1,4 @@
-## Public API. Import simdfony/vectors alone for just the portable value types.
-import simdfony/[vectors, concepts, kernels, blocks, half]
-export vectors, concepts, kernels, blocks, half
+## Root facade of Simdfony V2: slice operations and execution policy only (§4.2).
+## Does not export Pack, vector operators, concepts, SimdLevel, or plugins.
+import simdfony/[execution, bytes, f32]
+export execution, bytes, f32

@@ -1,40 +1,26 @@
-## An immediate, never a callback or a runtime comparison selector.
-import policy, trusted/capabilities
+## Scalar byte-filter tail and reference loop (§7.6–7.7).
+## Preserves the write invariant `0 <= written <= read <= xs.len`.
+## Uses module-qualified `system` ops so caller-scoped overloads cannot hijack the loop.
+import simdfony/byteTypes
 
-type ByteTest* = enum
-  testEq, testLt, testLe, testNe, testGe, testGt
+func acceptsByte*[op: static[ByteCmp]](v, k: byte): bool {.inline.} =
+  when op == byteEq: system.`==`(v, k)
+  elif op == byteNe: not system.`==`(v, k)
+  elif op == byteLt: system.`<`(v, k)
+  elif op == byteLe: system.`<=`(v, k)
+  elif op == byteGt: system.`<`(k, v)
+  else: system.`<=`(k, v)
 
-template requireBytes*(span, lane, count: typedesc) {.untyped.} =
-  when not (span is system.openArray[system.byte] and lane is system.byte and count is system.int):
-    {.error: "simdFilter: expected built-in openArray[byte], byte and int".}
-
-func accepts[op: static[ByteTest]](v, k: byte): bool {.inline.} =
-  when op == testEq: v == k
-  elif op == testNe: v != k
-  elif op == testLt: v < k
-  elif op == testLe: v <= k
-  elif op == testGt: v > k
-  else: v >= k
-
-func finishFilter*[op: static[ByteTest]](xs: var openArray[byte]; key: byte;
-    start, written: int): int {.inline,
-    requires: 0 <= written and written <= start and start <= xs.len.} =
-  result = written
-  var i = start
-  while system.`<`(i, xs.len):
-    {.invariant: 0 <= result and result <= i and i <= xs.len.}
+func finishFilter*[op: static[ByteCmp]](xs: var openArray[byte]; key: byte;
+    startRead, startWrite: int): int {.inline,
+    requires: 0 <= startWrite and startWrite <= startRead and startRead <= xs.len.} =
+  result = startWrite
+  var i = startRead
+  let n = system.len(xs)
+  while system.`<`(i, n):
+    {.invariant: 0 <= result and result <= i and i <= n.}
     let v = xs[i]
-    if accepts[op](v, key):
+    if acceptsByte[op](v, key):
       xs[result] = v
       inc result
     inc i
-
-const hasFilterTarget* = x86Kernels
-
-func useFilterTarget(xs: openArray[byte]): bool {.inline.} =
-  xs.len >= filterBlock and filterPlan(usableFeatures(), xs.len) == packed64
-
-template selectFilter*(xs, key, op, wide: untyped): untyped {.untyped.} =
-  when hasFilterTarget:
-    if useFilterTarget(xs): return wide
-  return finishFilter[op](xs, key, 0, 0)

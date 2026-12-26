@@ -24,6 +24,7 @@
      14 src/simdfony/private/trusted/f32ops.nim importc
       6 src/simdfony/private/trusted/f32ops.nim instruction
       1 src/simdfony/private/trusted/f32ops.nim magic
+      1 src/simdfony/private/trusted/f32ops.nim passc
      34 src/simdfony/private/trusted/f32ops.nim ptr
       4 src/simdfony/private/trusted/f32ops.nim uncheckedarray
       1 src/simdfony/private/trusted/filter.h foreign

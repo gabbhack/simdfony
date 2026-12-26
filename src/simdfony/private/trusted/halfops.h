@@ -150,7 +150,7 @@ static inline size_t sf_half_store_f16c(const float *src, uint16_t *dst, size_t 
     return i;
 }
 
-#if SF_HAS_FP16_INTRINSICS && defined(__linux__)
+#if SF_HAS_FP16_INTRINSICS && defined(__linux__) && (!defined(__STDC_HOSTED__) || __STDC_HOSTED__)
 #include <sys/auxv.h>
 static inline int sf_has_half_ops_runtime(void) {
     static int cached;

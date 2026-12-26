@@ -90,6 +90,8 @@ when hasCNeon:
     rawDotNeon(addr x[0], addr y[0], csize_t(n))
 
 when hasCSve:
+  {.passC: "-DSF_ENABLE_SVE".}
+
   func rawAxpySve(y, x: ptr float32; a: float32; n: csize_t)
     {.importc: "sf_axpy_sve", header: "${path}/f32ops.h".}
   func rawDotSve(x, y: ptr float32; n: csize_t): float32

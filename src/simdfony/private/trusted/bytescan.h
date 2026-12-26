@@ -949,7 +949,13 @@ static inline int sf_is_ascii_neon(const uint8_t *p, size_t n) {
 #endif /* __ARM_NEON */
 
 #if defined(__linux__) && defined(SF_ENABLE_SVE)
+#ifndef SF_SVE_WIDTH_CHECKED
+#define SF_SVE_WIDTH_CHECKED 1
+/* Reject fixed -msve-vector-bits=N builds; SVE must stay scalable.
+   Run once per TU after flushing any lazy target state left in GCC's
+   global_options by an earlier __attribute__((target(...))) function. */
 #if defined(__GNUC__) && !defined(__clang__)
+static inline void sf_sve_flush_target_(void) {}
 #pragma GCC push_options
 #pragma GCC target("+sve")
 #ifndef __ARM_FEATURE_SVE_BITS
@@ -962,6 +968,7 @@ static inline int sf_is_ascii_neon(const uint8_t *p, size_t n) {
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif
+#endif /* SF_SVE_WIDTH_CHECKED */
 
 #if defined(__clang__)
 #define SF_SVE_ATTR __attribute__((target("sve"), noinline, unused))

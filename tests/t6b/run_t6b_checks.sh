@@ -1,33 +1,73 @@
 #!/usr/bin/env bash
 # Comprehensive T6b verification & §11.3 paired benchmark on NEXT (c50870a1).
 # Also verifies PIN (e5cbbd77) T6a defaults remain 100% unchanged and arm64 is isolated.
-# Caches strictly under build/v2-loops-t6b/.
+# Discovers tools strictly via NIMONY_NEXT / NIMONY_PIN / PATH / repo-local .tools/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-for d in /tmp/sfony/boot9.Z3NdrW/nimony/bin /tmp/sfony/boot9.Z3NdrW/zig /tmp/sfony/usr/bin; do
-  [[ -d $d ]] && PATH="$PATH:$d"
-done
-export PATH
-NEXT_NIMONY="${NIMONY_NEXT:-/tmp/nimony-3628/bin/nimony-before}"
-PIN_NIMONY="${NIMONY_PIN:-$(command -v nimony 2>/dev/null || echo /tmp/sfony/boot9.Z3NdrW/nimony/bin/nimony)}"
+NEXT_NIMONY="${NIMONY_NEXT:-}"
+if [[ -z $NEXT_NIMONY && -x "$PWD/.tools/next/nimony/bin/nimony" ]]; then
+  NEXT_NIMONY="$PWD/.tools/next/nimony/bin/nimony"
+fi
+PIN_NIMONY="${NIMONY_PIN:-}"
+if [[ -z $PIN_NIMONY && -x "$PWD/.tools/nimony/bin/nimony" ]]; then
+  PIN_NIMONY="$PWD/.tools/nimony/bin/nimony"
+fi
 
-[[ -x $NEXT_NIMONY ]] || { echo "NEXT nimony not found: $NEXT_NIMONY" >&2; exit 1; }
-[[ -x $PIN_NIMONY ]] || { echo "PIN nimony not found: $PIN_NIMONY" >&2; exit 1; }
+[[ -n $NEXT_NIMONY && -x $NEXT_NIMONY ]] || {
+  echo "NEXT nimony not found; set NIMONY_NEXT=/path/to/nimony or bootstrap .tools/next" >&2
+  exit 1
+}
 
-CACHE_ROOT="$PWD/build/v2-loops-t6b"
+# Verify NEXT compiler SHA when git or .nimony.rev is present (never rely on --version).
+EXPECTED_NEXT_SHA="c50870a19c00524c77dc1768ba84056b3a5e3d4a"
+if [[ -f "$PWD/nimony.next.rev" ]]; then
+  EXPECTED_NEXT_SHA="$(tr -d '[:space:]' < "$PWD/nimony.next.rev")"
+fi
+next_root="$(cd "$(dirname "$NEXT_NIMONY")/.." 2>/dev/null && pwd || true)"
+detected_next_sha=""
+if [[ -n $next_root && -e "$next_root/.git" ]]; then
+  detected_next_sha="$(git -C "$next_root" rev-parse HEAD 2>/dev/null || true)"
+elif [[ -n $next_root && -f "$next_root/.nimony.rev" ]]; then
+  detected_next_sha="$(tr -d '[:space:]' < "$next_root/.nimony.rev")"
+fi
+if [[ -n $detected_next_sha && $detected_next_sha != "$EXPECTED_NEXT_SHA" ]]; then
+  echo "FAIL: NIMONY_NEXT ($NEXT_NIMONY) SHA=$detected_next_sha != expected $EXPECTED_NEXT_SHA" >&2
+  exit 1
+fi
+if [[ -z $detected_next_sha && ${V2_NEXT_VERIFIED:-0} != 1 && ${SIMDFONY_ALLOW_UNVERIFIED_SHA:-0} != 1 ]]; then
+  # Probe NEXT-specific flag rejection (`--cpu:x86v3` fails with `unknown CPU: x86v3` on NEXT)
+  # only when caller did not already verify via tools/env.sh; warn clearly if unverified.
+  if ! "$NEXT_NIMONY" check --help 2>&1 | grep -Fq -- '--fullCheck'; then
+    echo "FAIL: NIMONY_NEXT ($NEXT_NIMONY) lacks --fullCheck and has no verified SHA" >&2
+    exit 1
+  fi
+fi
+
+NEXT_POL_FLAGS=(-d:simdfonyVerifiedNextProfile -d:simdfonyNextAmd64Policy)
+CACHE_ROOT="${V2_T6B_CACHE_ROOT:-$PWD/build/v2-loops-t6b}"
 mkdir -p "$CACHE_ROOT/xdg-next" "$CACHE_ROOT/xdg-pin"
 
 run_next() {
   XDG_CACHE_HOME="$CACHE_ROOT/xdg-next" "$NEXT_NIMONY" "$@"
 }
 
+echo "=== 0. Verify Bare -d:simdfonyNextAmd64Policy Rejected Without Verified Profile ==="
+if run_next check --fullCheck --path:src --silentMake \
+    --nimcache:"$CACHE_ROOT/reject-bare-nextpol.cache" \
+    -d:simdfonyNextAmd64Policy tests/t6b/t6b_next_policy.nim >"$CACHE_ROOT/reject-bare-nextpol.log" 2>&1 || \
+   ! grep -Fq "simdLoop: simdfonyNextAmd64Policy requires a verified NEXT compiler profile" "$CACHE_ROOT/reject-bare-nextpol.log"; then
+  cat "$CACHE_ROOT/reject-bare-nextpol.log" >&2
+  echo "FAIL: bare -d:simdfonyNextAmd64Policy must be rejected without -d:simdfonyVerifiedNextProfile" >&2
+  exit 1
+fi
+echo "PASS [NEXT gate] bare -d:simdfonyNextAmd64Policy rejected without -d:simdfonyVerifiedNextProfile"
+
 echo "=== 1. NEXT check --fullCheck (baseline & T6b policy) ==="
 for mode in default nextpol; do
   flags=()
-  if [[ $mode == nextpol ]]; then flags+=(-d:simdfonyNextAmd64Policy); fi
+  if [[ $mode == nextpol ]]; then flags=("${NEXT_POL_FLAGS[@]}"); fi
   for f in tests/t6b/t6b_next_policy.nim tests/t6/loops_positive.nim tests/t6/loops_bindings.nim tests/t6/loops_differential.nim; do
-    base=$(basename "$f" .nim)
     run_next check --fullCheck --path:src --silentMake \
       --nimcache:"$CACHE_ROOT/fullcheck-$mode.cache" "${flags[@]}" "$f"
   done
@@ -40,7 +80,7 @@ for target in base v3; do
   if [[ $target == v3 ]]; then tflags=(--cpu:amd64 --cpuExtension:x86v3); fi
   for tail in Scalar Padded; do
     exe="$CACHE_ROOT/next-n-$target-$tail"
-    run_next n -d:release -d:simdfonyNextAmd64Policy -d:"simdfony${tail}Tail" \
+    run_next n -d:release "${NEXT_POL_FLAGS[@]}" -d:"simdfony${tail}Tail" \
       --path:src --silentMake --nimcache:"$exe.cache" "${tflags[@]}" \
       -o:"$exe" tests/t6b/t6b_next_policy.nim
     out=$("$exe")
@@ -48,9 +88,9 @@ for target in base v3; do
   done
 done
 
-# Also verify C backend with -d:simdfonyNextAmd64Policy is unaffected
+# Also verify C backend with T6b flags is unaffected
 exe="$CACHE_ROOT/next-c-base"
-run_next c -d:release -d:simdfonyNextAmd64Policy --path:src --silentMake \
+run_next c -d:release "${NEXT_POL_FLAGS[@]}" --path:src --silentMake \
   --nimcache:"$exe.cache" -o:"$exe" tests/t6b/t6b_next_policy.nim
 echo "PASS [NEXT c base] $("$exe")"
 
@@ -60,7 +100,7 @@ import simdfony/loops
 func mul3(dst: var openArray[float32]; a, b, c: openArray[float32]) {.simdLoop.} =
   for i in 0 ..< dst.len: dst[i] = a[i] * b[i] + c[i]
 NIM
-if run_next n -d:release -d:simdfonyNextAmd64Policy -d:simdfonyLoopArray --path:src \
+if run_next n -d:release "${NEXT_POL_FLAGS[@]}" -d:simdfonyLoopArray --path:src \
     --silentMake --nimcache:"$CACHE_ROOT/reject-3slice.cache" -o:"$CACHE_ROOT/reject-3slice" \
     "$CACHE_ROOT/reject_t6b_3slice.nim" >"$CACHE_ROOT/reject-3slice.log" 2>&1 || \
    ! grep -Fq "simdLoop: expression form not supported by native array policy" "$CACHE_ROOT/reject-3slice.log"; then
@@ -99,14 +139,12 @@ def targets_of(base):
       return list(dict.fromkeys(t.split('@')[0] for t in raw))
   raise AssertionError(f"missing {base}With")
 
-# 0..2 distinct read slices MUST be single indexed body!
 for k in ("constant", "offset", "six", "horner", "blend"):
   ts = targets_of(k)
   assert len(ts) == 1, f"T6b amd64 {k}: expected 1 indexed body, got {len(ts)}"
   b = funcs[ts[0]]
   assert "laneIndices." in b and "hasFullBlock." not in b, f"T6b amd64 {k}: not indexed!"
 
-# 3+ distinct read slices MUST be Pack[1]+Pack[4] with padded tail and ZERO laneIndices!
 for k in ("triplePlus", "tripleMinus", "triplePerm1", "triplePerm2",
           "readsDstTwoInputs", "fourInputs", "fourInputsReadsDst"):
   ts = targets_of(k)
@@ -120,8 +158,8 @@ for k in ("triplePlus", "tripleMinus", "triplePerm1", "triplePerm2",
 print("PASS [NIF T6b amd64] 5/5 (0..2 slices) = single indexed; 7/7 (3+ slices) = Pack[1]+Pack[4] padded, 0 indexed")
 PY
 
-# Arm64 isolation check: even WITH -d:simdfonyNextAmd64Policy, arm64 MUST keep PIN budget!
-run_next check --fullCheck --cpu:arm64 --define:nimNativeBackend -d:simdfonyNextAmd64Policy \
+# Arm64 isolation check: even WITH verified NEXT policy flags, arm64 MUST keep PIN budget!
+run_next check --fullCheck --cpu:arm64 --define:nimNativeBackend "${NEXT_POL_FLAGS[@]}" \
   --path:src --silentMake --nimcache:"$CACHE_ROOT/arm64-iso.cache" tests/t6b/t6b_next_policy.nim
 arm_tree=$(grep -lE '^\(stmts@,[^,]*,tests/t6b/t6b_next_policy.nim' "$CACHE_ROOT/arm64-iso.cache"/*.s.nif)
 python3 - "$arm_tree" <<'PY'
@@ -151,7 +189,6 @@ def targets_of(base):
       return list(dict.fromkeys(t.split('@')[0] for t in raw))
   raise AssertionError(f"missing {base}With")
 
-# On arm64, constant/offset/six/horner MUST stay fixed (PIN policy), NOT switched to indexed!
 for k in ("constant", "offset", "six", "horner"):
   ts = targets_of(k)
   assert len(ts) == 2 and all("hasFullBlock." in funcs[t] for t in ts), \
@@ -160,7 +197,6 @@ print("PASS [NIF arm64 isolation] arm64 ignores -d:simdfonyNextAmd64Policy (keep
 PY
 
 echo "=== 4. Seeded Differential Tests on NEXT T6b (seeds 20261224, 42, 17 × baseline & V3) ==="
-# Build expression generator (reusing tools/audit/loopexprs.nim logic via python/nimony)
 gen_exe="$CACHE_ROOT/loopexprs"
 run_next n -d:release --silentMake --nimcache:"$gen_exe.cache" -o:"$gen_exe" tools/audit/loopexprs.nim
 
@@ -198,7 +234,7 @@ NIM
     tflags=()
     if [[ $target == v3 ]]; then tflags=(--cpu:amd64 --cpuExtension:x86v3); fi
     exe="$CACHE_ROOT/diff-$seed-$target"
-    run_next n -d:release -d:simdfonyNextAmd64Policy --path:src --silentMake \
+    run_next n -d:release "${NEXT_POL_FLAGS[@]}" --path:src --silentMake \
       --nimcache:"$exe.cache" "${tflags[@]}" -o:"$exe" "$client"
     out=$("$exe")
     echo "PASS [NEXT diff seed=$seed $target] 16 exprs: $out"
@@ -208,7 +244,7 @@ done
 echo "=== 5. §11.3 Paired Benchmark + Disassembly Check (NEXT baseline & V3) ==="
 for policy in pinpol nextpol; do
   pflags=()
-  if [[ $policy == nextpol ]]; then pflags=(-d:simdfonyNextAmd64Policy); fi
+  if [[ $policy == nextpol ]]; then pflags=("${NEXT_POL_FLAGS[@]}"); fi
   for target in base v3; do
     tflags=()
     if [[ $target == v3 ]]; then tflags=(--cpu:amd64 --cpuExtension:x86v3); fi
@@ -219,7 +255,6 @@ for policy in pinpol nextpol; do
   done
 done
 
-# Verify SIMD instructions (mulps/addps on base, vmulps/vaddps on v3) in nextpol generated kernels
 python3 - "$CACHE_ROOT/probe-nextpol-base.s" "$CACHE_ROOT/probe-nextpol-v3.s" <<'PY'
 import re, sys
 for label, path, expect_ops in [
@@ -227,7 +262,6 @@ for label, path, expect_ops in [
   ("v3",   sys.argv[2], ("vmulps", "vaddps")),
 ]:
   text = open(path).read()
-  # Extract tmp.* / tmp_* functions generated for lit and six
   funcs = re.findall(r'<tmp[._]\d+[._][^>]+>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)', text, re.S)
   assert len(funcs) >= 2, f"{label}: expected >=2 tmp.* kernels, got {len(funcs)}"
   found = {op: any(re.search(rf'\b{op}\b', f) for f in funcs) for op in expect_ops}
@@ -235,16 +269,16 @@ for label, path, expect_ops in [
   print(f"PASS [disasm NEXT {label}] verified {expect_ops} in {len(funcs)} tmp.* kernels")
 PY
 
-# Run 10 alternating paired runs (per §11.3 protocol)
-for run in {1..10}; do
-  order='pinpol-base nextpol-base pinpol-v3 nextpol-v3'
-  if (( run % 2 == 0 )); then order='nextpol-v3 pinpol-v3 nextpol-base pinpol-base'; fi
-  for cfg in $order; do
-    taskset -c "${CPU:-0}" "$CACHE_ROOT/probe-$cfg" > "$CACHE_ROOT/run-$run-$cfg.csv"
+if [[ ${V2_T6B_SKIP_BENCH:-0} != 1 ]]; then
+  for run in {1..10}; do
+    order='pinpol-base nextpol-base pinpol-v3 nextpol-v3'
+    if (( run % 2 == 0 )); then order='nextpol-v3 pinpol-v3 nextpol-base pinpol-base'; fi
+    for cfg in $order; do
+      taskset -c "${CPU:-0}" "$CACHE_ROOT/probe-$cfg" > "$CACHE_ROOT/run-$run-$cfg.csv"
+    done
   done
-done
 
-python3 - "$CACHE_ROOT" <<'PY'
+  python3 - "$CACHE_ROOT" <<'PY'
 import statistics, sys
 root = sys.argv[1]
 names = {0: "plain (control)", 1: "simdLoop lit (x*k+3.25)", 2: "simdLoop six (x+a+b+c+d+e+f)"}
@@ -267,8 +301,14 @@ for target in ("base", "v3"):
     r_med = statistics.median(ratios)
     print(f"{target:<8} {names[i]:<30} {p_med:11.2f} {t_med:11.2f} {r_med:7.2f}x [{min(ratios):5.2f}; {max(ratios):6.2f}]")
 PY
+fi
 
 echo "=== 6. Confirm PIN (e5cbbd77) T6a Plans & Tests Remain 100% Unchanged ==="
-bash tests/t6/run_t6_checks.sh | grep -E '^(===|PASS \[parity\]|PASS \[audit\]|=== ALL)'
+if [[ -n $PIN_NIMONY && -x $PIN_NIMONY ]]; then
+  NIMONY_PIN="$PIN_NIMONY" V2_T6_CACHE_ROOT="$CACHE_ROOT/pin-t6" \
+    bash tests/t6/run_t6_checks.sh | grep -E '^(===|PASS \[flag-reject\]|PASS \[pin-control\]|PASS \[pin-plans\]|PASS \[audit\]|=== ALL)'
+else
+  echo "SKIP [PIN regression] NIMONY_PIN not set in NEXT-only environment"
+fi
 
 echo "=== ALL T6b CHECKS PASSED ==="

@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Comprehensive T6a verification suite (PIN e5cbbd77).
-# Uses build/v2-loops/ exclusively and never modifies src/ or tools/.
+# Discovers tools strictly via NIMONY_PIN / NIMONY / PATH / repo-local .tools/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-for d in /tmp/sfony/boot9.Z3NdrW/nimony/bin /tmp/sfony/boot9.Z3NdrW/zig /tmp/sfony/usr/bin; do
-  [[ -d $d ]] && PATH="$PATH:$d"
-done
-export PATH
-NIMONY="${NIMONY:-nimony}"
-: "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$(command -v "$NIMONY")")")")}"
+if [[ -z ${NIMONY_PIN:-} && -z ${NIMONY:-} && -x "$PWD/.tools/nimony/bin/nimony" ]]; then
+  NIMONY="$PWD/.tools/nimony/bin/nimony"
+fi
+NIMONY="${NIMONY_PIN:-${NIMONY:-$(command -v nimony 2>/dev/null || true)}}"
+[[ -n $NIMONY && -x $NIMONY ]] || { echo "PIN nimony not found; set NIMONY_PIN or NIMONY or add nimony to PATH" >&2; exit 1; }
+: "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$NIMONY")")")}"
+ZIG_BIN="${ZIG:-$(command -v zig 2>/dev/null || true)}"
+QEMU_ARM="${QEMU_ARM:-$(command -v qemu-aarch64 2>/dev/null || true)}"
+QEMU_RV="${QEMU_RV:-$(command -v qemu-riscv64 2>/dev/null || true)}"
 CACHE_ROOT="${V2_T6_CACHE_ROOT:-$PWD/build/v2-loops}"
 mkdir -p "$CACHE_ROOT"
 
@@ -18,7 +21,7 @@ for backend in n c; do
   for test in loops_positive loops_bindings loops_differential loops_plans loops_noplugin; do
     exe="$CACHE_ROOT/$backend-$test"
     rm -rf "$exe.cache" "$exe"
-    nimony "$backend" -d:release --path:src --silentMake --nimcache:"$exe.cache" \
+    "$NIMONY" "$backend" -d:release -d:simdfonyProfilePin --path:src --silentMake --nimcache:"$exe.cache" \
       -o:"$exe" "tests/t6/$test.nim"
     out=$("$exe")
     echo "PASS [$backend] $test: $out"
@@ -39,7 +42,7 @@ echo p[0], " ", autoSelect
 NIM
   plain_exe="$CACHE_ROOT/$backend-plain_import"
   rm -rf "$plain_exe.cache" "$plain_exe"
-  nimony "$backend" -d:release --path:src --silentMake --nimcache:"$plain_exe.cache" \
+  "$NIMONY" "$backend" -d:release -d:simdfonyProfilePin --path:src --silentMake --nimcache:"$plain_exe.cache" \
     -o:"$plain_exe" "$CACHE_ROOT/plain_import.nim"
   if find "$plain_exe.cache" -maxdepth 1 -type f -executable | grep -q 'expl'; then
     echo "FAIL: ordinary import built plugin executable!" >&2
@@ -54,7 +57,7 @@ check_reject() {
   local file=$1 expect=$2
   local base=$(basename "$file" .nim)
   local log="$CACHE_ROOT/reject-$base.log"
-  if nimony check --path:src --silentMake --nimcache:"$CACHE_ROOT/reject.cache" \
+  if "$NIMONY" check --path:src --silentMake --nimcache:"$CACHE_ROOT/reject.cache" \
       "$file" >"$log" 2>&1; then
     echo "FAIL: expected compile rejection for $file" >&2
     exit 1
@@ -100,13 +103,13 @@ check_reject tests/t6/reject/noReexportExecution.nim "undeclared identifier: aut
 check_reject tests/t6/reject/noReexportPack.nim      "undeclared identifier: Pack"
 echo "PASS: all 32 compile-time rejection tests matched expected diagnostics"
 
-echo "=== 3. Incompatible Flag & Native Budget Rejection Tests ==="
+echo "=== 3. Incompatible Flag, PIN Policy Safety, & Native Budget Rejection Tests ==="
 check_flag_reject() {
   local mode=$1 name=$2 file=$3 expect=$4
   shift 4
   local log="$CACHE_ROOT/flag-reject-$name.log"
   rm -rf "$CACHE_ROOT/flag-reject-$name.cache" "$CACHE_ROOT/flag-reject-$name"
-  if nimony "$mode" -d:release --path:src --silentMake \
+  if "$NIMONY" "$mode" -d:release --path:src --silentMake \
       --nimcache:"$CACHE_ROOT/flag-reject-$name.cache" \
       -o:"$CACHE_ROOT/flag-reject-$name" "$@" "$file" >"$log" 2>&1; then
     echo "FAIL: expected flag rejection for $name" >&2
@@ -123,11 +126,32 @@ check_flag_reject c tails tests/t6/loops_plans.nim "select at most one tail flag
 check_flag_reject c plans tests/t6/loops_plans.nim "select at most one loop plan flag" -d:simdfonyLoopFixed -d:simdfonyLoopScalar
 check_flag_reject c scalable tests/t6/loops_plans.nim "simdfonyLoopScalable requires simdfonyScalable" -d:simdfonyLoopScalable
 check_flag_reject n native-budget tests/t6/deps/userloops.nim "simdLoop: expression outside native array budget" -d:simdfonyLoopArray
+# Mandatory PIN safety checks: bare -d:simdfonyNextAmd64Policy and any NEXT flag under PIN MUST be rejected!
+check_flag_reject n nextpol-unverified tests/t6/reject_next_policy_pin.nim \
+  "simdLoop: simdfonyNextAmd64Policy requires a verified NEXT compiler profile" \
+  -d:simdfonyNextAmd64Policy
+check_flag_reject n nextpol-under-pin tests/t6/reject_next_policy_pin.nim \
+  "simdLoop: simdfonyNextAmd64Policy / simdfonyVerifiedNextProfile cannot be enabled under the PIN compiler profile" \
+  -d:simdfonyProfilePin -d:simdfonyNextAmd64Policy
+check_flag_reject n nextpol-both-profiles tests/t6/reject_next_policy_pin.nim \
+  "simdLoop: simdfonyNextAmd64Policy / simdfonyVerifiedNextProfile cannot be enabled under the PIN compiler profile" \
+  -d:simdfonyProfilePin -d:simdfonyVerifiedNextProfile -d:simdfonyNextAmd64Policy
+check_flag_reject n verified-under-pin tests/t6/reject_next_policy_pin.nim \
+  "simdLoop: simdfonyNextAmd64Policy / simdfonyVerifiedNextProfile cannot be enabled under the PIN compiler profile" \
+  -d:simdfonyProfilePin -d:simdfonyVerifiedNextProfile
+# Positive control: constant 3.25'f32 under PIN compiles and produces exact 3.25 (never 0.0)
+pin_ctrl="$CACHE_ROOT/pin-constant-control"
+rm -rf "$pin_ctrl.cache" "$pin_ctrl"
+"$NIMONY" n -d:release -d:simdfonyProfilePin --path:src --silentMake \
+  --nimcache:"$pin_ctrl.cache" -o:"$pin_ctrl" tests/t6/reject_next_policy_pin.nim
+ctrl_out=$("$pin_ctrl")
+[[ $ctrl_out == "constant 3.25 ok" ]] || { echo "FAIL: PIN constant control got: $ctrl_out" >&2; exit 1; }
+echo "PASS [pin-control] constant 3.25 ok"
 
 echo "=== 4. Dynamic -d:noAssertions Span Validation Failure Tests (n & c) ==="
 for backend in n c; do
   exe="$CACHE_ROOT/$backend-spans-noassert"
-  nimony "$backend" -d:release -d:noAssertions --path:src --silentMake \
+  "$NIMONY" "$backend" -d:release -d:noAssertions --path:src --silentMake \
     --nimcache:"$exe.cache" -o:"$exe" tests/t6/loops_spans_child.nim
   # Positive control must succeed
   out=$("$exe" ok)
@@ -168,7 +192,7 @@ for backend in n c; do
     if [[ $plan != Auto ]]; then flags+=(-d:"simdfonyLoop$plan"); fi
     flags+=(-d:"simdfony${tail}Tail")
     exe="$CACHE_ROOT/matrix-$backend-$shape"
-    nimony "$backend" -d:release --path:src --silentMake \
+    "$NIMONY" "$backend" -d:release --path:src --silentMake \
       --nimcache:"$exe.cache" "${flags[@]}" -o:"$exe" tests/t6/loops_plans.nim
     "$exe" >/dev/null
     tree=$(grep -lE '^\(stmts@,[^,]*,tests/t6/loops_plans.nim' "$exe.cache"/*.s.nif)
@@ -329,43 +353,47 @@ PY
 done
 
 echo "=== 6. Scalable Cross-Builds (Arm64 SVE & RISC-V RVV) under QEMU ==="
-cat > "$CACHE_ROOT/sve-cc" <<'SH'
+if [[ -n $ZIG_BIN && -x $ZIG_BIN && -n $QEMU_ARM && -x $QEMU_ARM && -n $QEMU_RV && -x $QEMU_RV ]]; then
+  cat > "$CACHE_ROOT/sve-cc" <<SH
 #!/bin/sh
-exec zig cc -target aarch64-linux-musl -mcpu=baseline -Wno-unknown-warning-option "$@"
+exec "$ZIG_BIN" cc -target aarch64-linux-musl -mcpu=baseline -Wno-unknown-warning-option "\$@"
 SH
-cat > "$CACHE_ROOT/rvv-cc" <<'SH'
+  cat > "$CACHE_ROOT/rvv-cc" <<SH
 #!/bin/sh
-exec zig cc -target riscv64-linux-musl -mcpu=baseline+v -Wno-unknown-warning-option "$@"
+exec "$ZIG_BIN" cc -target riscv64-linux-musl -mcpu=baseline+v -Wno-unknown-warning-option "\$@"
 SH
-chmod +x "$CACHE_ROOT/sve-cc" "$CACHE_ROOT/rvv-cc"
+  chmod +x "$CACHE_ROOT/sve-cc" "$CACHE_ROOT/rvv-cc"
 
-# Arm64 SVE build (verifies exact callback signature compiles on -d:simdfonyScalable!)
-sve_exe="$CACHE_ROOT/sve-positive"
-nimony c --cpu:arm64 --cc:"$CACHE_ROOT/sve-cc" -d:simdfonyScalable -d:release \
-  --path:src --silentMake --nimcache:"$sve_exe.cache" -o:"$sve_exe" \
-  tests/t6/loops_positive.nim
-# Run on SVE-enabled CPU (VL=16, 32, 48 bytes) AND SVE-disabled CPU (max,sve=off)!
-qemu-aarch64 -cpu max,sve=off "$sve_exe" >/dev/null
-echo "PASS [qemu-aarch64] SVE=off fallback ok"
-qemu-aarch64 -cpu max,sve128=on,sve256=off "$sve_exe" >/dev/null
-echo "PASS [qemu-aarch64] SVE 128-bit ok"
-qemu-aarch64 -cpu max,sve256=on,sve384=off "$sve_exe" >/dev/null
-echo "PASS [qemu-aarch64] SVE 256-bit ok"
-qemu-aarch64 -cpu max,sve384=on,sve512=off "$sve_exe" >/dev/null
-echo "PASS [qemu-aarch64] SVE 384-bit (48B) ok"
+  # Arm64 SVE build (verifies exact callback signature compiles on -d:simdfonyScalable!)
+  sve_exe="$CACHE_ROOT/sve-positive"
+  "$NIMONY" c --cpu:arm64 --cc:"$CACHE_ROOT/sve-cc" -d:simdfonyScalable -d:release \
+    --path:src --silentMake --nimcache:"$sve_exe.cache" -o:"$sve_exe" \
+    tests/t6/loops_positive.nim
+  # Run on SVE-enabled CPU (VL=16, 32, 48 bytes) AND SVE-disabled CPU (max,sve=off)!
+  "$QEMU_ARM" -cpu max,sve=off "$sve_exe" >/dev/null
+  echo "PASS [qemu-aarch64] SVE=off fallback ok"
+  "$QEMU_ARM" -cpu max,sve128=on,sve256=off "$sve_exe" >/dev/null
+  echo "PASS [qemu-aarch64] SVE 128-bit ok"
+  "$QEMU_ARM" -cpu max,sve256=on,sve384=off "$sve_exe" >/dev/null
+  echo "PASS [qemu-aarch64] SVE 256-bit ok"
+  "$QEMU_ARM" -cpu max,sve384=on,sve512=off "$sve_exe" >/dev/null
+  echo "PASS [qemu-aarch64] SVE 384-bit (48B) ok"
 
-# RISC-V RVV build
-rvv_exe="$CACHE_ROOT/rvv-positive"
-nimony c --cpu:riscv64 --cc:"$CACHE_ROOT/rvv-cc" -d:simdfonyScalable -d:release \
-  --path:src --silentMake --nimcache:"$rvv_exe.cache" -o:"$rvv_exe" \
-  tests/t6/loops_positive.nim
-qemu-riscv64 -cpu rv64,v=true,vlen=128,vext_spec=v1.0 "$rvv_exe" >/dev/null
-echo "PASS [qemu-riscv64] RVV 128-bit ok"
-qemu-riscv64 -cpu rv64,v=true,vlen=256,vext_spec=v1.0 "$rvv_exe" >/dev/null
-echo "PASS [qemu-riscv64] RVV 256-bit ok"
+  # RISC-V RVV build
+  rvv_exe="$CACHE_ROOT/rvv-positive"
+  "$NIMONY" c --cpu:riscv64 --cc:"$CACHE_ROOT/rvv-cc" -d:simdfonyScalable -d:release \
+    --path:src --silentMake --nimcache:"$rvv_exe.cache" -o:"$rvv_exe" \
+    tests/t6/loops_positive.nim
+  "$QEMU_RV" -cpu rv64,v=true,vlen=128,vext_spec=v1.0 "$rvv_exe" >/dev/null
+  echo "PASS [qemu-riscv64] RVV 128-bit ok"
+  "$QEMU_RV" -cpu rv64,v=true,vlen=256,vext_spec=v1.0 "$rvv_exe" >/dev/null
+  echo "PASS [qemu-riscv64] RVV 256-bit ok"
+else
+  echo "SKIP [scalable] zig/qemu-aarch64/qemu-riscv64 not all available in PATH/env"
+fi
 
 echo "=== 7. Audit Check (Zero Watched Words Outside private/trusted/) ==="
-nimony n --silentMake --path:"$NIMONY_ROOT/src/lib" -d:release \
+"$NIMONY" n --silentMake --path:"$NIMONY_ROOT/src/lib" -d:release \
   --nimcache:"$CACHE_ROOT/audit.cache" -o:"$CACHE_ROOT/audit" tools/audit/audit.nim
 bad=0
 for f in src/simdfony/loops.nim src/simdfony/private/plugin/*.nim; do

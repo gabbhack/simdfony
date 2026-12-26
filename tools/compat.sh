@@ -42,12 +42,17 @@ cat >"$OUT_DIR/sve_v2.c" <<EOF
 #include "$SRC_DIR/simdfony/private/trusted/f32ops.h"
 #include "$SRC_DIR/simdfony/private/trusted/loopops.h"
 
+#ifdef __ARM_FEATURE_SVE
+#error SVE leaked into the baseline target
+#endif
+
 ptrdiff_t compat_sve_find(const uint8_t *p, size_t n, uint8_t k) {
     return sf_find_byte_sve(p, n, k);
 }
 void compat_sve_axpy(float *y, const float *x, float a, size_t n) {
     sf_axpy_sve(y, x, a, n);
 }
+__attribute__((target(SF_LOOP_TARGET)))
 size_t compat_sve_step(size_t left) {
     return sf_step(left);
 }
@@ -95,10 +100,19 @@ if [[ ${1:-} == --if-available ]]; then
       ran=$((ran + 1))
     fi
   done
+  if command -v clang >/dev/null 2>&1; then
+    echo "=== compat (--if-available): host clang freestanding aarch64 ==="
+    clang --target=aarch64-linux-gnu -ffreestanding -std=c11 -Wall -Wextra -Werror -O2 -I. -S "$OUT_DIR/headers_v2.c" -o "$OUT_DIR/host-clang-arm.s"
+    ran=$((ran + 1))
+  fi
   if command -v zig >/dev/null 2>&1; then
-    echo "=== compat (--if-available): zig cc aarch64 (headers + scalable SVE + fixed SVE reject) ==="
+    echo "=== compat (--if-available): zig cc aarch64 (headers + FP16 .8h + scalable SVE + fixed SVE reject) ==="
     zig cc -target aarch64-linux-musl -std=c11 -Wall -Wextra -Werror -O2 -I. -S "$OUT_DIR/headers_v2.c" -o "$OUT_DIR/zig-arm.s"
+    for op in add sub mul div; do
+      grep -m1 -E "f${op}.*\\.8h" "$OUT_DIR/zig-arm.s" >/dev/null
+    done
     zig cc -target aarch64-linux-musl -std=c11 -Wall -Wextra -Werror -O2 -I. -S "$OUT_DIR/sve_v2.c" -o "$OUT_DIR/zig-sve.s"
+    grep -m1 -wE 'cntb|cntw|rdvl' "$OUT_DIR/zig-sve.s" >/dev/null
     if zig cc -target aarch64-linux-musl -mcpu=baseline+sve -msve-vector-bits=256 -O2 -I. -S "$OUT_DIR/sve_v2.c" \
         -o "$OUT_DIR/zig-sve-256.s" >"$OUT_DIR/zig-sve-256.log" 2>&1 || \
        ! grep -Eq 'simdfonyScalable .*[-]msve-vector-bits=scalable' "$OUT_DIR/zig-sve-256.log"; then

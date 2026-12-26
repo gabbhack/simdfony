@@ -213,7 +213,7 @@ static inline float sf_dot_neon(const float *x, const float *y, size_t n) {
 }
 #endif /* __ARM_NEON */
 
-#if defined(__linux__)
+#if defined(__linux__) && defined(SF_ENABLE_SVE)
 /* Reject fixed -msve-vector-bits=N builds; SVE must stay scalable. */
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
@@ -259,7 +259,7 @@ float sf_dot_sve(const float *x, const float *y, size_t n) {
     return svaddv_f32(svptrue_b32(), acc);
 }
 #undef SF_F32_SVE
-#endif /* __linux__ */
+#endif /* __linux__ && SF_ENABLE_SVE */
 
 #elif defined(__riscv_vector) && __riscv_v_elen_fp >= 32
 #include <riscv_vector.h>

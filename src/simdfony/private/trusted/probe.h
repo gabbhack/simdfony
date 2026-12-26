@@ -122,11 +122,11 @@ static inline uint32_t sf_decode_arm64_features(
 
 /* Do not depend on libgcc's __cpu_model (absent from some musl toolchains).
    Only execute XGETBV after CPUID confirms OSXSAVE and AVX. */
-static __attribute__((target("xsave"))) uint64_t sf_read_xcr0(void) {
+static __attribute__((target("xsave"), unused)) uint64_t sf_read_xcr0(void) {
     return _xgetbv(0);
 }
 
-static uint32_t sf_probe_uncached(void) {
+static inline uint32_t sf_probe_uncached(void) {
     unsigned a = 0, b = 0, c1 = 0, d = 0;
     unsigned b7 = 0, c7 = 0, d7 = 0;
     if (!__get_cpuid(1, &a, &b, &c1, &d)) return SF_FEAT_SSE2;
@@ -139,16 +139,16 @@ static uint32_t sf_probe_uncached(void) {
     return sf_decode_x86_features(c1, b7, c7, d7, xcr0);
 }
 #elif defined(__aarch64__)
-#if defined(__linux__)
+#if defined(__linux__) && (!defined(__STDC_HOSTED__) || __STDC_HOSTED__)
 #include <sys/auxv.h>
 #endif
-static uint32_t sf_probe_uncached(void) {
+static inline uint32_t sf_probe_uncached(void) {
 #if defined(__ARM_NEON)
     const int has_neon = 1;
 #else
     const int has_neon = 0;
 #endif
-#if defined(__linux__)
+#if defined(__linux__) && (!defined(__STDC_HOSTED__) || __STDC_HOSTED__)
     const uint64_t hwcap = (uint64_t)getauxval(AT_HWCAP);
 #else
     const uint64_t hwcap = 0u;
@@ -156,11 +156,11 @@ static uint32_t sf_probe_uncached(void) {
     return sf_decode_arm64_features(has_neon, hwcap, 1);
 }
 #elif defined(__riscv_vector) && __riscv_v_elen_fp >= 32
-static uint32_t sf_probe_uncached(void) {
+static inline uint32_t sf_probe_uncached(void) {
     return SF_FEAT_RVV;
 }
 #else
-static uint32_t sf_probe_uncached(void) {
+static inline uint32_t sf_probe_uncached(void) {
     return 0u;
 }
 #endif

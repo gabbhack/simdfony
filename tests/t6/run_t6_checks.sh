@@ -54,8 +54,8 @@ done
 echo "=== 2. Negative Compile-Time Rejection Tests (32 cases) ==="
 rm -rf "$CACHE_ROOT/reject.cache"
 check_reject() {
-  local file=$1 expect=$2
-  local base=$(basename "$file" .nim)
+  local file=$1 expect=$2 base
+  base=$(basename "$file" .nim)
   local log="$CACHE_ROOT/reject-$base.log"
   if "$NIMONY" check --path:src --silentMake --nimcache:"$CACHE_ROOT/reject.cache" \
       "$file" >"$log" 2>&1; then

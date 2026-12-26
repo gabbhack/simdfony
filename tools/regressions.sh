@@ -226,32 +226,16 @@ check_profile_flags() {
   fi
 }
 
-# Exact per-client, per-diagnostic expected outcome on native ARM64 (`n --cpu:arm64 -d:release`).
-# NEVER blindly classify arbitrary failures as KNOWN-FAIL: any client not explicitly
-# documented for this profile/SHA MUST pass, and any documented blocker MUST fail
-# with its exact expected diagnostic (otherwise reported as UNEXPECTED-FAIL).
+# Expected outcome on native ARM64 (`n --cpu:arm64 -d:release`) for canonical V2
+# test cases in tools/cases.sh.
+# ALL canonical V2 test cases are expected to PASS on native ARM64 across every
+# profile (PIN, NEXT, PATCH-arm64, PATCH-amd64). Never add generic `[Assertion Failure]`
+# catch-alls here: known compiler bugs are tracked strictly via the minimal T0 repro
+# clients (arm32literal, arm32openarray, arm32splat, mul3_plain, mul3_simdloop, tails)
+# with exact compiler-bug diagnostics.
 expected_arm64_client_outcome() {
-  local profile=$1 client=$2
-  case "$profile" in
-    PIN|PATCH-arm64)
-      printf 'pass\n'
-      ;;
-    NEXT|PATCH-amd64)
-      # Documented c50870a1 VdupOp ARM64 failures on individual V2 clients.
-      # Any unlisted client or unexpected diagnostic is an UNEXPECTED-FAIL.
-      case "$client" in
-        t4b_f32|t5_packs|t5_blocks|t5_half|t5_fixed)
-          printf 'known-fail:[Assertion Failure]\n'
-          ;;
-        *)
-          printf 'pass\n'
-          ;;
-      esac
-      ;;
-    *)
-      printf 'pass\n'
-      ;;
-  esac
+  local _profile=$1 _client=$2
+  printf 'pass\n'
 }
 
 check_native_arm64() {
@@ -265,13 +249,13 @@ check_native_arm64() {
   case "$V2_PROFILE" in
     PIN)
       lit_expect="pass"
-      open_expect="known-fail:T0 arm32openarray"
+      open_expect="known-fail:arm32openarray mismatch case=fill325 lane=0 got=0.0 gotBits=0 wantBits=1078984704"
       splat_expect="pass"
       ;;
     NEXT)
-      lit_expect="known-fail:T0 arm32literal"
-      open_expect="known-fail:T0 arm32openarray"
-      splat_expect="known-fail:T0 arm32splat"
+      lit_expect="known-fail:arm32literal mismatch lane=0 got=0.0 gotBits=0 wantBits=1078984704"
+      open_expect="known-fail:arm32openarray mismatch case=fill325 lane=0 got=0.0 gotBits=0 wantBits=1078984704"
+      splat_expect="known-fail:arm32splat mismatch lane=0 got=0.0 gotBits=0 wantBits=1078984704"
       ;;
     PATCH-arm64)
       lit_expect="pass"
@@ -280,9 +264,9 @@ check_native_arm64() {
       ;;
     PATCH-amd64)
       # PATCH-amd64 only patches x64 cmp; arm64 vdup remains blocked (§3.0).
-      lit_expect="known-fail:T0 arm32literal"
-      open_expect="known-fail:T0 arm32openarray"
-      splat_expect="known-fail:T0 arm32splat"
+      lit_expect="known-fail:arm32literal mismatch lane=0 got=0.0 gotBits=0 wantBits=1078984704"
+      open_expect="known-fail:arm32openarray mismatch case=fill325 lane=0 got=0.0 gotBits=0 wantBits=1078984704"
+      splat_expect="known-fail:arm32splat mismatch lane=0 got=0.0 gotBits=0 wantBits=1078984704"
       ;;
   esac
 

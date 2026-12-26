@@ -149,7 +149,7 @@ run_group() {
         NIMONY_NEXT="$CI_NIMONY" ZIG="${ZIG:-zig}" QEMU_X86="${QEMU_X86:-qemu-x86_64}" \
           QEMU_ARM="${QEMU_ARM:-qemu-aarch64}" QEMU_RV="${QEMU_RV:-qemu-riscv64}" \
           bash tests/t6b/run_t6b_checks.sh || rc=$?
-        tools/regressions.sh --profile NEXT --src "$SIMDFONY_SRC" --with-tails "${STRICT_FLAG[@]}" || rc=$?
+        tools/regressions.sh --profile NEXT --src "$SIMDFONY_SRC" --with-tails --with-arm-clients "${STRICT_FLAG[@]}" || rc=$?
       fi
       ;;
     next-release)

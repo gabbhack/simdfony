@@ -1,55 +1,39 @@
 #!/usr/bin/env bash
 # Comprehensive T6b verification & §11.3 paired benchmark on NEXT (c50870a1).
 # Also verifies PIN (e5cbbd77) T6a defaults remain 100% unchanged and arm64 is isolated.
-# Discovers tools strictly via NIMONY_NEXT / NIMONY_PIN / PATH / repo-local .tools/.
+# Uses tools/env.sh as the single source of truth for NEXT/PIN profile verification.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-NEXT_NIMONY="${NIMONY_NEXT:-}"
-if [[ -z $NEXT_NIMONY && -x "$PWD/.tools/next/nimony/bin/nimony" ]]; then
-  NEXT_NIMONY="$PWD/.tools/next/nimony/bin/nimony"
-fi
-PIN_NIMONY="${NIMONY_PIN:-}"
-if [[ -z $PIN_NIMONY && -x "$PWD/.tools/nimony/bin/nimony" ]]; then
-  PIN_NIMONY="$PWD/.tools/nimony/bin/nimony"
-fi
+# shellcheck source=tools/env.sh
+source "$PWD/tools/env.sh"
 
-[[ -n $NEXT_NIMONY && -x $NEXT_NIMONY ]] || {
-  echo "NEXT nimony not found; set NIMONY_NEXT=/path/to/nimony or bootstrap .tools/next" >&2
-  exit 1
-}
-
-# Verify NEXT compiler SHA when git or .nimony.rev is present (never rely on --version).
-EXPECTED_NEXT_SHA="c50870a19c00524c77dc1768ba84056b3a5e3d4a"
-if [[ -f "$PWD/nimony.next.rev" ]]; then
-  EXPECTED_NEXT_SHA="$(tr -d '[:space:]' < "$PWD/nimony.next.rev")"
-fi
-next_root="$(cd "$(dirname "$NEXT_NIMONY")/.." 2>/dev/null && pwd || true)"
-detected_next_sha=""
-if [[ -n $next_root && -e "$next_root/.git" ]]; then
-  detected_next_sha="$(git -C "$next_root" rev-parse HEAD 2>/dev/null || true)"
-elif [[ -n $next_root && -f "$next_root/.nimony.rev" ]]; then
-  detected_next_sha="$(tr -d '[:space:]' < "$next_root/.nimony.rev")"
-fi
-if [[ -n $detected_next_sha && $detected_next_sha != "$EXPECTED_NEXT_SHA" ]]; then
-  echo "FAIL: NIMONY_NEXT ($NEXT_NIMONY) SHA=$detected_next_sha != expected $EXPECTED_NEXT_SHA" >&2
+v2_load_profile NEXT
+if [[ ${V2_PROFILE_AVAILABLE:-0} != 1 || -z ${V2_NIMONY:-} || ! -x $V2_NIMONY ]]; then
+  echo "ERROR: NEXT nimony not found; set NIMONY_NEXT=/path/to/nimony or bootstrap with tools/bootstrap.sh --profile NEXT" >&2
   exit 1
 fi
-if [[ -z $detected_next_sha && ${V2_NEXT_VERIFIED:-0} != 1 && ${SIMDFONY_ALLOW_UNVERIFIED_SHA:-0} != 1 ]]; then
-  # Probe NEXT-specific flag rejection (`--cpu:x86v3` fails with `unknown CPU: x86v3` on NEXT)
-  # only when caller did not already verify via tools/env.sh; warn clearly if unverified.
-  if ! "$NEXT_NIMONY" check --help 2>&1 | grep -Fq -- '--fullCheck'; then
-    echo "FAIL: NIMONY_NEXT ($NEXT_NIMONY) lacks --fullCheck and has no verified SHA" >&2
-    exit 1
-  fi
+if [[ ${V2_NEXT_VERIFIED:-0} != 1 ]]; then
+  echo "ERROR: T6b requires a SHA-verified NEXT compiler profile (V2_NEXT_VERIFIED=1); refusing unverified compiler: $V2_NIMONY" >&2
+  exit 1
 fi
 
-NEXT_POL_FLAGS=(-d:simdfonyVerifiedNextProfile -d:simdfonyNextAmd64Policy)
+NEXT_NIMONY="$V2_NIMONY"
+NEXT_POL_FLAGS=("${V2_PROFILE_DEFINES[@]}" -d:simdfonyNextAmd64Policy)
 CACHE_ROOT="${V2_T6B_CACHE_ROOT:-$PWD/build/v2-loops-t6b}"
 mkdir -p "$CACHE_ROOT/xdg-next" "$CACHE_ROOT/xdg-pin"
 
 run_next() {
   XDG_CACHE_HOME="$CACHE_ROOT/xdg-next" "$NEXT_NIMONY" "$@"
+}
+
+run_client() {
+  local label=$1 exe=$2 out
+  if ! out=$("$exe"); then
+    [[ -n $out ]] && printf '%s\n' "$out" >&2
+    return 1
+  fi
+  echo "PASS [$label] $out"
 }
 
 echo "=== 0. Verify Bare -d:simdfonyNextAmd64Policy Rejected Without Verified Profile ==="
@@ -83,8 +67,7 @@ for target in base v3; do
     run_next n -d:release "${NEXT_POL_FLAGS[@]}" -d:"simdfony${tail}Tail" \
       --path:src --silentMake --nimcache:"$exe.cache" "${tflags[@]}" \
       -o:"$exe" tests/t6b/t6b_next_policy.nim
-    out=$("$exe")
-    echo "PASS [NEXT n $target $tail] $out"
+    run_client "NEXT n $target $tail" "$exe"
   done
 done
 
@@ -92,7 +75,7 @@ done
 exe="$CACHE_ROOT/next-c-base"
 run_next c -d:release "${NEXT_POL_FLAGS[@]}" --path:src --silentMake \
   --nimcache:"$exe.cache" -o:"$exe" tests/t6b/t6b_next_policy.nim
-echo "PASS [NEXT c base] $("$exe")"
+run_client "NEXT c base" "$exe"
 
 # Also verify -d:simdfonyLoopArray under T6b rejects 3-read-slice form cleanly
 cat > "$CACHE_ROOT/reject_t6b_3slice.nim" <<'NIM'
@@ -236,8 +219,7 @@ NIM
     exe="$CACHE_ROOT/diff-$seed-$target"
     run_next n -d:release "${NEXT_POL_FLAGS[@]}" --path:src --silentMake \
       --nimcache:"$exe.cache" "${tflags[@]}" -o:"$exe" "$client"
-    out=$("$exe")
-    echo "PASS [NEXT diff seed=$seed $target] 16 exprs: $out"
+    run_client "NEXT diff seed=$seed $target" "$exe"
   done
 done
 
@@ -304,9 +286,14 @@ PY
 fi
 
 echo "=== 6. Confirm PIN (e5cbbd77) T6a Plans & Tests Remain 100% Unchanged ==="
-if [[ -n $PIN_NIMONY && -x $PIN_NIMONY ]]; then
-  NIMONY_PIN="$PIN_NIMONY" V2_T6_CACHE_ROOT="$CACHE_ROOT/pin-t6" \
-    bash tests/t6/run_t6_checks.sh | grep -E '^(===|PASS \[flag-reject\]|PASS \[pin-control\]|PASS \[pin-plans\]|PASS \[audit\]|=== ALL)'
+if [[ -n ${NIMONY_PIN:-} && -x $NIMONY_PIN ]] || [[ -x "$PWD/.tools/pin/nimony/bin/nimony" ]] || [[ -x "$PWD/.tools/nimony/bin/nimony" ]]; then
+  v2_load_profile PIN
+  if [[ ${V2_PROFILE_AVAILABLE:-0} == 1 && -n ${V2_NIMONY:-} && -x $V2_NIMONY ]]; then
+    NIMONY_PIN="$V2_NIMONY" V2_T6_CACHE_ROOT="$CACHE_ROOT/pin-t6" \
+      bash tests/t6/run_t6_checks.sh | grep -E '^(===|PASS \[flag-reject\]|PASS \[pin-control\]|PASS \[pin-plans\]|PASS \[audit\]|=== ALL)'
+  else
+    echo "SKIP [PIN regression] PIN profile unavailable in NEXT-only environment"
+  fi
 else
   echo "SKIP [PIN regression] NIMONY_PIN not set in NEXT-only environment"
 fi

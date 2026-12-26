@@ -31,10 +31,23 @@ const
   isScalablePlan* = requestedPlan == lpScalable
 
   ## Opt-in T6b native amd64 form-validity policy (§3.0, §3.2–3.3, §8).
+  ## Strictly gated behind BOTH `-d:simdfonyNextAmd64Policy` AND a verified NEXT
+  ## profile (`-d:simdfonyVerifiedNextProfile`, never under `-d:simdfonyProfilePin`).
   ## Strictly scoped to amd64 native backend: never changes PIN default builds,
   ## never applies to C backend, and never applies to arm64.
   useNextAmd64Policy* = defined(simdfonyNextAmd64Policy) and
+    defined(simdfonyVerifiedNextProfile) and
+    (not defined(simdfonyProfilePin)) and
     (currentArch == archAmd64) and (currentBackend == backendNative)
+
+when not defined(nimonyPlugin):
+  when defined(simdfonyProfilePin) and
+       (defined(simdfonyNextAmd64Policy) or defined(simdfonyVerifiedNextProfile)):
+    {.error: "simdLoop: simdfonyNextAmd64Policy / simdfonyVerifiedNextProfile cannot be enabled under the PIN compiler profile".}
+  elif defined(simdfonyNextAmd64Policy) and not defined(simdfonyVerifiedNextProfile):
+    {.error: "simdLoop: simdfonyNextAmd64Policy requires a verified NEXT compiler profile (-d:simdfonyVerifiedNextProfile)".}
+
+const
 
   ## Target-side resolution of (fitsPin, validNextAmd64) pairs {TT, FF, FT, TF}:
   fitsTT* = true

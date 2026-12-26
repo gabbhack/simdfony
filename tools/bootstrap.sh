@@ -1,30 +1,116 @@
 #!/usr/bin/env bash
 # Build the toolchain for CI or a clean Linux x86-64 checkout. Does not
 # change PATH or install anything outside the directory supplied by the caller.
+#
+# Usage:
+#   tools/bootstrap.sh [--profile PIN|NEXT] [root_dir]
+#
+# Reuses shared nim/ and zig/ under root_dir (default: $PWD/.tools) when
+# already present, installs Nimony into <root_dir>/{pin,next}/nimony, and
+# writes <nimony_dir>/.nimony.rev with the verified 40-hex commit SHA.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-rev=$(cat nimony.rev)
+
+profile="PIN"
+root=""
+
+while (( $# > 0 )); do
+  case "$1" in
+    --profile)
+      shift
+      [[ $# -gt 0 ]] || { echo "Expected PIN or NEXT after --profile" >&2; exit 2; }
+      profile="$1"
+      ;;
+    --profile=*)
+      profile="${1#*=}"
+      ;;
+    -h|--help)
+      sed -n '2,10p' "$0"
+      exit 0
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      exit 2
+      ;;
+    *)
+      [[ -z $root ]] || { echo "Unexpected extra argument: $1" >&2; exit 2; }
+      root="$1"
+      ;;
+  esac
+  shift
+done
+
+case "$profile" in
+  PIN)
+    rev_file="nimony.rev"
+    subdir="pin"
+    ;;
+  NEXT)
+    rev_file="nimony.next.rev"
+    subdir="next"
+    ;;
+  *)
+    echo "Unknown profile: $profile (expected PIN or NEXT)" >&2
+    exit 2
+    ;;
+esac
+
+rev="$(tr -d '[:space:]' <"$rev_file")"
 [[ $rev =~ ^[0-9a-f]{40}$ && $(uname -sm) == 'Linux x86_64' ]]
-root=${1:-$PWD/.tools}
+
+root="${root:-$PWD/.tools}"
 mkdir -p "$root"
 cd "$root"
-if [[ -e nimony ]]; then echo "Expected a fresh tool directory: $PWD" >&2; exit 1; fi
+
 archive() {
-  local name=$1 url=$2 sha=$3
+  local name=$1 url=$2 sha=$3 probe=$4
+  if [[ -x "$name/$probe" ]]; then
+    echo "Reusing existing $name in $PWD/$name"
+    return 0
+  fi
+  rm -rf "$name" "$name.tar.xz"
   curl -fsSL --retry 3 -o "$name.tar.xz" "$url"
   echo "$sha  $name.tar.xz" | sha256sum -c -
   mkdir "$name"
   tar -xJf "$name.tar.xz" --strip-components=1 -C "$name"
 }
+
 archive nim https://nim-lang.org/download/nim-2.4.4-linux_x64.tar.xz \
-  8b6b8f7c633d2dd90051dbf22ab3b7cbac24a59d33dcf9a6426dceac2ac4ecd2
+  8b6b8f7c633d2dd90051dbf22ab3b7cbac24a59d33dcf9a6426dceac2ac4ecd2 bin/nim
 archive zig https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz \
-  24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c
+  24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c zig
+
+target="$PWD/$subdir/nimony"
+if [[ -e $target ]]; then
+  if [[ -x "$target/bin/nimony" && -f "$target/.nimony.rev" && "$(tr -d '[:space:]' <"$target/.nimony.rev")" == "$rev" ]]; then
+    echo "Reusing bootstrapped $profile Nimony ($rev) in $target"
+    if [[ $profile == PIN && ! -e "$PWD/nimony" ]]; then
+      ln -s "$subdir/nimony" "$PWD/nimony"
+    fi
+    exit 0
+  fi
+  echo "Expected a fresh tool directory: $target" >&2
+  exit 1
+fi
+
 export PATH="$PWD/nim/bin:$PATH"
-git init --quiet nimony
-cd nimony
+mkdir -p "$PWD/$subdir"
+git init --quiet "$target"
+cd "$target"
 git fetch --depth 1 https://github.com/nim-lang/nimony.git "$rev"
 git checkout --detach FETCH_HEAD
+actual="$(git rev-parse HEAD)"
+if [[ $actual != "$rev" ]]; then
+  echo "Bootstrap SHA mismatch: got $actual, expected $rev" >&2
+  exit 1
+fi
 git submodule update --init --depth 1
 nim c -d:release --nimcache:"$PWD/nimcache_static/host/hastur_r" -r src/hastur/hastur.nim build all
+printf '%s\n' "$rev" > "$PWD/.nimony.rev"
+
+if [[ $profile == PIN && ! -e "$root/nimony" ]]; then
+  ln -s "$subdir/nimony" "$root/nimony"
+fi
+
+echo "Bootstrapped $profile Nimony ($rev) at $target/bin/nimony"
 bin/nimony --version

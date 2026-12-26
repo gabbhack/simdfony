@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
 # V2 CI entry point (§3.0, §9.2 T0, §10.2).
-# Runs independent groups across PIN and NEXT with isolated caches under build/v2-ci/.
+# Runs independent groups across PIN and NEXT with strict SHA verification and
+# isolated caches under build/v2-ci/.
 # Never merges native arm64 with C arm64; never merges PATCH-* with unmodified NEXT.
 #
 # Usage:
-#   tools/ci.sh [--profile PIN|NEXT|both] [--src src] [--strict]
-#                  [groups...]
+#   tools/ci.sh [--profile PIN|NEXT|both] [--src src] [--strict] [groups...]
 #
 # Groups:
 #   t0            T0 compiler regression suite on PIN, NEXT, PATCH-arm64, PATCH-amd64
-#   v2-gates      Audit, imports, API parity, allocations, examples, T6a plugin, t0, v2-check
+#   v2-gates      Audit, imports, API parity, allocations, examples, T6a plugin, t0 (+8x tails), v2-check
+#   next-gates    NEXT check --fullCheck + reject, API parity, T6b checks, t0 NEXT (+8x tails)
+#   next-release  NEXT release suite (n, Conroe, GCC, Clang, scalar ref) + v2-x86 (predicates + codegen)
 #   v2-check      Frontend checks (`check` on PIN, `check --fullCheck` on NEXT) + reject tests
 #   v2-release    Native release, GCC release, Clang release, scalar ref, Conroe QEMU
 #   v2-sanitize   Clang ASan+UBSan release
 #   v2-x86        T4a ELF filter predicates + x86 codegen/ISA checks
 #   v2-cross      C arm64 baseline (Zig + qemu-aarch64) + SVE/RVV scalable checks
 #   v2-debug      Native debug and GCC debug
-#   arm64-native  Native arm64 regressions (and 30 clients when --src src)
+#   arm64-native  Native arm64 regressions (and per-client sweep when --src src)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/env.sh
@@ -33,7 +35,7 @@ while (( $# > 0 )); do
     --src=*) SIMDFONY_SRC="${1#*=}" ;;
     --strict) STRICT_FLAG=(--strict) ;;
     -h|--help)
-      sed -n '2,18p' "$0"
+      sed -n '2,22p' "$0"
       exit 0
       ;;
     *)
@@ -59,6 +61,42 @@ v2_prepare_cc_wrappers
 
 FAILED_GROUPS=()
 
+# Helper: load profile and export isolated NIMONY/XDG_CACHE_HOME/ZIG for subscripts.
+ci_profile_env() {
+  local p=$1
+  v2_load_profile "$p"
+  if (( ! V2_PROFILE_AVAILABLE )); then
+    echo "ERROR: Profile $p Nimony binary not available" >&2
+    return 1
+  fi
+  CI_NIMONY="$V2_NIMONY"
+  CI_XDG="$V2_BUILD_ROOT/xdg/${V2_PROFILE}-${V2_EXPECTED_SHA:0:8}-${V2_PATCH_ID}-${V2_BIN_HASH}-vec"
+  mkdir -p "$CI_XDG" "$V2_BUILD_ROOT/zig-cache"
+}
+
+run_v2_release_for() {
+  local p=$1 rc=0
+  tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite native-release n -d:release || rc=$?
+  if [[ -n $QEMU_X86 && -x $QEMU_X86 ]]; then
+    RUNNER="$QEMU_X86 -cpu Conroe" tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" \
+      --suite native-conroe n -d:release || rc=$?
+  fi
+  tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite gcc-release c -d:release "--cc:$GCC" || rc=$?
+  tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite clang-release c -d:release "--cc:$CLANG" || rc=$?
+  tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite ref c -d:release -d:simdfonyScalar "--cc:$GCC" || rc=$?
+  return "$rc"
+}
+
+run_v2_x86_for() {
+  local p=$1 rc=0
+  ci_profile_env "$p" || return $?
+  SIMDFONY_PATH="$SIMDFONY_SRC" NIMONY="$CI_NIMONY" ZIG="${ZIG:-zig}" QEMU="${QEMU_X86:-qemu-x86_64}" \
+    XDG_CACHE_HOME="$CI_XDG" ZIG_GLOBAL_CACHE_DIR="$V2_BUILD_ROOT/zig-cache" \
+    tools/predicates.sh || rc=$?
+  tools/codegen.sh --profile "$p" --src "$SIMDFONY_SRC" || rc=$?
+  return "$rc"
+}
+
 run_group() {
   local group=$1 rc=0
   echo ""
@@ -74,37 +112,55 @@ run_group() {
       tools/regressions.sh "${reg_args[@]}" || rc=$?
       ;;
     v2-gates)
-      SRC_DIR="$SIMDFONY_SRC" tools/audit.sh || rc=$?
-      SRC_DIR="$SIMDFONY_SRC" tools/imports.sh || rc=$?
       local p
       for p in "${PROFILES[@]}"; do
-        PROFILE="$p" SRC_DIR="$SIMDFONY_SRC" tools/api.sh || rc=$?
+        ci_profile_env "$p" || { rc=$?; continue; }
+        SRC_DIR="$SIMDFONY_SRC" NIMONY="$CI_NIMONY" XDG_CACHE_HOME="$CI_XDG" tools/audit.sh || rc=$?
+        SRC_DIR="$SIMDFONY_SRC" NIMONY="$CI_NIMONY" XDG_CACHE_HOME="$CI_XDG" tools/imports.sh || rc=$?
+        PROFILE="$p" SRC_DIR="$SIMDFONY_SRC" NIMONY="$CI_NIMONY" XDG_CACHE_HOME="$CI_XDG" tools/api.sh || rc=$?
         tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --reject || rc=$?
         tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --check-only || rc=$?
-      done
-      SRC_DIR="$SIMDFONY_SRC" tools/allocations.sh || rc=$?
-      for ex in examples/textScan.nim examples/textMasks.nim; do
-        for b in n c; do
-          local ex_tag
-          ex_tag=$(basename "$ex" .nim)
-          local ex_out="$V2_BUILD_ROOT/examples/${ex_tag}-${b}"
-          mkdir -p "$V2_BUILD_ROOT/examples"
-          "${NIMONY:-$NIMONY_PIN}" "$b" -d:release "--path:$SIMDFONY_SRC" --silentMake \
-            --nimcache:"$ex_out.cache" -o:"$ex_out" -r "$ex" || rc=$?
+        SRC_DIR="$SIMDFONY_SRC" NIMONY="$CI_NIMONY" XDG_CACHE_HOME="$CI_XDG" tools/allocations.sh || rc=$?
+        for ex in examples/textScan.nim examples/textMasks.nim; do
+          for b in n c; do
+            local ex_tag
+            ex_tag="$(basename "$ex" .nim)"
+            v2_artifact_paths "$b" amd64 native "example-release" "$ex_tag"
+            rm -rf "$V2_CACHE" "$V2_EXE"
+            "$V2_NIMONY" "$b" "${V2_PROFILE_DEFINES[@]}" -d:release "--path:$SIMDFONY_SRC" --silentMake \
+              --nimcache:"$V2_CACHE" -o:"$V2_EXE" -r "$ex" || rc=$?
+          done
         done
+        if [[ $p == PIN ]]; then
+          V2_T6_CACHE_ROOT="$V2_BUILD_ROOT/t6" NIMONY="$CI_NIMONY" NIMONY_PIN="$CI_NIMONY" \
+            ZIG="${ZIG:-zig}" QEMU_ARM="${QEMU_ARM:-qemu-aarch64}" QEMU_RV="${QEMU_RV:-qemu-riscv64}" \
+            XDG_CACHE_HOME="$CI_XDG" ZIG_GLOBAL_CACHE_DIR="$V2_BUILD_ROOT/zig-cache" \
+            bash tests/t6/run_t6_checks.sh || rc=$?
+        fi
+        tools/regressions.sh --profile "$p" --src "$SIMDFONY_SRC" --with-tails "${STRICT_FLAG[@]}" || rc=$?
       done
-      V2_T6_CACHE_ROOT="$V2_BUILD_ROOT/t6" bash tests/t6/run_t6_checks.sh || rc=$?
-      local -a reg_args=(--src "$SIMDFONY_SRC" "${STRICT_FLAG[@]}")
-      if [[ $PROFILE_MODE == both ]]; then
-        reg_args+=(--profile all)
-      else
-        reg_args+=(--profile "$PROFILE_MODE")
+      ;;
+    next-gates)
+      ci_profile_env NEXT || { rc=$?; }
+      if (( rc == 0 )); then
+        tools/test.sh --profile NEXT --src "$SIMDFONY_SRC" --reject || rc=$?
+        tools/test.sh --profile NEXT --src "$SIMDFONY_SRC" --check-only || rc=$?
+        PROFILE=NEXT SRC_DIR="$SIMDFONY_SRC" NIMONY="$CI_NIMONY" XDG_CACHE_HOME="$CI_XDG" tools/api.sh || rc=$?
+        NIMONY_NEXT="$CI_NIMONY" ZIG="${ZIG:-zig}" QEMU_X86="${QEMU_X86:-qemu-x86_64}" \
+          QEMU_ARM="${QEMU_ARM:-qemu-aarch64}" QEMU_RV="${QEMU_RV:-qemu-riscv64}" \
+          bash tests/t6b/run_t6b_checks.sh || rc=$?
+        tools/regressions.sh --profile NEXT --src "$SIMDFONY_SRC" --with-tails "${STRICT_FLAG[@]}" || rc=$?
       fi
-      tools/regressions.sh "${reg_args[@]}" || rc=$?
+      ;;
+    next-release)
+      run_v2_release_for NEXT || rc=$?
+      run_v2_x86_for NEXT || rc=$?
       ;;
     v2-x86)
-      SIMDFONY_PATH="$SIMDFONY_SRC" tools/predicates.sh || rc=$?
-      tools/codegen.sh --profile "$PROFILE_MODE" --src "$SIMDFONY_SRC" || rc=$?
+      local p
+      for p in "${PROFILES[@]}"; do
+        run_v2_x86_for "$p" || rc=$?
+      done
       ;;
     v2-check)
       local p
@@ -116,14 +172,7 @@ run_group() {
     v2-release)
       local p
       for p in "${PROFILES[@]}"; do
-        tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite native-release n -d:release || rc=$?
-        if [[ -n $QEMU_X86 && -x $QEMU_X86 ]]; then
-          RUNNER="$QEMU_X86 -cpu Conroe" tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" \
-            --suite native-conroe n -d:release || rc=$?
-        fi
-        tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite gcc-release c -d:release "--cc:$GCC" || rc=$?
-        tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite clang-release c -d:release "--cc:$CLANG" || rc=$?
-        tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite ref c -d:release -d:simdfonyScalar "--cc:$GCC" || rc=$?
+        run_v2_release_for "$p" || rc=$?
       done
       ;;
     v2-sanitize)

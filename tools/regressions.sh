@@ -2,17 +2,17 @@
 # T0 compiler regression & profile verification runner (§3, §9.2 T0, §10.2, §11.2).
 #
 # Reports separately without masking failures:
-#   - Profile capabilities (V3 flag syntax, --fullCheck, no simdfonyArkhamSse2 on NEXT)
-#   - Native ARM64 (arm32literal, arm32openarray, arm32splat, diagnostic control, optional 30 clients)
+#   - Profile capabilities (strict SHA check, V3 flag syntax, --fullCheck, no simdfonyArkhamSse2 on NEXT)
+#   - Native ARM64 (arm32literal, arm32openarray, arm32splat, diagnostic control, optional per-client sweep)
 #   - C ARM64 (completely separate from native ARM64)
-#   - Native amd64 mul3 (mul3_plain, mul3_simdloop: baseline, V3, fixed/scalar, C control)
+#   - Native amd64 mul3 (mul3_plain, mul3_simdloop: baseline, V3, verified-nextpol, scalar, C control)
 #   - 8 combinations of bench/tails.nim (--with-tails)
 #   - PATCH-arm64 and PATCH-amd64 separately from unmodified NEXT
 #
 # Usage:
 #   tools/regressions.sh [--profile PIN|NEXT|PATCH-arm64|PATCH-amd64|all]
-#                           [--src src] [--with-arm-clients] [--with-tails]
-#                           [--strict]
+#                        [--src src] [--with-arm-clients] [--with-tails]
+#                        [--strict]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/env.sh
@@ -92,7 +92,7 @@ record() {
 }
 
 # Classify outcome against whether a documented blocker is expected for this exact case.
-# expected_outcome: "pass" or "known-fail:<substring-or-empty>"
+# expected_outcome: "pass" or "known-fail:<required-diagnostic-substring>"
 classify_and_record() {
   local profile=$1 section=$2 name=$3 rc=$4 expected=$5 log_file=$6 note=$7
   local matched_diag=0 diag_line=""
@@ -111,7 +111,7 @@ classify_and_record() {
     if (( rc == 0 )); then
       record "$profile" "$section" "$name" "UNEXPECTED-PASS" "known blocker passed! re-verify upstream ($note)"
     else
-      if [[ -z $want_diag ]] || ([[ -f $log_file ]] && grep -Fq "$want_diag" "$log_file"); then
+      if [[ -n $want_diag && -f $log_file ]] && grep -Fq "$want_diag" "$log_file"; then
         matched_diag=1
       fi
       if (( matched_diag )); then
@@ -131,7 +131,7 @@ run_case() {
   v2_artifact_paths "$backend" "$target" "$cc" "$flags_tag" "$name"
   rm -rf "$V2_CACHE" "$V2_EXE" "$V2_LOG"
 
-  local -a cmd=("$V2_NIMONY" "$backend" --silentMake "--path:$SIMDFONY_SRC" "--nimcache:$V2_CACHE" "-o:$V2_EXE")
+  local -a cmd=("$V2_NIMONY" "$backend" "${V2_PROFILE_DEFINES[@]}" --silentMake "--path:$SIMDFONY_SRC" "--nimcache:$V2_CACHE" "-o:$V2_EXE")
   if [[ $backend == c && $cc != native ]]; then
     cmd+=("--cc:$cc")
   fi
@@ -172,7 +172,6 @@ check_profile_flags() {
   if [[ $V2_PROFILE != PIN ]]; then
     v2_artifact_paths c amd64-legacyv3 "$GCC" "reject-old-v3" "old-v3-flag"
     rm -rf "$V2_CACHE" "$V2_EXE" "$V2_LOG"
-    local rc=0
     if "$V2_NIMONY" c --silentMake --cpu:x86v3 "--nimcache:$V2_CACHE" "-o:$V2_EXE" \
         tests/t0/arm32literal.nim >"$V2_LOG" 2>&1; then
       record "$V2_PROFILE" "$section" "reject-old-cpu-x86v3" "UNEXPECTED-FAIL" "legacy --cpu:x86v3 unexpectedly accepted"
@@ -194,15 +193,26 @@ check_profile_flags() {
     classify_and_record "$V2_PROFILE" "$section" "check-plain" "$rc" pass "$V2_LOG" "check (no --fullCheck on PIN) ok"
   fi
 
-  # 4. On NEXT/PATCH-*, if legacy src/ is selected, verify --fullCheck rejects late-pass errors (§3.0).
-  if (( V2_HAS_FULLCHECK )) && [[ $SIMDFONY_SRC == src && -f tests/moveOnlyBackend.nim ]]; then
-    v2_artifact_paths check host native "fullcheck-neg-copy" "moveOnlyBackend"
-    rm -rf "$V2_CACHE" "$V2_LOG"
-    if "$V2_NIMONY" check --fullCheck --silentMake "--path:$SIMDFONY_SRC" "--nimcache:$V2_CACHE" \
-        -d:simdfonyTestCopy tests/moveOnlyBackend.nim >"$V2_LOG" 2>&1; then
-      record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "UNEXPECTED-FAIL" "--fullCheck failed to reject =dup"
-    else
-      record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "PASS" "--fullCheck rejected =dup"
+  # 4. On NEXT/PATCH-*, verify --fullCheck rejects negative diagnostic test (§3.0).
+  if (( V2_HAS_FULLCHECK )); then
+    if [[ -f tests/reject/ambiguous_empty.nim ]]; then
+      v2_artifact_paths check host native "fullcheck-neg" "ambiguous_empty"
+      rm -rf "$V2_CACHE" "$V2_LOG"
+      if v2_run_check "$V2_CACHE" tests/reject/ambiguous_empty.nim >"$V2_LOG" 2>&1; then
+        record "$V2_PROFILE" "$section" "fullCheck-reject" "UNEXPECTED-FAIL" "--fullCheck failed to reject ambiguous_empty"
+      elif grep -Fq "ambiguous call" "$V2_LOG"; then
+        record "$V2_PROFILE" "$section" "fullCheck-reject" "PASS" "--fullCheck rejected ambiguous call"
+      else
+        record "$V2_PROFILE" "$section" "fullCheck-reject" "UNEXPECTED-FAIL" "unexpected diagnostic: $(tail -n 1 "$V2_LOG")"
+      fi
+    elif [[ -f tests/moveOnlyBackend.nim ]]; then
+      v2_artifact_paths check host native "fullcheck-neg-copy" "moveOnlyBackend"
+      rm -rf "$V2_CACHE" "$V2_LOG"
+      if v2_run_check "$V2_CACHE" tests/moveOnlyBackend.nim -d:simdfonyTestCopy >"$V2_LOG" 2>&1; then
+        record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "UNEXPECTED-FAIL" "--fullCheck failed to reject =dup"
+      else
+        record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "PASS" "--fullCheck rejected =dup"
+      fi
     fi
   fi
 
@@ -214,6 +224,34 @@ check_profile_flags() {
       record "$V2_PROFILE" "$section" "no-arkham-sse2" "PASS" "not required or passed on $V2_PROFILE"
     fi
   fi
+}
+
+# Exact per-client, per-diagnostic expected outcome on native ARM64 (`n --cpu:arm64 -d:release`).
+# NEVER blindly classify arbitrary failures as KNOWN-FAIL: any client not explicitly
+# documented for this profile/SHA MUST pass, and any documented blocker MUST fail
+# with its exact expected diagnostic (otherwise reported as UNEXPECTED-FAIL).
+expected_arm64_client_outcome() {
+  local profile=$1 client=$2
+  case "$profile" in
+    PIN|PATCH-arm64)
+      printf 'pass\n'
+      ;;
+    NEXT|PATCH-amd64)
+      # Documented c50870a1 VdupOp ARM64 failures on individual V2 clients.
+      # Any unlisted client or unexpected diagnostic is an UNEXPECTED-FAIL.
+      case "$client" in
+        t4b_f32|t5_packs|t5_blocks|t5_half|t5_fixed)
+          printf 'known-fail:[Assertion Failure]\n'
+          ;;
+        *)
+          printf 'pass\n'
+          ;;
+      esac
+      ;;
+    *)
+      printf 'pass\n'
+      ;;
+  esac
 }
 
 check_native_arm64() {
@@ -281,40 +319,20 @@ check_native_arm64() {
     tests/t0/arm32openarray.nim "$QEMU_ARM" pass -d:release --cpu:arm64
   unset SHOGGOTH_NO_VECTORIZE || true
 
-  # Optional full 30-client native ARM64 sweep (§3.1, §11.2) without stopping on first failure.
+  # Optional per-client native ARM64 sweep (§3.1, §11.2) without stopping on first failure.
+  # Every client is classified individually by exact client name AND expected diagnostic.
   if (( WITH_ARM_CLIENTS )); then
     if [[ $SIMDFONY_SRC != src ]]; then
-      record "$V2_PROFILE" "$section" "arm64-30-clients" "SKIP" "30 legacy clients require --src src (current: $SIMDFONY_SRC)"
+      record "$V2_PROFILE" "$section" "arm64-clients" "SKIP" "clients sweep requires --src src (current: $SIMDFONY_SRC)"
     else
       # shellcheck source=tools/cases.sh
       source tools/cases.sh
-      local t passed=0 failed=0 failed_list=""
+      local t expect
       for t in "${test_cases[@]}"; do
-        v2_artifact_paths n arm64 native "release-clients" "client-$t"
-        rm -rf "$V2_CACHE" "$V2_EXE" "$V2_LOG"
-        if "$V2_NIMONY" n -d:release --cpu:arm64 --path:src --silentMake \
-            "--nimcache:$V2_CACHE" "-o:$V2_EXE" "tests/$t.nim" >"$V2_LOG" 2>&1 && \
-           "$QEMU_ARM" "$V2_EXE" >>"$V2_LOG" 2>&1; then
-          passed=$((passed + 1))
-        else
-          failed=$((failed + 1))
-          failed_list+="${failed_list:+,}$t"
-        fi
+        expect="$(expected_arm64_client_outcome "$V2_PROFILE" "$t")"
+        run_case "arm64-clients" "client-$t" n arm64 native "release-clients" \
+          "tests/$t.nim" "env SIMDFONY_TEST_RUNNER=$QEMU_ARM $QEMU_ARM" "$expect" -d:release --cpu:arm64
       done
-      local total=${#test_cases[@]}
-      if (( failed == 0 )); then
-        if [[ $V2_PROFILE == NEXT || $V2_PROFILE == PATCH-amd64 ]]; then
-          record "$V2_PROFILE" "$section" "arm64-clients" "UNEXPECTED-PASS" "$passed/$total passed"
-        else
-          record "$V2_PROFILE" "$section" "arm64-clients" "PASS" "$passed/$total passed"
-        fi
-      else
-        if [[ $V2_PROFILE == NEXT || $V2_PROFILE == PATCH-amd64 ]]; then
-          record "$V2_PROFILE" "$section" "arm64-clients" "KNOWN-FAIL" "$passed/$total passed; failed=[$failed_list]"
-        else
-          record "$V2_PROFILE" "$section" "arm64-clients" "UNEXPECTED-FAIL" "$passed/$total passed; failed=[$failed_list]"
-        fi
-      fi
     fi
   fi
 }
@@ -379,7 +397,7 @@ check_mul3_amd64() {
     tests/t0/mul3_plain.nim "" pass -d:release
   unset SHOGGOTH_NO_VECTORIZE || true
 
-  # 2. Library mul3_simdloop: auto baseline, auto V3, fixed, scalar, C control.
+  # 2. Library mul3_simdloop: auto baseline, auto V3, verified-nextpol, scalar, C control.
   local loop_ready=0
   local -a loop_defs=()
   if v2_src_uses_v2_layout "$SIMDFONY_SRC"; then
@@ -397,12 +415,17 @@ check_mul3_amd64() {
     run_case "$section" "mul3_simdloop-n-v3" n amd64-v3 native "release-v3-auto" \
       tests/t0/mul3_simdloop.nim "$v3_runner" "$mul3_expect" -d:release "${V2_V3_FLAGS[@]}" "${loop_defs[@]}"
 
-    # Non-array controls on baseline amd64 (§3.3):
-    # On V2, -d:simdfonyNextAmd64Policy routes 3-read-slice forms conservatively to
-    # Pack[1]+Pack[4] padded blocks with zero indexed loop body (passes on unpatched NEXT!).
     if v2_src_uses_v2_layout "$SIMDFONY_SRC"; then
-      run_case "$section" "mul3_simdloop-n-nextpol" n amd64 native "release-nextpol" \
-        tests/t0/mul3_simdloop.nim "" pass -d:release -d:simdfonyNextAmd64Policy "${loop_defs[@]}"
+      # On V2, -d:simdfonyNextAmd64Policy is strictly forbidden on PIN and requires
+      # SHA-verified NEXT (-d:simdfonyVerifiedNextProfile, supplied by V2_PROFILE_DEFINES).
+      if [[ $V2_PROFILE != PIN ]]; then
+        if (( V2_NEXT_VERIFIED )); then
+          run_case "$section" "mul3_simdloop-n-nextpol" n amd64 native "release-nextpol" \
+            tests/t0/mul3_simdloop.nim "" pass -d:release -d:simdfonyNextAmd64Policy "${loop_defs[@]}"
+        else
+          record "$V2_PROFILE" "$section" "mul3_simdloop-n-nextpol" "SKIP" "requires SHA-verified NEXT profile"
+        fi
+      fi
       run_case "$section" "mul3_simdloop-n-scalar" n amd64 native "release-scalar" \
         tests/t0/mul3_simdloop.nim "" "$mul3_expect" -d:release -d:simdfonyLoopScalar "${loop_defs[@]}"
     elif [[ $SIMDFONY_SRC == src ]]; then
@@ -450,7 +473,12 @@ check_tails_matrix() {
 }
 
 for profile in "${PROFILES[@]}"; do
-  v2_load_profile "$profile"
+  load_rc=0
+  v2_load_profile "$profile" || load_rc=$?
+  if (( load_rc != 0 )); then
+    record "$profile" "toolchain" "sha-verify" "UNEXPECTED-FAIL" "strict SHA verification failed (rc=$load_rc)"
+    continue
+  fi
   v2_print_profile_header
 
   if (( ! V2_PROFILE_AVAILABLE )); then
@@ -462,10 +490,10 @@ for profile in "${PROFILES[@]}"; do
         record "$profile" "toolchain" "patched-binary" "SKIP" "unset; build c50870a1 + docs/nimony-x64-cmp.patch and set NIMONY_PATCH_AMD64"
         ;;
       NEXT)
-        record "$profile" "toolchain" "next-binary" "UNEXPECTED-FAIL" "NEXT nimony ($V2_NEXT_SHA) not found; set NIMONY_NEXT or bootstrap"
+        record "$profile" "toolchain" "next-binary" "UNEXPECTED-FAIL" "NEXT nimony ($V2_NEXT_SHA) not found; run tools/bootstrap.sh --profile NEXT or set NIMONY_NEXT"
         ;;
       PIN)
-        record "$profile" "toolchain" "pin-binary" "UNEXPECTED-FAIL" "PIN nimony ($V2_PIN_SHA) not found; set NIMONY_PIN"
+        record "$profile" "toolchain" "pin-binary" "UNEXPECTED-FAIL" "PIN nimony ($V2_PIN_SHA) not found; run tools/bootstrap.sh --profile PIN or set NIMONY_PIN"
         ;;
     esac
     continue

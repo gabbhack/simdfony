@@ -1,20 +1,35 @@
 #!/usr/bin/env bash
-# Shared V2 toolchain profiles, prebuilt tool discovery, and isolated cache keys.
+# Shared V2 toolchain profiles, reproducible tool discovery, strict SHA
+# verification, and isolated cache keys (§3.0, §10.2).
 # Source this file from tools/*.sh; do not execute directly.
 #
 # Profiles (§3.0 of docs/architecture-v2.ru.md):
-#   PIN         e5cbbd7794d574cfa4be22057ba1f9c851d80b74 (--cpu:x86v3, no --fullCheck)
-#   NEXT        c50870a19c00524c77dc1768ba84056b3a5e3d4a (--cpu:amd64 --cpuExtension:x86v3, --fullCheck)
+#   PIN         nimony.rev      (--cpu:x86v3, no --fullCheck)
+#   NEXT        nimony.next.rev (--cpu:amd64 --cpuExtension:x86v3, --fullCheck)
 #   PATCH-arm64 NEXT + docs/nimony-arm64-vdup.patch (isolated cache w/ patch hash)
 #   PATCH-amd64 NEXT + docs/nimony-x64-cmp.patch    (isolated cache w/ patch hash)
 #
 # Never selects profiles from `nimony --version` (both PIN and NEXT report 0.6.5).
 # Never requires or enables `-d:simdfonyArkhamSse2` on NEXT.
+# Never hardcodes machine-specific /tmp paths; resolves strictly from explicit
+# env vars, repo-local .tools/{pin,next}, or PATH.
 
 V2_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-V2_PIN_SHA="e5cbbd7794d574cfa4be22057ba1f9c851d80b74"
-V2_NEXT_SHA="c50870a19c00524c77dc1768ba84056b3a5e3d4a"
+v2_read_rev_file() {
+  local path=$1 sha=""
+  if [[ -f $path ]]; then
+    sha="$(tr -d '[:space:]' <"$path")"
+  fi
+  if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
+    echo "ERROR: Invalid or missing 40-hex revision file: $path" >&2
+    return 1
+  fi
+  printf '%s\n' "$sha"
+}
+
+V2_PIN_SHA="$(v2_read_rev_file "$V2_REPO_ROOT/nimony.rev")"
+V2_NEXT_SHA="$(v2_read_rev_file "$V2_REPO_ROOT/nimony.next.rev")"
 
 # Build & cache root: strictly isolated under build/v2-ci/
 V2_BUILD_ROOT="${V2_BUILD_ROOT:-$V2_REPO_ROOT/build/v2-ci}"
@@ -22,7 +37,7 @@ V2_BUILD_ROOT="${V2_BUILD_ROOT:-$V2_REPO_ROOT/build/v2-ci}"
 # Library source root: defaults to src.
 SIMDFONY_SRC="${SIMDFONY_SRC:-src}"
 
-# Discover prebuilt host/cross tools (caller env overrides take precedence).
+# Discover executable tools strictly from explicit env vars, repo-local .tools/, or PATH.
 v2_find_first_exec() {
   local cand
   for cand in "$@"; do
@@ -34,23 +49,66 @@ v2_find_first_exec() {
   return 1
 }
 
+# Resolve the exact git commit SHA for a Nimony binary from:
+#   1. git -C <root> rev-parse HEAD (checking both logical path and realpath)
+#   2. <root>/.nimony.rev written by tools/bootstrap.sh
+# Prints empty string if SHA cannot be verified.
+v2_nimony_rev() {
+  local bin=$1
+  [[ -n $bin && -x $bin ]] || return 0
+  local logical_root real_bin real_root root sha=""
+  logical_root="$(cd "$(dirname "$bin")/.." 2>/dev/null && pwd || true)"
+  real_bin="$(realpath "$bin" 2>/dev/null || printf '%s' "$bin")"
+  real_root="$(cd "$(dirname "$real_bin")/.." 2>/dev/null && pwd || true)"
+
+  for root in "$logical_root" "$real_root"; do
+    [[ -n $root ]] || continue
+    if [[ -e "$root/.git" ]]; then
+      sha="$(git -C "$root" rev-parse HEAD 2>/dev/null || true)"
+      if [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
+        printf '%s\n' "$sha"
+        return 0
+      fi
+    fi
+    if [[ -f "$root/.nimony.rev" ]]; then
+      sha="$(tr -d '[:space:]' <"$root/.nimony.rev")"
+      if [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
+        printf '%s\n' "$sha"
+        return 0
+      fi
+    fi
+  done
+}
+
 v2_discover_tools() {
+  local path_nimony=""
+  path_nimony="$(command -v nimony 2>/dev/null || true)"
+
   if [[ -z ${NIMONY_PIN:-} ]]; then
     NIMONY_PIN="$(v2_find_first_exec \
-      "$(command -v nimony 2>/dev/null || true)" \
-      /tmp/sfony/boot9.Z3NdrW/nimony/bin/nimony \
-      /tmp/sfony/bootci.W7l0eM/bin/nimony \
-      /tmp/sersir02.NnlWC7/compiler/bin/nimony \
-      /tmp/sersir-1.0/compiler/e5cbbd77/bin/nimony || true)"
+      "$V2_REPO_ROOT/.tools/pin/nimony/bin/nimony" \
+      "$V2_REPO_ROOT/.tools/nimony/bin/nimony" \
+      "${NIMONY:-}" \
+      "$path_nimony" || true)"
   fi
 
   if [[ -z ${NIMONY_NEXT:-} ]]; then
-    # Prefer /tmp/nimony-3628/bin/nimony-before (clean c50870a1 binaries with
-    # non-symlinked lib/ and vendor/, avoiding stdlib path-hash mismatch on
-    # symlinked lib/ in /tmp/nimony-fork-1-review/original).
     NIMONY_NEXT="$(v2_find_first_exec \
-      /tmp/nimony-3628/bin/nimony-before \
-      /tmp/nimony-fork-1-review/original/bin/nimony || true)"
+      "$V2_REPO_ROOT/.tools/next/nimony/bin/nimony" || true)"
+    # Only fall back to generic .tools/nimony, NIMONY, or PATH for NEXT if that
+    # binary is NOT an already-pinned PIN checkout (so `--profile all` in a PIN-only
+    # environment does not misattribute PIN as NEXT).
+    if [[ -z $NIMONY_NEXT ]]; then
+      local cand cand_sha
+      for cand in "$V2_REPO_ROOT/.tools/nimony/bin/nimony" "${NIMONY:-}" "$path_nimony"; do
+        [[ -n $cand && -x $cand ]] || continue
+        cand_sha="$(v2_nimony_rev "$cand")"
+        if [[ $cand_sha == "$V2_NEXT_SHA" ]]; then
+          NIMONY_NEXT="$cand"
+          break
+        fi
+      done
+    fi
   fi
 
   # Optional patched NEXT binaries (never fall back to stock NEXT!).
@@ -59,24 +117,21 @@ v2_discover_tools() {
 
   if [[ -z ${ZIG:-} ]]; then
     ZIG="$(v2_find_first_exec \
-      "$(command -v zig 2>/dev/null || true)" \
-      /tmp/sfony/boot9.Z3NdrW/zig/zig || true)"
+      "$V2_REPO_ROOT/.tools/zig/zig" \
+      "$(command -v zig 2>/dev/null || true)" || true)"
   fi
 
   if [[ -z ${QEMU_X86:-} ]]; then
     QEMU_X86="$(v2_find_first_exec \
-      "$(command -v qemu-x86_64 2>/dev/null || true)" \
-      /tmp/sfony/usr/bin/qemu-x86_64 || true)"
+      "$(command -v qemu-x86_64 2>/dev/null || true)" || true)"
   fi
   if [[ -z ${QEMU_ARM:-} ]]; then
     QEMU_ARM="$(v2_find_first_exec \
-      "$(command -v qemu-aarch64 2>/dev/null || true)" \
-      /tmp/sfony/usr/bin/qemu-aarch64 || true)"
+      "$(command -v qemu-aarch64 2>/dev/null || true)" || true)"
   fi
   if [[ -z ${QEMU_RV:-} ]]; then
     QEMU_RV="$(v2_find_first_exec \
-      "$(command -v qemu-riscv64 2>/dev/null || true)" \
-      /tmp/sfony/usr/bin/qemu-riscv64 || true)"
+      "$(command -v qemu-riscv64 2>/dev/null || true)" || true)"
   fi
 
   GCC="${GCC:-$(command -v gcc 2>/dev/null || true)}"
@@ -93,14 +148,6 @@ v2_file_hash() {
     sha256sum "$1" | awk '{print substr($1, 1, 12)}'
   else
     printf 'none'
-  fi
-}
-
-v2_nimony_git_sha() {
-  local bin=$1 root
-  root="$(cd "$(dirname "$bin")/.." 2>/dev/null && pwd || true)"
-  if [[ -n $root && -e "$root/.git" ]]; then
-    git -C "$root" rev-parse HEAD 2>/dev/null || true
   fi
 }
 
@@ -136,15 +183,21 @@ v2_host_supports_v3() {
   return 0
 }
 
-# Load an explicit compiler profile. Sets V2_PROFILE, V2_NIMONY, V2_EXPECTED_SHA,
-# V2_ACTUAL_SHA, V2_BIN_HASH, V2_PATCH_ID, V2_HAS_FULLCHECK, V2_V3_FLAGS,
-# V2_PROFILE_AVAILABLE.
+# Load an explicit compiler profile with strict SHA verification.
+# Sets: V2_PROFILE, V2_NIMONY, V2_EXPECTED_SHA, V2_ACTUAL_SHA, V2_BIN_HASH,
+#       V2_PATCH_ID, V2_HAS_FULLCHECK, V2_V3_FLAGS, V2_PROFILE_AVAILABLE,
+#       V2_SHA_VERIFIED, V2_NEXT_VERIFIED, V2_PROFILE_DEFINES.
+# Returns non-zero immediately if a configured binary has a mismatched SHA or
+# cannot be verified (unless SIMDFONY_ALLOW_UNVERIFIED_SHA=1 for local runs, in
+# which case V2_NEXT_VERIFIED stays 0 and -d:simdfonyVerifiedNextProfile is NEVER set).
 v2_load_profile() {
   local profile=$1
   v2_discover_tools
 
   V2_PROFILE="$profile"
   V2_PROFILE_AVAILABLE=0
+  V2_SHA_VERIFIED=0
+  V2_NEXT_VERIFIED=0
   V2_NIMONY=""
   V2_EXPECTED_SHA=""
   V2_ACTUAL_SHA=""
@@ -152,6 +205,7 @@ v2_load_profile() {
   V2_PATCH_ID="none"
   V2_HAS_FULLCHECK=0
   V2_V3_FLAGS=()
+  V2_PROFILE_DEFINES=()
 
   case "$profile" in
     PIN)
@@ -187,13 +241,47 @@ v2_load_profile() {
   esac
 
   if [[ -n $V2_NIMONY && -x $V2_NIMONY ]]; then
-    V2_PROFILE_AVAILABLE=1
-    V2_ACTUAL_SHA="$(v2_nimony_git_sha "$V2_NIMONY")"
-    if [[ -z $V2_ACTUAL_SHA ]]; then
-      V2_ACTUAL_SHA="snapshot-${V2_EXPECTED_SHA:0:8}"
-    fi
-    local arkham_bin="$(dirname "$V2_NIMONY")/arkham"
+    local arkham_bin
+    arkham_bin="$(dirname "$V2_NIMONY")/arkham"
     V2_BIN_HASH="$(v2_hash_text "$(v2_file_hash "$V2_NIMONY"):$(v2_file_hash "$arkham_bin")")"
+    V2_ACTUAL_SHA="$(v2_nimony_rev "$V2_NIMONY")"
+
+    if [[ -n $V2_ACTUAL_SHA ]]; then
+      if [[ $V2_ACTUAL_SHA != "$V2_EXPECTED_SHA" ]]; then
+        echo "ERROR [$profile]: Nimony SHA mismatch for $V2_NIMONY" >&2
+        echo "  expected: $V2_EXPECTED_SHA" >&2
+        echo "  actual  : $V2_ACTUAL_SHA" >&2
+        echo "  Use tools/bootstrap.sh --profile $profile or point NIMONY_${profile//-/_} at the pinned revision." >&2
+        return 1
+      fi
+      V2_SHA_VERIFIED=1
+      V2_PROFILE_AVAILABLE=1
+      if [[ $profile == PIN ]]; then
+        V2_PROFILE_DEFINES=(-d:simdfonyProfilePin)
+      else
+        V2_NEXT_VERIFIED=1
+        V2_PROFILE_DEFINES=(-d:simdfonyVerifiedNextProfile)
+      fi
+    else
+      if [[ ${SIMDFONY_ALLOW_UNVERIFIED_SHA:-0} == 1 ]]; then
+        echo "WARNING [$profile]: Cannot prove Nimony SHA for $V2_NIMONY (allowed via SIMDFONY_ALLOW_UNVERIFIED_SHA=1; V2_NEXT_VERIFIED=0)" >&2
+        V2_ACTUAL_SHA="unverified-${V2_EXPECTED_SHA:0:8}"
+        V2_SHA_VERIFIED=0
+        V2_NEXT_VERIFIED=0
+        V2_PROFILE_AVAILABLE=1
+        if [[ $profile == PIN ]]; then
+          V2_PROFILE_DEFINES=(-d:simdfonyProfilePin)
+        else
+          # NEVER set -d:simdfonyVerifiedNextProfile without genuine SHA verification!
+          V2_PROFILE_DEFINES=()
+        fi
+      else
+        echo "ERROR [$profile]: Cannot verify Nimony SHA for $V2_NIMONY (no accessible .git or .nimony.rev; expected $V2_EXPECTED_SHA)." >&2
+        echo "  Bootstrap with: tools/bootstrap.sh --profile $profile" >&2
+        echo "  Or for local ad-hoc runs only: SIMDFONY_ALLOW_UNVERIFIED_SHA=1" >&2
+        return 1
+      fi
+    fi
   fi
 }
 
@@ -267,16 +355,21 @@ v2_run_check() {
   if (( V2_HAS_FULLCHECK )); then
     args+=(--fullCheck)
   fi
+  if (( ${#V2_PROFILE_DEFINES[@]} > 0 )); then
+    args+=("${V2_PROFILE_DEFINES[@]}")
+  fi
   "$V2_NIMONY" "${args[@]}" "$@" "$src_file"
 }
 
 v2_print_profile_header() {
   local v3_str="${V2_V3_FLAGS[*]}"
+  local def_str="${V2_PROFILE_DEFINES[*]:-<none>}"
   echo "========================================================================"
   echo "Profile      : $V2_PROFILE"
   echo "Nimony       : ${V2_NIMONY:-<missing>}"
   echo "Expected SHA : $V2_EXPECTED_SHA"
-  echo "Resolved SHA : ${V2_ACTUAL_SHA:-<n/a>} (bin-hash=$V2_BIN_HASH)"
+  echo "Resolved SHA : ${V2_ACTUAL_SHA:-<n/a>} (verified=$V2_SHA_VERIFIED next-verified=$V2_NEXT_VERIFIED bin-hash=$V2_BIN_HASH)"
+  echo "Profile defs : $def_str"
   echo "Patch ID     : $V2_PATCH_ID"
   echo "FullCheck    : $V2_HAS_FULLCHECK"
   echo "V3 flags     : $v3_str"

@@ -71,9 +71,30 @@ proc childAt(n: NifCursor; i: int): NifCursor =
 proc named(n: NifCursor; name: string): bool =
   n.kind == Ident and n.identText == name
 
+proc normalizeIdent*(s: string): string =
+  ## Conservative style-insensitive normalization (ASCII lowercase + strip `_`)
+  ## so generated locals never shadow user parameters under ignoreStyle.
+  result = newStringOfCap(s.len)
+  for ch in s:
+    if ch == '_': continue
+    if ch >= 'A' and ch <= 'Z':
+      result.add chr(ord(ch) + (ord('a') - ord('A')))
+    else:
+      result.add ch
+
+proc namedStyleInsensitive*(n: NifCursor; name: string): bool =
+  n.kind == Ident and normalizeIdent(n.identText) == normalizeIdent(name)
+
 proc hasParamNamed*(spec: MapSpec; name: string): bool =
   for p in spec.params:
     if not p.isDiscard and p.name.named(name): return true
+  false
+
+proc hasParamStyleInsensitive*(spec: MapSpec; name: string): bool =
+  let norm = normalizeIdent(name)
+  for p in spec.params:
+    if not p.isDiscard and normalizeIdent(p.name.identText) == norm:
+      return true
   false
 
 proc findParamIndex(spec: MapSpec; name: string): int =
@@ -302,6 +323,9 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
       return parseFail("duplicate parameter name '" & param.name.identText & "'", param.name)
     if not isDisc and spec.hasWith and param.name.named(spec.withName.identText):
       return parseFail("parameter name cannot shadow simdLoopWith name", param.name)
+    if not isDisc and spec.hasWith and normalizeIdent(param.name.identText) == "exec":
+      return parseFail("parameter name '" & param.name.identText &
+        "' conflicts with simdLoopWith 'exec' parameter", param.name)
 
     if paramIndex == 0:
       if isDisc:

@@ -256,6 +256,45 @@ proc cmdObjdumpSyms(symFile, pattern: string) =
       if matchesPattern(name, pattern):
         echo f[0], " ", f[4], " ", name
 
+proc cmdTraceSyms(symFile, traceFile: string) =
+  # Resolves PIE-normalized runtime hex addresses in traceFile against nm-text symFile.
+  # Prints unique executed "<addr> <size> <name>" lines; fails if traceFile has 0 resolved symbols.
+  let symContent = loadText(symFile)
+  var symAddrs: seq[uint64] = @[]
+  var symLines: seq[string] = @[]
+  for line in symContent.splitLines():
+    let f = line.splitWhitespace()
+    if f.len < 3: continue
+    var ok = false
+    let a = parseHexU64(f[0], ok)
+    if ok:
+      symAddrs.add(a)
+      symLines.add(f[0] & " " & f[1] & " " & f[2])
+
+  let traceContent = loadText(traceFile)
+  var seen: seq[uint64] = @[]
+  var resolved = 0
+  for rawLine in traceContent.splitLines():
+    let line = rawLine.strip()
+    if line.len == 0: continue
+    var ok = false
+    let a = parseHexU64(line, ok)
+    if not ok: continue
+    var dup = false
+    for s in seen:
+      if s == a:
+        dup = true
+        break
+    if dup: continue
+    for i in 0 ..< symAddrs.len:
+      if symAddrs[i] == a:
+        seen.add(a)
+        echo symLines[i]
+        inc resolved
+        break
+  if resolved == 0:
+    quit("No executed symbols resolved from trace file: " & traceFile, 1)
+
 proc cmdFilterElf(asmFile, expectCountStr, expectOpsCsv: string) =
   var okN = false
   let expectN = parseDecInt(expectCountStr, okN)
@@ -317,7 +356,7 @@ proc cmdFilterElf(asmFile, expectCountStr, expectOpsCsv: string) =
 
 proc main() =
   if paramCount() < 1:
-    quit("Usage: checkcodegen <nm-text|sym-match|branch-targets|dot-accum|text-range|sf-ranges|objdump-syms|filter-elf> ...", 2)
+    quit("Usage: checkcodegen <nm-text|sym-match|branch-targets|dot-accum|text-range|sf-ranges|objdump-syms|trace-syms|filter-elf> ...", 2)
   let cmd = paramStr(1)
   case cmd
   of "nm-text":
@@ -343,6 +382,9 @@ proc main() =
   of "objdump-syms":
     if paramCount() != 3: quit("Usage: checkcodegen objdump-syms <sym_file> <pattern>", 2)
     cmdObjdumpSyms(paramStr(2), paramStr(3))
+  of "trace-syms":
+    if paramCount() != 3: quit("Usage: checkcodegen trace-syms <sym_file> <trace_file>", 2)
+    cmdTraceSyms(paramStr(2), paramStr(3))
   of "filter-elf":
     if paramCount() != 4: quit("Usage: checkcodegen filter-elf <asm_file> <expected_count> <expected_ops_csv>", 2)
     cmdFilterElf(paramStr(2), paramStr(3), paramStr(4))

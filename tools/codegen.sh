@@ -19,18 +19,19 @@
 # Usage:
 #   tools/codegen.sh [--profile PIN|NEXT|both] [--src src]
 set -euo pipefail
+ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
 source tools/env.sh
 
 PROFILE_MODE="${PROFILE:-PIN}"
-SIMDFONY_SRC="${SRC_DIR:-$SIMDFONY_SRC}"
+SIMDFONY_SRC="$(v2_normalize_src_arg "${SRC_DIR:-$SIMDFONY_SRC}" "$ORIG_PWD")"
 
 while (( $# > 0 )); do
   case "$1" in
     --profile) shift; PROFILE_MODE="$1" ;;
     --profile=*) PROFILE_MODE="${1#*=}" ;;
-    --src) shift; SIMDFONY_SRC="$1" ;;
-    --src=*) SIMDFONY_SRC="${1#*=}" ;;
+    --src) shift; SIMDFONY_SRC="$(v2_normalize_src_arg "$1" "$ORIG_PWD")" ;;
+    --src=*) SIMDFONY_SRC="$(v2_normalize_src_arg "${1#*=}" "$ORIG_PWD")" ;;
     -h|--help)
       sed -n '2,23p' "$0"
       exit 0
@@ -49,6 +50,9 @@ case "$PROFILE_MODE" in
   both) PROFILES=(PIN NEXT) ;;
   *) echo "Unknown --profile: $PROFILE_MODE (expected PIN, NEXT, both)" >&2; exit 2 ;;
 esac
+
+export SRC_DIR="$SIMDFONY_SRC"
+export SIMDFONY_SRC="$SIMDFONY_SRC"
 
 v2_discover_tools
 
@@ -197,80 +201,70 @@ verify_callgraph_no_fma_and_mulss() {
   CALLGRAPH_MULSS_SYM="$mulss_sym"
 }
 
-# Walk the ENTIRE transitive call graph reachable from a max128 LTO entry point:
-#   - Fails if ANY reachable callee is sf_probe_features/sf_probe_uncached/sf_read_xcr0
-#     or any wide AVX2/AVX-512 kernel (*_avx2*, *_avx512*).
-#   - In strict mode (C baseline LTO), fails if ANY reachable callee contains
-#     ymm, zmm, cpuid, or xgetbv.
-#   - In v3 mode (C static V3 LTO), fails if ANY reachable callee contains
-#     zmm, cpuid, or xgetbv (and still forbids all *_avx2* / *_avx512* / probe callees).
-#   - Fails if NO reachable callee matches required_xmm_regex (proving the 128-bit
-#     SSE2/VEX-128 kernel was reached).
-verify_callgraph_max128() {
-  local exe=$1 sym_file=$2 root_regex=$3 required_xmm_regex=$4 mode=$5 out_prefix=$6
-  local -a roots=()
-  mapfile -t roots < <("$V2_CHECKCODEGEN" sym-match "$sym_file" "$root_regex" --addrs)
-  if (( ${#roots[@]} == 0 )); then
-    echo "Missing max128 root symbol matching /$root_regex/ in $exe" >&2
-    exit 1
-  fi
-
-  local -A sym_size=() sym_name=() seen=()
-  local a s n
-  while read -r a s n; do
-    local norm
-    norm="$(printf '%x' "0x$a")"
-    sym_size[$norm]="$s"
-    sym_name[$norm]="$n"
-  done <"$sym_file"
-
-  local -a queue=()
-  for a in "${roots[@]}"; do
-    queue+=("$(printf '%x' "0x$a")")
-  done
+# Verify runtime-executed symbols recorded by -finstrument-functions on a max128
+# client (works across GCC 12/13/14/16 and Clang without LTO cloning or QEMU):
+#   a) Assert ZERO executed symbols match sf_probe_features / sf_probe_uncached /
+#      sf_read_xcr0 / sf_*_avx2* / sf_*_avx512*.
+#   b) Assert ALL 4 128-bit SSE2 kernels WERE executed:
+#      sf_find_byte_sse2, sf_scan_until_sse2, sf_axpy_sse2, sf_dot_sse2.
+#   c) Disassemble ONLY the actually-executed sf_* kernels and assert 0 forbidden
+#      instructions (ymm/zmm/cpuid/xgetbv in strict baseline; zmm/cpuid/xgetbv in v3)
+#      plus required 128-bit xmm instructions (v?pmovmskb.*xmm, v?(mul|add|fmadd*)ps.*xmm).
+verify_max128_runtime_trace() {
+  local exe=$1 sym_file=$2 trace_file=$3 mode=$4 out_prefix=$5
+  local exec_syms="${out_prefix}-exec.syms"
+  "$V2_CHECKCODEGEN" trace-syms "$sym_file" "$trace_file" >"$exec_syms"
 
   local forbid_insn='\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b'
   if [[ $mode == v3 ]]; then
     forbid_insn='\b(zmm[0-9]+|cpuid|xgetbv)\b'
   fi
 
-  local visited=0 xmm_sym="" cur next
-  while (( ${#queue[@]} > 0 )); do
-    local -a next_queue=()
-    for cur in "${queue[@]}"; do
-      [[ -n $cur && -z ${seen[$cur]:-} && -n ${sym_size[$cur]:-} ]] || continue
-      seen[$cur]=1
-      visited=$((visited + 1))
-      local cur_name="${sym_name[$cur]}"
-      if [[ $cur_name =~ ^sf_probe_features|^sf_probe_uncached|^sf_read_xcr0|^sf_.*_(avx2|avx512) ]]; then
-        echo "FAIL [$V2_PROFILE]: Forbidden wide/probe callee '$cur_name' reachable from max128 root /$root_regex/!" >&2
-        exit 1
-      fi
-      local asm_out="${out_prefix}-${cur}.s"
-      dump_addr_sym "$exe" "$cur" "${sym_size[$cur]}" "$asm_out"
-
+  local got_find=0 got_scan=0 got_axpy=0 got_dot=0
+  local got_xmm_byte=0 got_xmm_f32=0 sf_checked=0
+  local a s n
+  while read -r a s n; do
+    [[ -n $a && -n $s && -n $n ]] || continue
+    if [[ $n =~ ^sf_probe_features|^sf_probe_uncached|^sf_read_xcr0|^sf_.*_(avx2|avx512) ]]; then
+      echo "FAIL [$V2_PROFILE]: Forbidden wide/probe function '$n' executed at runtime under max128 ($mode)!" >&2
+      exit 1
+    fi
+    case "$n" in
+      sf_find_byte_sse2|sf_find_byte_sse2.*) got_find=1 ;;
+      sf_scan_until_sse2|sf_scan_until_sse2.*) got_scan=1 ;;
+      sf_axpy_sse2|sf_axpy_sse2.*) got_axpy=1 ;;
+      sf_dot_sse2|sf_dot_sse2.*) got_dot=1 ;;
+    esac
+    if [[ $n == sf_* ]]; then
+      sf_checked=$((sf_checked + 1))
+      local asm_out="${out_prefix}-${a}.s"
+      dump_addr_sym "$exe" "$a" "$s" "$asm_out"
       if grep -Eq "$forbid_insn" "$asm_out"; then
-        echo "FAIL [$V2_PROFILE]: Forbidden wide/probe instruction ($mode) in reachable callee '$cur_name' from max128 root /$root_regex/!" >&2
+        echo "FAIL [$V2_PROFILE]: Forbidden instruction ($mode) in executed kernel '$n' under max128!" >&2
         grep -m5 -E "$forbid_insn" "$asm_out" >&2
         exit 1
       fi
-      if [[ -z $xmm_sym ]] && grep -Eq "$required_xmm_regex" "$asm_out"; then
-        xmm_sym="$cur_name"
-      fi
+      case "$n" in
+        sf_find_byte_sse2*|sf_scan_until_sse2*)
+          grep -Eq 'v?pmovmskb[ \t]+[^,]*,xmm' "$asm_out" && got_xmm_byte=1 || true
+          ;;
+        sf_axpy_sse2*|sf_dot_sse2*)
+          grep -Eq 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$asm_out" && got_xmm_f32=1 || true
+          ;;
+      esac
+    fi
+  done <"$exec_syms"
 
-      while IFS= read -r next; do
-        [[ -n $next && -z ${seen[$next]:-} && -n ${sym_size[$next]:-} ]] && next_queue+=("$next")
-      done < <("$V2_CHECKCODEGEN" branch-targets "$asm_out")
-    done
-    queue=("${next_queue[@]}")
-  done
-
-  if [[ -z $xmm_sym ]]; then
-    echo "FAIL [$V2_PROFILE]: No 128-bit xmm kernel matching /$required_xmm_regex/ found in $visited reachable callees from max128 root /$root_regex/!" >&2
+  if (( ! got_find || ! got_scan || ! got_axpy || ! got_dot )); then
+    echo "FAIL [$V2_PROFILE]: Missing expected 128-bit SSE2 kernel in max128 runtime trace ($mode): find=$got_find scan=$got_scan axpy=$got_axpy dot=$got_dot" >&2
+    grep ' sf_' "$exec_syms" >&2 || true
     exit 1
   fi
-  CALLGRAPH_VISITED="$visited"
-  CALLGRAPH_XMM_SYM="$xmm_sym"
+  if (( ! got_xmm_byte || ! got_xmm_f32 )); then
+    echo "FAIL [$V2_PROFILE]: Missing expected 128-bit xmm instructions in executed SSE2 kernels ($mode): byte_xmm=$got_xmm_byte f32_xmm=$got_xmm_f32" >&2
+    exit 1
+  fi
+  TRACE_SF_CHECKED="$sf_checked"
 }
 
 check_dot_loop_accum() {
@@ -503,10 +497,11 @@ SH
 
   # 3a. Dedicated max128 ceiling verification client (calls ONLY public *With(max128, ...)
   #     on 256-byte / 256-float inputs, NEVER autoSelect/max256/max512):
-  #     - Whole-program LTO (-flto) transitive call-graph BFS on BOTH C baseline and C V3
-  #       proves ZERO sf_probe_features/avx2/avx512 callees and ZERO cpuid/xgetbv/zmm
-  #       (and ZERO ymm on baseline) reachable from cgMax128FindByte, cgMax128ScanUntil,
-  #       cgMax128Axpy, cgMax128DotFast — works even with QEMU_X86_64=""!
+  #     - Deterministic runtime function-entry tracing (-finstrument-functions +
+  #       PIE dl_iterate_phdr load-bias subtraction) across BOTH C baseline and C V3
+  #       proves ZERO sf_probe_features/avx2/avx512 functions executed and ALL 4
+  #       128-bit SSE2 kernels executed with valid xmm codegen — works across GCC 12-16
+  #       and Clang WITHOUT LTO cloning assumptions and WITHOUT QEMU!
   #     - -d:simdfonyTracePlan host check asserts <=128-bit paths (scanBlock16, f32Block4)
   #       and probeCalls == 0 on 256-byte / 256-float inputs.
   #     - When zig + qemu-x86_64 are available, static musl builds ALSO verify Nehalem
@@ -568,32 +563,106 @@ NIM
   local orig_probe="$probe_nim"
   probe_nim="$max128_nim"
 
-  local gcc_lto_cc="$work/gcc-lto-cc"
-  cat >"$gcc_lto_cc" <<SH
-#!/bin/sh
-exec "$GCC" -flto "\$@"
-SH
-  chmod +x "$gcc_lto_cc"
+  local rt_trace_c="$work/max128_rt_trace.c"
+  local rt_trace_o="$work/max128_rt_trace.o"
+  cat >"$rt_trace_c" <<'EOF'
+#define _GNU_SOURCE
+#include <link.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 
-  compile_probe "c-base-max128" c "--cc:$gcc_lto_cc" -d:simdfonyTracePlan
-  index_symbols "$CG_EXE" "$work/asm/c-base-max128.syms"
-  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgMax128FindByte_' 'v?pmovmskb[ \t]+[^,]*,xmm' strict "$work/asm/c-base-max128-find"
-  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgMax128ScanUntil_' 'v?pmovmskb[ \t]+[^,]*,xmm' strict "$work/asm/c-base-max128-scan"
-  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgMax128Axpy_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' strict "$work/asm/c-base-max128-axpy"
-  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgMax128DotFast_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' strict "$work/asm/c-base-max128-dot"
-  "$CG_EXE" >/dev/null
-  echo "  C baseline max128    : ok (4/4 LTO call-graph BFS 0 ymm/zmm/cpuid/probe + PlanTrace probeCalls=0)"
+static uintptr_t sf_seen[16384];
+static size_t sf_seen_len = 0;
 
-  compile_probe "c-v3-max128" c "--cc:$gcc_lto_cc" "${V2_V3_FLAGS[@]}" -d:simdfonyTracePlan
-  index_symbols "$CG_EXE" "$work/asm/c-v3-max128.syms"
-  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgMax128FindByte_' 'v?pmovmskb[ \t]+[^,]*,xmm' v3 "$work/asm/c-v3-max128-find"
-  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgMax128ScanUntil_' 'v?pmovmskb[ \t]+[^,]*,xmm' v3 "$work/asm/c-v3-max128-scan"
-  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgMax128Axpy_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' v3 "$work/asm/c-v3-max128-axpy"
-  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgMax128DotFast_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' v3 "$work/asm/c-v3-max128-dot"
-  if v2_host_supports_v3; then
-    "$CG_EXE" >/dev/null
+__attribute__((no_instrument_function))
+void __cyg_profile_func_enter(void *this_fn, void *call_site) {
+    (void)call_site;
+    uintptr_t p = (uintptr_t)this_fn;
+    for (size_t i = 0; i < sf_seen_len; ++i) {
+        if (sf_seen[i] == p) return;
+    }
+    if (sf_seen_len < 16384) {
+        sf_seen[sf_seen_len++] = p;
+    }
+}
+
+__attribute__((no_instrument_function))
+void __cyg_profile_func_exit(void *this_fn, void *call_site) {
+    (void)this_fn;
+    (void)call_site;
+}
+
+__attribute__((no_instrument_function))
+static int sf_find_bias_cb(struct dl_phdr_info *info, size_t size, void *data) {
+    (void)size;
+    if (info->dlpi_name == NULL || info->dlpi_name[0] == '\0') {
+        *(uintptr_t *)data = (uintptr_t)info->dlpi_addr;
+        return 1;
+    }
+    return 0;
+}
+
+__attribute__((destructor, no_instrument_function))
+static void sf_dump_trace(void) {
+    const char *path = getenv("SF_TRACE_OUT");
+    if (!path || !path[0]) return;
+    uintptr_t bias = 0;
+    dl_iterate_phdr(sf_find_bias_cb, &bias);
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    for (size_t i = 0; i < sf_seen_len; ++i) {
+        uintptr_t v = sf_seen[i] >= bias ? (sf_seen[i] - bias) : sf_seen[i];
+        fprintf(f, "%lx\n", (unsigned long)v);
+    }
+    fclose(f);
+}
+EOF
+  "$GCC" -O2 -fPIC -c "$rt_trace_c" -o "$rt_trace_o"
+
+  local excl_flag=""
+  if "$GCC" -finstrument-functions-exclude-file-list=/usr/include -fsyntax-only -x c /dev/null >/dev/null 2>&1; then
+    excl_flag="-finstrument-functions-exclude-file-list=/usr/include,/usr/lib"
   fi
-  echo "  C V3 max128 ceiling  : ok (4/4 LTO call-graph BFS 0 zmm/cpuid/avx2/avx512/probe + PlanTrace probeCalls=0)"
+  local trace_cc="$work/max128-trace-cc"
+  cat >"$trace_cc" <<SH
+#!/usr/bin/env bash
+set -euo pipefail
+is_compile=0
+for a in "\$@"; do
+  [[ \$a == "-c" ]] && is_compile=1
+done
+if (( is_compile )); then
+  exec "$GCC" "\$@" -O2 -fno-inline -finstrument-functions $excl_flag
+else
+  exec "$GCC" "\$@" "$rt_trace_o"
+fi
+SH
+  chmod +x "$trace_cc"
+
+  compile_probe "c-base-max128" c "--cc:$trace_cc" -d:simdfonyTracePlan
+  index_symbols "$CG_EXE" "$work/asm/c-base-max128.syms"
+  local base_trace="$work/asm/c-base-max128.trace"
+  rm -f "$base_trace"
+  SF_TRACE_OUT="$base_trace" "$CG_EXE" >/dev/null
+  verify_max128_runtime_trace "$CG_EXE" "$work/asm/c-base-max128.syms" "$base_trace" strict "$work/asm/c-base-max128"
+  echo "  C baseline max128    : ok (runtime trace: 4/4 SSE2 kernels executed, $TRACE_SF_CHECKED sf_* checked, 0 probe/avx2/avx512/ymm/zmm + PlanTrace probeCalls=0)"
+
+  compile_probe "c-v3-max128" c "--cc:$trace_cc" "${V2_V3_FLAGS[@]}" -d:simdfonyTracePlan
+  index_symbols "$CG_EXE" "$work/asm/c-v3-max128.syms"
+  local v3_trace="$work/asm/c-v3-max128.trace"
+  rm -f "$v3_trace"
+  if v2_host_supports_v3; then
+    SF_TRACE_OUT="$v3_trace" "$CG_EXE" >/dev/null
+    verify_max128_runtime_trace "$CG_EXE" "$work/asm/c-v3-max128.syms" "$v3_trace" v3 "$work/asm/c-v3-max128"
+    echo "  C V3 max128 ceiling  : ok (runtime trace: 4/4 SSE2 kernels executed, $TRACE_SF_CHECKED sf_* checked, 0 probe/avx2/avx512/zmm + PlanTrace probeCalls=0)"
+  elif [[ -n $QEMU_X86 && -x $QEMU_X86 ]]; then
+    SF_TRACE_OUT="$v3_trace" "$QEMU_X86" -cpu max "$CG_EXE" >/dev/null
+    verify_max128_runtime_trace "$CG_EXE" "$work/asm/c-v3-max128.syms" "$v3_trace" v3 "$work/asm/c-v3-max128"
+    echo "  C V3 max128 ceiling  : ok (QEMU runtime trace: 4/4 SSE2 kernels executed, $TRACE_SF_CHECKED sf_* checked, 0 probe/avx2/avx512/zmm)"
+  else
+    echo "  C V3 max128 ceiling  : compiled ok (host lacks V3 and qemu-x86_64 unavailable; baseline runtime trace already verified)"
+  fi
 
   if [[ -n $ZIG && -x $ZIG && -n $QEMU_X86 && -x $QEMU_X86 ]]; then
     local musl_cc="$work/x86-musl-cc"

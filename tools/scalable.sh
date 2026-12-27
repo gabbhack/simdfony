@@ -275,13 +275,6 @@ run_isa_suite() {
   local -a built_tests=()
   local t
   for t in "${V2_SCALABLE_TESTS[@]}"; do
-    # Nimony's std/posix lacks a riscv64 ABI transcription, so tests importing
-    # std/osproc (for child-process noAssertions checks) cannot compile for riscv64;
-    # v2_scalable_probe.nim covers bytes + f32 + loops on riscv64 without osproc.
-    if [[ $cpu == riscv64 ]] && grep -Eq '^[[:space:]]*(import|from)[[:space:]].*osproc' "$t"; then
-      echo "  [$isa] skipping $t (imports std/osproc; covered by v2_scalable_probe)"
-      continue
-    fi
     local base="${t//\//_}"
     base="${base%.nim}"
     build_cross "$isa-$base" "$cpu" "$cc" "$t" -d:simdfonyScalable

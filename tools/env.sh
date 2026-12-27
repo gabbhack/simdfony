@@ -228,7 +228,115 @@ v2_host_supports_v3() {
   return 0
 }
 
-# Load an explicit compiler profile with strict SHA verification.
+# Verify .nimony.bin.sha256 (if present beside the binary's checkout root)
+# to detect stale or tampered bin/ artifacts after a git checkout without rebuild.
+v2_verify_bin_sha256() {
+  local bin=$1 profile=$2
+  local link_root real_bin real_root root
+  link_root="$(cd "$(dirname "$bin")/.." 2>/dev/null && pwd || true)"
+  real_bin="$(realpath "$bin" 2>/dev/null || printf '%s' "$bin")"
+  real_root="$(cd "$(dirname "$real_bin")/.." 2>/dev/null && pwd || true)"
+
+  for root in "$real_root" "$link_root"; do
+    [[ -n $root && -f "$root/.nimony.bin.sha256" ]] || continue
+    if ! (cd "$root" && sha256sum -c .nimony.bin.sha256 >/dev/null 2>&1); then
+      echo "ERROR [$profile]: Stale or modified Nimony binaries detected in $root (failed .nimony.bin.sha256 check)." >&2
+      (cd "$root" && sha256sum -c .nimony.bin.sha256 2>&1 || true) >&2
+      return 1
+    fi
+    break
+  done
+  return 0
+}
+
+# Behavioral binary probe for NEXT/PATCH-* profiles (cached by combined binary SHA256).
+# Proves the actual compiled bin/{nimony,nimsem,arkham,shoggoth,nifasm} binaries
+# are real NEXT — NOT stale PIN binaries sitting in a c50870a1 checkout:
+#   1. `check --fullCheck` rejects a move-only `=dup` probe with `'=dup' is not available`
+#      (PIN prints Usage help and exits 0!).
+#   2. `--cpu:x86v3` fails with `unknown CPU: x86v3`.
+#   3. Native amd64 `for i in 0 ..< x.len: x[i] = 3.25'f32` outputs `3.25` across 17 lanes
+#      (stale PIN arkham outputs `0.0`!).
+v2_probe_next_binaries() {
+  local bin=$1 profile=$2
+  local real_bin bin_dir combined_hash probe_root stamp
+  real_bin="$(realpath "$bin" 2>/dev/null || printf '%s' "$bin")"
+  bin_dir="$(dirname "$real_bin")"
+  combined_hash="$(v2_hash_text "$(v2_file_hash "$bin_dir/$(basename "$real_bin")"):$(v2_file_hash "$bin_dir/arkham"):$(v2_file_hash "$bin_dir/shoggoth"):$(v2_file_hash "$bin_dir/nimsem"):$(v2_file_hash "$bin_dir/nifasm")")"
+
+  probe_root="$V2_BUILD_ROOT/probe-next/$combined_hash"
+  stamp="$probe_root.ok"
+  if [[ -f $stamp ]]; then
+    return 0
+  fi
+
+  mkdir -p "$probe_root/xdg"
+  local probe_dup="$probe_root/probe_dup.nim"
+  local probe_lit="$probe_root/probe_lit.nim"
+  cat >"$probe_dup" <<'NIM'
+type NoCopy = object
+  v: int
+proc `=dup`(x: NoCopy): NoCopy {.error.}
+var a = NoCopy(v: 1)
+var b = a
+NIM
+  cat >"$probe_lit" <<'NIM'
+import std/[assertions, syncio]
+func fill(x: var openArray[float32]) {.noinline.} =
+  for i in 0 ..< x.len: x[i] = 3.25'f32
+var a = default(array[17, float32])
+fill(a)
+for i in 0 ..< a.len:
+  if cast[uint32](a[i]) != 0x40500000'u32:
+    failedAssertImpl("stale arkham f32 literal bug")
+echo "3.25"
+NIM
+
+  local log1="$probe_root/fullcheck.log"
+  local log2="$probe_root/v3flag.log"
+  local log3="$probe_root/lit.log"
+  local rc=0
+
+  # 1. check --fullCheck must reject =dup (and not print Usage help).
+  XDG_CACHE_HOME="$probe_root/xdg" "$bin" check --fullCheck --silentMake \
+    "--nimcache:$probe_root/dup.cache" "$probe_dup" >"$log1" 2>&1 || rc=$?
+  if (( rc == 0 )) || grep -Eq 'Usage:|unknown option' "$log1" || ! grep -Fq "'=dup' is not available" "$log1"; then
+    echo "ERROR [$profile]: Behavioral probe 1 failed for $bin (check --fullCheck did not reject =dup; stale PIN binary?)" >&2
+    cat "$log1" >&2
+    return 1
+  fi
+
+  # 2. Legacy --cpu:x86v3 must be rejected.
+  rc=0
+  XDG_CACHE_HOME="$probe_root/xdg" "$bin" c --silentMake --cpu:x86v3 \
+    "--nimcache:$probe_root/v3.cache" "-o:$probe_root/v3" "$probe_lit" >"$log2" 2>&1 || rc=$?
+  if (( rc == 0 )) || ! grep -Fq "unknown CPU: x86v3" "$log2"; then
+    echo "ERROR [$profile]: Behavioral probe 2 failed for $bin (legacy --cpu:x86v3 was not rejected; stale PIN binary?)" >&2
+    cat "$log2" >&2
+    return 1
+  fi
+
+  # 3. Native amd64 f32 literal loop must output 3.25 across all 17 lanes (not 0.0).
+  rc=0
+  XDG_CACHE_HOME="$probe_root/xdg" "$bin" n -d:release --silentMake \
+    "--nimcache:$probe_root/lit.cache" "-o:$probe_root/lit" "$probe_lit" >"$log3" 2>&1 || rc=$?
+  if (( rc != 0 )); then
+    echo "ERROR [$profile]: Behavioral probe 3 compile failed for $bin (native amd64 f32 literal probe)" >&2
+    cat "$log3" >&2
+    return 1
+  fi
+  local lit_out=""
+  lit_out="$("$probe_root/lit" 2>&1)" || rc=$?
+  if (( rc != 0 )) || [[ $lit_out != "3.25" ]]; then
+    echo "ERROR [$profile]: Behavioral probe 3 execution failed for $bin (expected 3.25, got '$lit_out'; stale PIN arkham?)" >&2
+    return 1
+  fi
+
+  touch "$stamp"
+  return 0
+}
+
+# Load an explicit compiler profile with strict SHA + binary integrity verification.
 # Sets: V2_PROFILE, V2_NIMONY, V2_EXPECTED_SHA, V2_ACTUAL_SHA, V2_BIN_HASH,
 #       V2_PATCH_ID, V2_HAS_FULLCHECK, V2_V3_FLAGS, V2_PROFILE_AVAILABLE,
 #       V2_SHA_VERIFIED, V2_NEXT_VERIFIED, V2_PROFILE_DEFINES.
@@ -286,9 +394,13 @@ v2_load_profile() {
   esac
 
   if [[ -n $V2_NIMONY && -x $V2_NIMONY ]]; then
-    local arkham_bin
-    arkham_bin="$(dirname "$V2_NIMONY")/arkham"
-    V2_BIN_HASH="$(v2_hash_text "$(v2_file_hash "$V2_NIMONY"):$(v2_file_hash "$arkham_bin")")"
+    local real_bin arkham_bin
+    real_bin="$(realpath "$V2_NIMONY" 2>/dev/null || printf '%s' "$V2_NIMONY")"
+    arkham_bin="$(dirname "$real_bin")/arkham"
+    V2_BIN_HASH="$(v2_hash_text "$(v2_file_hash "$real_bin"):$(v2_file_hash "$arkham_bin")")"
+
+    v2_verify_bin_sha256 "$V2_NIMONY" "$profile" || return 1
+
     V2_ACTUAL_SHA="$(v2_nimony_rev "$V2_NIMONY")"
 
     if [[ $V2_ACTUAL_SHA == CONFLICT:* ]]; then
@@ -304,6 +416,9 @@ v2_load_profile() {
         echo "  Use tools/bootstrap.sh --profile $profile or point NIMONY_${profile//-/_} at the pinned revision." >&2
         return 1
       fi
+      if [[ $profile != PIN ]]; then
+        v2_probe_next_binaries "$V2_NIMONY" "$profile" || return 1
+      fi
       V2_SHA_VERIFIED=1
       V2_PROFILE_AVAILABLE=1
       if [[ $profile == PIN ]]; then
@@ -314,6 +429,9 @@ v2_load_profile() {
       fi
     else
       if [[ ${SIMDFONY_ALLOW_UNVERIFIED_SHA:-0} == 1 ]]; then
+        if [[ $profile != PIN ]]; then
+          v2_probe_next_binaries "$V2_NIMONY" "$profile" || return 1
+        fi
         echo "WARNING [$profile]: Cannot prove Nimony SHA for $V2_NIMONY (allowed via SIMDFONY_ALLOW_UNVERIFIED_SHA=1; V2_NEXT_VERIFIED=0)" >&2
         V2_ACTUAL_SHA="unverified-${V2_EXPECTED_SHA:0:8}"
         V2_SHA_VERIFIED=0

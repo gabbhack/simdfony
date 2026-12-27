@@ -70,8 +70,12 @@ discover_v2_cases() {
 }
 
 # Negative diagnostic checks under tests/reject/*.nim.
-# Each reject file may declare `# EXPECT: <substring>` in its first 5 lines.
-# Runs `nimony check` on PIN and `nimony check --fullCheck` on NEXT/PATCH (§3.0, §10.1).
+# Each reject file declares `# EXPECT: <substring>` in its first 10 lines.
+# Optional headers:
+#   `# MODE: build`       also requires real compilation failure (default backends: n c)
+#                         in addition to `check --fullCheck` on NEXT/PATCH; on PIN,
+#                         late-pass rejects are verified via real `n` and `c` builds.
+#   `# BACKENDS: n c`     backends to compile under `# MODE: build` (default: `n c`).
 run_reject() {
   if [[ ! -d tests/reject ]]; then
     echo "[$V2_PROFILE] reject: no tests/reject directory yet (skipped)"
@@ -84,23 +88,72 @@ run_reject() {
     return 0
   fi
 
-  local f expect base failed=0
+  local f expect mode backends_raw base failed=0
   for f in "${files[@]}"; do
-    expect="$(head -n 5 "$f" | sed -n 's/^#[[:space:]]*EXPECT:[[:space:]]*//p' | head -n 1 || true)"
+    expect="$(head -n 10 "$f" | sed -n 's/^#[[:space:]]*EXPECT:[[:space:]]*//p' | head -n 1 || true)"
+    mode="$(head -n 10 "$f" | sed -n 's/^#[[:space:]]*MODE:[[:space:]]*//p' | head -n 1 | tr -d '[:space:]' || true)"
+    backends_raw="$(head -n 10 "$f" | sed -n 's/^#[[:space:]]*BACKENDS:[[:space:]]*//p' | head -n 1 || true)"
     if [[ -z $expect ]]; then
       echo "Reject test missing '# EXPECT: <diagnostic>' header: $f" >&2
       failed=$((failed + 1))
       continue
     fi
     base="$(basename "$f" .nim)"
-    v2_artifact_paths check host native "reject" "reject-$base"
-    rm -rf "$V2_CACHE" "$V2_LOG"
-    if v2_run_check "$V2_CACHE" "$f" >"$V2_LOG" 2>&1 || ! grep -Fq "$expect" "$V2_LOG"; then
-      echo "[$V2_PROFILE] REJECT FAIL: $f (expected '$expect')" >&2
-      cat "$V2_LOG" >&2
-      failed=$((failed + 1))
+
+    if [[ $mode == build ]]; then
+      local case_ok=1
+      if (( V2_HAS_FULLCHECK )); then
+        v2_artifact_paths check host native "reject-fullcheck" "reject-$base"
+        rm -rf "$V2_CACHE" "$V2_LOG"
+        if v2_run_check "$V2_CACHE" "$f" >"$V2_LOG" 2>&1 ||
+            grep -Eq 'Usage:|unknown option' "$V2_LOG" ||
+            ! grep -Fq "$expect" "$V2_LOG"; then
+          echo "[$V2_PROFILE] REJECT FAIL (check --fullCheck): $f (expected '$expect')" >&2
+          cat "$V2_LOG" >&2
+          case_ok=0
+        fi
+      fi
+
+      local -a backends=(n c)
+      if [[ -n $backends_raw ]]; then
+        read -r -a backends <<<"$backends_raw"
+      fi
+      local b cc_arg
+      for b in "${backends[@]}"; do
+        local cc_label="native"
+        local -a extra=()
+        if [[ $b == c ]]; then
+          cc_label="$(basename "$GCC")"
+          extra+=("--cc:$GCC")
+        fi
+        v2_artifact_paths "$b" amd64 "$cc_label" "reject-build" "reject-$base"
+        rm -rf "$V2_CACHE" "$V2_EXE" "$V2_LOG"
+        if "$V2_NIMONY" "$b" "${V2_PROFILE_DEFINES[@]}" "${extra[@]}" --silentMake \
+            "--path:$SIMDFONY_SRC" "--nimcache:$V2_CACHE" "-o:$V2_EXE" "$f" >"$V2_LOG" 2>&1 ||
+            grep -Eq 'Usage:|unknown option' "$V2_LOG" ||
+            ! grep -Fq "$expect" "$V2_LOG"; then
+          echo "[$V2_PROFILE] REJECT FAIL ($b build): $f (expected '$expect')" >&2
+          cat "$V2_LOG" >&2
+          case_ok=0
+        fi
+      done
+      if (( case_ok )); then
+        echo "[$V2_PROFILE] REJECT OK (build:${backends[*]}): $f"
+      else
+        failed=$((failed + 1))
+      fi
     else
-      echo "[$V2_PROFILE] REJECT OK: $f"
+      v2_artifact_paths check host native "reject" "reject-$base"
+      rm -rf "$V2_CACHE" "$V2_LOG"
+      if v2_run_check "$V2_CACHE" "$f" >"$V2_LOG" 2>&1 ||
+          grep -Eq 'Usage:|unknown option' "$V2_LOG" ||
+          ! grep -Fq "$expect" "$V2_LOG"; then
+        echo "[$V2_PROFILE] REJECT FAIL: $f (expected '$expect')" >&2
+        cat "$V2_LOG" >&2
+        failed=$((failed + 1))
+      else
+        echo "[$V2_PROFILE] REJECT OK: $f"
+      fi
     fi
   done
   (( failed == 0 ))
@@ -117,7 +170,7 @@ run_check_only() {
     base="$(basename "$f" .nim)"
     v2_artifact_paths check host native "check-suite" "$base"
     rm -rf "$V2_CACHE" "$V2_LOG"
-    if v2_run_check "$V2_CACHE" "$f" >"$V2_LOG" 2>&1; then
+    if v2_run_check "$V2_CACHE" "$f" >"$V2_LOG" 2>&1 && ! grep -Eq 'Usage:|unknown option' "$V2_LOG"; then
       echo "[$V2_PROFILE] CHECK OK: $f"
     else
       echo "[$V2_PROFILE] CHECK FAIL: $f" >&2

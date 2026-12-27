@@ -150,6 +150,77 @@ resolve_callee_with_insn() {
   exit 1
 }
 
+# Walk the ENTIRE transitive call graph reachable from root_regex (unlimited BFS
+# over defined text symbols via direct call/jmp/j* targets):
+#   - Fails if ANY reachable function contains ANY FMA instruction
+#     (v?fn?m(add|sub)[0-9]+(ss|sd|ps|pd)).
+#   - Fails if NO reachable function contains a non-fused scalar float32 multiply
+#     (v?mulss), proving the actual dotOrdered leaf (roundedProduct) was inspected.
+verify_callgraph_no_fma_and_mulss() {
+  local exe=$1 sym_file=$2 root_regex=$3 out_prefix=$4
+  local -a roots=()
+  mapfile -t roots < <(awk -v p="$root_regex" '$3 ~ p {print $1}' "$sym_file")
+  if (( ${#roots[@]} == 0 )); then
+    echo "Missing root symbol matching /$root_regex/ in $exe" >&2
+    exit 1
+  fi
+
+  local -A sym_size=() sym_name=() seen=()
+  local a s n
+  while read -r a s n; do
+    local norm
+    norm="$(printf '%x' "0x$a")"
+    sym_size[$norm]="$s"
+    sym_name[$norm]="$n"
+  done <"$sym_file"
+
+  local -a queue=()
+  for a in "${roots[@]}"; do
+    queue+=("$(printf '%x' "0x$a")")
+  done
+
+  local visited=0 mulss_sym="" cur next
+  while (( ${#queue[@]} > 0 )); do
+    local -a next_queue=()
+    for cur in "${queue[@]}"; do
+      [[ -n $cur && -z ${seen[$cur]:-} && -n ${sym_size[$cur]:-} ]] || continue
+      seen[$cur]=1
+      visited=$((visited + 1))
+      local cur_name="${sym_name[$cur]}"
+      local asm_out="${out_prefix}-${cur}.s"
+      dump_addr_sym "$exe" "$cur" "${sym_size[$cur]}" "$asm_out"
+
+      if grep -Eq '\bv?fn?m(add|sub)[0-9]+(ss|sd|ps|pd)\b' "$asm_out"; then
+        echo "FAIL [$V2_PROFILE]: FMA instruction found in reachable callee '$cur_name' from /$root_regex/!" >&2
+        grep -m5 -E '\bv?fn?m(add|sub)[0-9]+(ss|sd|ps|pd)\b' "$asm_out" >&2
+        exit 1
+      fi
+      if [[ -z $mulss_sym ]] && grep -Eq '\bv?mulss\b' "$asm_out"; then
+        mulss_sym="$cur_name"
+      fi
+
+      while IFS= read -r next; do
+        next="$(printf '%x' "0x$next" 2>/dev/null || true)"
+        [[ -n $next && -z ${seen[$next]:-} && -n ${sym_size[$next]:-} ]] && next_queue+=("$next")
+      done < <(awk '/(call|jmp|je|jne|jg|jge|jl|jle|ja|jae|jb|jbe)[ \t]+[0-9a-f]+[ \t]+<[^>]+>/ {
+        for (i = 1; i <= NF; i++) {
+          if ($i ~ /^(call|jmp|j[a-z]+)$/ && (i+1) <= NF && $(i+1) ~ /^[0-9a-f]+$/) {
+            print $(i+1); break
+          }
+        }
+      }' "$asm_out" | sort -u)
+    done
+    queue=("${next_queue[@]}")
+  done
+
+  if [[ -z $mulss_sym ]]; then
+    echo "FAIL [$V2_PROFILE]: No non-fused scalar mulss/vmulss found in $visited reachable callees from /$root_regex/!" >&2
+    exit 1
+  fi
+  CALLGRAPH_VISITED="$visited"
+  CALLGRAPH_MULSS_SYM="$mulss_sym"
+}
+
 check_dot_loop_accum() {
   local asm_file=$1 reg=$2
   awk -v reg="$reg" '
@@ -343,13 +414,10 @@ NIM
   resolve_callee_with_insn "$CG_EXE" "$work/asm/c-base.syms" '^cgLinearLoop_' 'v(mul|fmadd[0-9]+)ps.*zmm' "$work/asm/c-base-loop-zmm.s"
   echo "  C simdLoop AVX-512   : $RESOLVED_SYM (zmm ok)"
 
-  # dotOrdered must never emit FMA.
-  dump_func "$CG_EXE" "$work/asm/c-base.syms" '^cgDotOrdered_' "$work/asm/c-base-dot-ordered.s"
-  if grep -Eq '\bv?fm(add|sub)[0-9]+ss\b' "$work/asm/c-base-dot-ordered.s"; then
-    echo "FAIL [$V2_PROFILE]: FMA instruction found in dotOrdered!" >&2
-    exit 1
-  fi
-  echo "  C dotOrdered no-FMA  : ok"
+  # dotOrdered must never emit FMA anywhere in its transitive call graph,
+  # and MUST emit non-fused scalar mulss/vmulss in its reachable leaf (roundedProduct).
+  verify_callgraph_no_fma_and_mulss "$CG_EXE" "$work/asm/c-base.syms" '^cgDotOrdered_' "$work/asm/c-base-dot-ordered"
+  echo "  C dotOrdered no-FMA  : ok (0 FMA across $CALLGRAPH_VISITED reachable callees; mulss in $CALLGRAPH_MULSS_SYM)"
 
   "$CG_EXE" >/dev/null
   echo "  C baseline host exec : ok"
@@ -372,21 +440,67 @@ SH
   echo "[$V2_PROFILE] codegen: C amd64 static V3 (${V2_V3_FLAGS[*]})"
   compile_probe "c-v3" c "--cc:$GCC" "${V2_V3_FLAGS[@]}"
   index_symbols "$CG_EXE" "$work/asm/c-v3.syms"
-  objdump -d -Mintel --no-show-raw-insn "$CG_EXE" >"$work/asm/c-v3-full.s"
-  grep -m1 -E 'vcvtph2ps[ \t]+ymm' "$work/asm/c-v3-full.s" >/dev/null
-  grep -m1 -E 'vcvtps2ph.*ymm' "$work/asm/c-v3-full.s" >/dev/null
+
+  # Under static V3 (where -march=x86-64-v3 enables FMA), dotOrdered MUST STILL have
+  # zero FMA across its entire transitive call graph and keep non-fused vmulss.
+  verify_callgraph_no_fma_and_mulss "$CG_EXE" "$work/asm/c-v3.syms" '^cgDotOrdered_' "$work/asm/c-v3-dot-ordered"
+  echo "  C V3 dotOrdered no-FMA: ok (0 FMA across $CALLGRAPH_VISITED reachable callees; vmulss in $CALLGRAPH_MULSS_SYM)"
+
+  # Check AVX-512 FP16 ops on GCC>=12 via reachable cgHalfOps callees.
   if (( $(gcc -dumpversion | cut -d. -f1) >= 12 )); then
     local hop
     for hop in add sub mul div; do
-      grep -m1 -E "v${hop}ph[ \t]+xmm" "$work/asm/c-v3-full.s" >/dev/null
+      resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3.syms" '^cgHalfOps_' "v${hop}ph[ \t]+xmm" "$work/asm/c-v3-fp16-$hop.s"
     done
   fi
   # max128 wrapper must still stay within 128-bit xmm (not leak ymm).
   resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3.syms" '^cgFindMax128_' 'v?pmovmskb[ \t]+[^,]*,xmm' "$work/asm/c-v3-max128.s"
-  echo "  C V3 F16C/FP16 & max128 ceiling ($RESOLVED_SYM): ok"
+  echo "  C V3 FP16 & max128 ceiling ($RESOLVED_SYM): ok"
   if v2_host_supports_v3; then
     "$CG_EXE" >/dev/null
     echo "  C V3 host execution  : ok"
+  fi
+
+  # 3b. Dedicated minimal static-only F16C Pack conversion client (NEVER imports/calls
+  #     dynamic fromHalfBitsInto/toHalfBitsInto slices). Verifies vcvtph2ps/vcvtps2ph
+  #     strictly inside functions reachable from cgStaticFromHalf / cgStaticToHalf.
+  local static_f16c_nim="$work/v2_static_f16c_probe.nim"
+  cat >"$static_f16c_nim" <<'NIM'
+import std/[assertions, syncio]
+import simdfony/packs
+import simdfony/half
+
+proc cgStaticFromHalf*(src: Pack[8, uint16]): Pack[8, float32] {.noinline.} =
+  fromHalfBits(src)
+
+proc cgStaticToHalf*(src: Pack[8, float32]): Pack[8, uint16] {.noinline.} =
+  toHalfBits(src)
+
+proc main() =
+  var f = default(array[8, float32])
+  for i in 0 ..< 8:
+    f[i] = float32(i + 1)
+  let fp = load(F32x8, f, 0)
+  let hp = cgStaticToHalf(fp)
+  let back = cgStaticFromHalf(hp)
+  assert back[0] == 1'f32 and back[7] == 8'f32
+  echo "static f16c ok"
+
+main()
+NIM
+  local orig_probe="$probe_nim"
+  probe_nim="$static_f16c_nim"
+  compile_probe "c-v3-static-f16c" c "--cc:$GCC" "${V2_V3_FLAGS[@]}"
+  probe_nim="$orig_probe"
+  index_symbols "$CG_EXE" "$work/asm/c-v3-static-f16c.syms"
+  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3-static-f16c.syms" '^cgStaticFromHalf_' 'vcvtph2ps[ \t]+ymm' "$work/asm/c-v3-static-fromhalf.s"
+  local from_sym="$RESOLVED_SYM"
+  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3-static-f16c.syms" '^cgStaticToHalf_' 'vcvtps2ph.*ymm' "$work/asm/c-v3-static-tohalf.s"
+  local to_sym="$RESOLVED_SYM"
+  echo "  C V3 static Pack F16C: fromHalf=$from_sym (vcvtph2ps ymm), toHalf=$to_sym (vcvtps2ph ymm)"
+  if v2_host_supports_v3; then
+    "$CG_EXE" >/dev/null
+    echo "  C V3 static F16C exec: ok"
   fi
 
   # 4. Native amd64 static V3 (profile-appropriate flags).

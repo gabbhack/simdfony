@@ -193,27 +193,56 @@ check_profile_flags() {
     classify_and_record "$V2_PROFILE" "$section" "check-plain" "$rc" pass "$V2_LOG" "check (no --fullCheck on PIN) ok"
   fi
 
-  # 4. On NEXT/PATCH-*, verify --fullCheck rejects negative diagnostic test (§3.0).
-  if (( V2_HAS_FULLCHECK )); then
-    if [[ -f tests/reject/ambiguous_empty.nim ]]; then
-      v2_artifact_paths check host native "fullcheck-neg" "ambiguous_empty"
+  # 4. Verify negative diagnostic checks:
+  #    - On NEXT/PATCH-*, confirm --fullCheck rejects ambiguous_empty AND late-pass moveOnlyCopy (=dup).
+  #    - On ALL profiles (PIN and NEXT), confirm real n and c builds reject moveOnlyCopy (=dup).
+  if (( V2_HAS_FULLCHECK )) && [[ -f tests/reject/ambiguous_empty.nim ]]; then
+    v2_artifact_paths check host native "fullcheck-neg" "ambiguous_empty"
+    rm -rf "$V2_CACHE" "$V2_LOG"
+    if v2_run_check "$V2_CACHE" tests/reject/ambiguous_empty.nim >"$V2_LOG" 2>&1 ||
+        grep -Eq 'Usage:|unknown option' "$V2_LOG"; then
+      record "$V2_PROFILE" "$section" "fullCheck-reject" "UNEXPECTED-FAIL" "--fullCheck failed to reject ambiguous_empty"
+    elif grep -Fq "ambiguous call" "$V2_LOG"; then
+      record "$V2_PROFILE" "$section" "fullCheck-reject" "PASS" "--fullCheck rejected ambiguous call"
+    else
+      record "$V2_PROFILE" "$section" "fullCheck-reject" "UNEXPECTED-FAIL" "unexpected diagnostic: $(tail -n 1 "$V2_LOG")"
+    fi
+  fi
+
+  if [[ -f tests/reject/moveOnlyCopy.nim ]]; then
+    if (( V2_HAS_FULLCHECK )); then
+      v2_artifact_paths check host native "fullcheck-neg-dup" "moveOnlyCopy"
       rm -rf "$V2_CACHE" "$V2_LOG"
-      if v2_run_check "$V2_CACHE" tests/reject/ambiguous_empty.nim >"$V2_LOG" 2>&1; then
-        record "$V2_PROFILE" "$section" "fullCheck-reject" "UNEXPECTED-FAIL" "--fullCheck failed to reject ambiguous_empty"
-      elif grep -Fq "ambiguous call" "$V2_LOG"; then
-        record "$V2_PROFILE" "$section" "fullCheck-reject" "PASS" "--fullCheck rejected ambiguous call"
-      else
-        record "$V2_PROFILE" "$section" "fullCheck-reject" "UNEXPECTED-FAIL" "unexpected diagnostic: $(tail -n 1 "$V2_LOG")"
-      fi
-    elif [[ -f tests/moveOnlyBackend.nim ]]; then
-      v2_artifact_paths check host native "fullcheck-neg-copy" "moveOnlyBackend"
-      rm -rf "$V2_CACHE" "$V2_LOG"
-      if v2_run_check "$V2_CACHE" tests/moveOnlyBackend.nim -d:simdfonyTestCopy >"$V2_LOG" 2>&1; then
+      if v2_run_check "$V2_CACHE" tests/reject/moveOnlyCopy.nim >"$V2_LOG" 2>&1 ||
+          grep -Eq 'Usage:|unknown option' "$V2_LOG"; then
         record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "UNEXPECTED-FAIL" "--fullCheck failed to reject =dup"
+      elif grep -Fq "'=dup' is not available" "$V2_LOG"; then
+        record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "PASS" "--fullCheck rejected '=dup' is not available"
       else
-        record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "PASS" "--fullCheck rejected =dup"
+        record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "UNEXPECTED-FAIL" "unexpected diagnostic: $(tail -n 1 "$V2_LOG")"
       fi
     fi
+
+    local b
+    for b in n c; do
+      local cc_label="native"
+      local -a extra=()
+      if [[ $b == c ]]; then
+        cc_label="$(basename "$GCC")"
+        extra+=("--cc:$GCC")
+      fi
+      v2_artifact_paths "$b" amd64 "$cc_label" "build-neg-dup" "moveOnlyCopy"
+      rm -rf "$V2_CACHE" "$V2_EXE" "$V2_LOG"
+      if "$V2_NIMONY" "$b" "${V2_PROFILE_DEFINES[@]}" "${extra[@]}" --silentMake \
+          "--path:$SIMDFONY_SRC" "--nimcache:$V2_CACHE" "-o:$V2_EXE" \
+          tests/reject/moveOnlyCopy.nim >"$V2_LOG" 2>&1; then
+        record "$V2_PROFILE" "$section" "build-reject-dup-$b" "UNEXPECTED-FAIL" "$b build failed to reject =dup"
+      elif grep -Fq "'=dup' is not available" "$V2_LOG"; then
+        record "$V2_PROFILE" "$section" "build-reject-dup-$b" "PASS" "$b build rejected '=dup' is not available"
+      else
+        record "$V2_PROFILE" "$section" "build-reject-dup-$b" "UNEXPECTED-FAIL" "unexpected diagnostic: $(tail -n 1 "$V2_LOG")"
+      fi
+    done
   fi
 
   # 5. Confirm NEXT never requires simdfonyArkhamSse2.
@@ -410,8 +439,11 @@ check_mul3_amd64() {
           record "$V2_PROFILE" "$section" "mul3_simdloop-n-nextpol" "SKIP" "requires SHA-verified NEXT profile"
         fi
       fi
+      # Explicit -d:simdfonyLoopFixed and -d:simdfonyLoopScalar MUST pass on BOTH PIN and NEXT (§3.3).
+      run_case "$section" "mul3_simdloop-n-fixed" n amd64 native "release-fixed" \
+        tests/t0/mul3_simdloop.nim "" pass -d:release -d:simdfonyLoopFixed "${loop_defs[@]}"
       run_case "$section" "mul3_simdloop-n-scalar" n amd64 native "release-scalar" \
-        tests/t0/mul3_simdloop.nim "" "$mul3_expect" -d:release -d:simdfonyLoopScalar "${loop_defs[@]}"
+        tests/t0/mul3_simdloop.nim "" pass -d:release -d:simdfonyLoopScalar "${loop_defs[@]}"
     elif [[ $SIMDFONY_SRC == src ]]; then
       run_case "$section" "mul3_simdloop-n-fixed" n amd64 native "release-fixed" \
         tests/t0/mul3_simdloop.nim "" pass -d:release -d:simdfonyLoopFixed "${loop_defs[@]}"

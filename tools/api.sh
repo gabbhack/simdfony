@@ -88,20 +88,63 @@ END {
 }
 AWK
 
-# Self-test the policy script independently (must reject private leaks, root leaks, missing func, and func->proc).
+# Self-test the policy script independently:
+# Start from a passing baseline fixture matching its own purity list, verify positive
+# control passes, then mutate ONLY one rule per negative test and assert BOTH non-zero
+# exit AND the exact expected diagnostic (with zero unrelated rule failures).
 printf 'sample.foo\n' >"$tmp/p_purity"
-for bad in \
-  'sample.foo proc . (params) .' \
-  'bytes (export simdfony/private/trusted/filter.nim)' \
-  'simdfony (export simdfony/packs.nim)' \
-  'sample.other func . (params) .'
-do
-  echo "$bad" >"$tmp/p_bad"
-  if awk -f "$tmp/v2_policy.awk" "$tmp/p_purity" "$tmp/p_bad" 2>"$tmp/p_err"; then
-    echo "FAIL: V2 API policy failed to reject: $bad" >&2
+cat >"$tmp/p_good" <<'EOF'
+sample.foo func . (params) .
+simdfony (export simdfony/execution.nim)
+simdfony (export simdfony/bytes.nim)
+simdfony (export simdfony/f32.nim)
+EOF
+
+if ! awk -f "$tmp/v2_policy.awk" "$tmp/p_purity" "$tmp/p_good" 2>"$tmp/p_err" || [[ -s "$tmp/p_err" ]]; then
+  echo "FAIL: V2 API policy positive self-test failed:" >&2
+  cat "$tmp/p_err" >&2
+  exit 1
+fi
+
+self_test_reject() {
+  local label=$1 expected=$2 max_lines=$3 fixture=$4
+  if awk -f "$tmp/v2_policy.awk" "$tmp/p_purity" "$fixture" 2>"$tmp/p_err"; then
+    echo "FAIL: V2 API policy self-test '$label' unexpectedly passed" >&2
     exit 1
   fi
-done
+  if ! grep -Fq "$expected" "$tmp/p_err"; then
+    echo "FAIL: V2 API policy self-test '$label' missed expected diagnostic '$expected':" >&2
+    cat "$tmp/p_err" >&2
+    exit 1
+  fi
+  local got_lines
+  got_lines=$(wc -l < "$tmp/p_err")
+  if (( got_lines > max_lines )); then
+    echo "FAIL: V2 API policy self-test '$label' emitted unexpected extra errors ($got_lines > $max_lines):" >&2
+    cat "$tmp/p_err" >&2
+    exit 1
+  fi
+}
+
+# 1. private-reexport: valid baseline + 1 private re-export
+{ cat "$tmp/p_good"; echo 'bytes (export simdfony/private/trusted/filter.nim)'; } >"$tmp/p_priv"
+self_test_reject "private-reexport" "Unexpected private re-export:" 1 "$tmp/p_priv"
+
+# 2. root-leak: valid baseline + 1 unexpected root simdfony re-export
+{ cat "$tmp/p_good"; echo 'simdfony (export simdfony/packs.nim)'; } >"$tmp/p_root"
+self_test_reject "root-leak" "Unexpected root simdfony re-export:" 1 "$tmp/p_root"
+
+# 3. missing-pure-func: valid baseline minus the required pure func
+grep -Fv 'sample.foo func' "$tmp/p_good" >"$tmp/p_missing"
+self_test_reject "missing-pure-func" "FAIL: missing required pure func from api_purity.txt: sample.foo" 1 "$tmp/p_missing"
+
+# 4. func-to-proc: valid baseline with required func weakened to proc
+sed 's/^sample\.foo func /sample.foo proc /' "$tmp/p_good" >"$tmp/p_weaken"
+self_test_reject "func-to-proc" "FAIL: func->proc weakening against api_purity.txt: sample.foo" 2 "$tmp/p_weaken"
+
+# 5. public-proc-disallowed: valid baseline + 1 extra public proc not in purity list
+{ cat "$tmp/p_good"; echo 'sample.extra proc . (params) .'; } >"$tmp/p_proc"
+self_test_reject "public-proc-disallowed" "FAIL: unexpected public proc (func->proc weakening): sample.extra" 1 "$tmp/p_proc"
 
 collect_profile() {
   local label=$1

@@ -34,6 +34,15 @@ type
     litToken*: NifCursor  ## Valid for mnLiteralF32 (original SufX cursor)
     lhs*, rhs*: int       ## Child indices into MapSpec.nodes
 
+  StyleCheckKind* = enum
+    scRequireIgnoreStyle  ## Fail if client module does NOT enable ignoreStyle
+    scForbidIgnoreStyle   ## Fail if client module DOES enable ignoreStyle
+
+  StyleCheck* = object
+    kind*: StyleCheckKind
+    msg*: string
+    info*: LineInfo
+
   MapSpec* = object
     routineKind*: NimonyStmt   ## FuncS or ProcS
     name*: NifCursor
@@ -52,6 +61,7 @@ type
     distinctReadSpans*: int
     hasWith*: bool
     withName*: NifCursor
+    styleChecks*: seq[StyleCheck]
 
   MapParseResult* = object
     ok*: bool
@@ -71,9 +81,23 @@ proc childAt(n: NifCursor; i: int): NifCursor =
 proc named(n: NifCursor; name: string): bool =
   n.kind == Ident and n.identText == name
 
+proc normalizeStyleIdent*(s: string): string =
+  ## Exact Nimony ignoreStyle identifier rule (identstyle.nim): preserves s[0],
+  ## lowercases ASCII uppercase in s[1..^1], and strips underscores.
+  result = newStringOfCap(s.len)
+  if s.len == 0: return
+  result.add s[0]
+  for i in 1 ..< s.len:
+    let ch = s[i]
+    if ch == '_': continue
+    if ch >= 'A' and ch <= 'Z':
+      result.add chr(ord(ch) + (ord('a') - ord('A')))
+    else:
+      result.add ch
+
 proc normalizeIdent*(s: string): string =
-  ## Conservative style-insensitive normalization (ASCII lowercase + strip `_`)
-  ## so generated locals never shadow user parameters under ignoreStyle.
+  ## Conservative full style-insensitive normalization (ASCII lowercase all chars
+  ## + strip `_`) for generated internal locals so they never shadow user names.
   result = newStringOfCap(s.len)
   for ch in s:
     if ch == '_': continue
@@ -81,6 +105,9 @@ proc normalizeIdent*(s: string): string =
       result.add chr(ord(ch) + (ord('a') - ord('A')))
     else:
       result.add ch
+
+proc sameStyleIdent*(a, b: string): bool =
+  normalizeStyleIdent(a) == normalizeStyleIdent(b)
 
 proc namedStyleInsensitive*(n: NifCursor; name: string): bool =
   n.kind == Ident and normalizeIdent(n.identText) == normalizeIdent(name)
@@ -90,6 +117,13 @@ proc hasParamNamed*(spec: MapSpec; name: string): bool =
     if not p.isDiscard and p.name.named(name): return true
   false
 
+proc hasParamStyle*(spec: MapSpec; name: string): bool =
+  let norm = normalizeStyleIdent(name)
+  for p in spec.params:
+    if not p.isDiscard and normalizeStyleIdent(p.name.identText) == norm:
+      return true
+  false
+
 proc hasParamStyleInsensitive*(spec: MapSpec; name: string): bool =
   let norm = normalizeIdent(name)
   for p in spec.params:
@@ -97,11 +131,29 @@ proc hasParamStyleInsensitive*(spec: MapSpec; name: string): bool =
       return true
   false
 
-proc findParamIndex(spec: MapSpec; name: string): int =
+proc findParamExact(spec: MapSpec; name: string): int =
   for i in 0 ..< spec.params.len:
     if not spec.params[i].isDiscard and spec.params[i].name.named(name):
       return i
   -1
+
+proc findParamStyle(spec: MapSpec; name: string): int =
+  let norm = normalizeStyleIdent(name)
+  for i in 0 ..< spec.params.len:
+    if not spec.params[i].isDiscard and normalizeStyleIdent(spec.params[i].name.identText) == norm:
+      return i
+  -1
+
+proc addStyleCheck(spec: var MapSpec; kind: StyleCheckKind; msg: string; info: LineInfo) =
+  spec.styleChecks.add StyleCheck(kind: kind, msg: msg, info: info)
+
+proc matchIdent(spec: var MapSpec; n: NifCursor; target, errMsg: string): bool =
+  if n.kind != Ident: return false
+  if n.identText == target: return true
+  if sameStyleIdent(n.identText, target):
+    spec.addStyleCheck(scRequireIgnoreStyle, errMsg, n.info)
+    return true
+  false
 
 proc typeHead(n: NifCursor): NifCursor =
   case n.exprKind
@@ -158,11 +210,20 @@ proc parseExprNode(spec: var MapSpec; n: NifCursor; idxName: string;
       errMsg = "loop index cannot be used as an expression value"
       errAt = n
       return -1
-    let pid = spec.findParamIndex(n.identText)
+    var pid = spec.findParamExact(n.identText)
     if pid < 0:
-      errMsg = "unknown identifier '" & n.identText & "' (only parameters and 'f32 literals are allowed)"
-      errAt = n
-      return -1
+      if sameStyleIdent(n.identText, idxName):
+        errMsg = "loop index cannot be used as an expression value"
+        errAt = n
+        return -1
+      pid = spec.findParamStyle(n.identText)
+      if pid < 0:
+        errMsg = "unknown identifier '" & n.identText & "' (only parameters and 'f32 literals are allowed)"
+        errAt = n
+        return -1
+      spec.addStyleCheck(scRequireIgnoreStyle,
+        "unknown identifier '" & n.identText & "' (only parameters and 'f32 literals are allowed)",
+        n.info)
     if spec.params[pid].role != prScalar:
       errMsg = "span parameter '" & n.identText & "' must be indexed as " & n.identText & "[" & idxName & "]"
       errAt = n
@@ -183,12 +244,16 @@ proc parseExprNode(spec: var MapSpec; n: NifCursor; idxName: string;
       errMsg = "only span parameters may be indexed"
       errAt = base
       return -1
-    let pid = spec.findParamIndex(base.identText)
+    var pid = spec.findParamExact(base.identText)
+    if pid < 0:
+      pid = spec.findParamStyle(base.identText)
+      if pid >= 0:
+        spec.addStyleCheck(scRequireIgnoreStyle, "only span parameters may be indexed", base.info)
     if pid < 0 or spec.params[pid].role == prScalar:
       errMsg = "only span parameters may be indexed"
       errAt = base
       return -1
-    if not sub.named(idxName):
+    if not spec.matchIdent(sub, idxName, "only current index access [" & idxName & "] is supported"):
       errMsg = "only current index access [" & idxName & "] is supported"
       errAt = sub
       return -1
@@ -291,8 +356,12 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
     return parseFail("additional routine pragmas are not supported", r.pragmas)
   if r.name.kind != Ident or r.name.named("_"):
     return parseFail("expected a named func or proc", r.name)
-  if spec.hasWith and spec.withName.identText == r.name.identText:
-    return parseFail("simdLoopWith name must differ from routine name", spec.withName)
+  if spec.hasWith:
+    if spec.withName.identText == r.name.identText:
+      return parseFail("simdLoopWith name must differ from routine name", spec.withName)
+    elif sameStyleIdent(spec.withName.identText, r.name.identText):
+      spec.addStyleCheck(scForbidIgnoreStyle,
+        "simdLoopWith name must differ from routine name", spec.withName.info)
   if r.typevars.kind != DotToken:
     return parseFail("generic routines are not supported", r.typevars)
   if r.pattern.kind != DotToken:
@@ -319,13 +388,25 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
     if param.typ.typeKind == VarargsT or param.typ.typeHead.named("varargs"):
       return parseFail("varargs parameters are not supported", p)
     let isDisc = param.name.named("_")
-    if not isDisc and spec.hasParamNamed(param.name.identText):
-      return parseFail("duplicate parameter name '" & param.name.identText & "'", param.name)
-    if not isDisc and spec.hasWith and param.name.named(spec.withName.identText):
-      return parseFail("parameter name cannot shadow simdLoopWith name", param.name)
-    if not isDisc and spec.hasWith and normalizeIdent(param.name.identText) == "exec":
-      return parseFail("parameter name '" & param.name.identText &
-        "' conflicts with simdLoopWith 'exec' parameter", param.name)
+    if not isDisc:
+      if spec.hasParamNamed(param.name.identText):
+        return parseFail("duplicate parameter name '" & param.name.identText & "'", param.name)
+      elif spec.hasParamStyle(param.name.identText):
+        spec.addStyleCheck(scForbidIgnoreStyle,
+          "duplicate parameter name '" & param.name.identText & "'", param.name.info)
+      if spec.hasWith:
+        if param.name.named(spec.withName.identText):
+          return parseFail("parameter name cannot shadow simdLoopWith name", param.name)
+        elif sameStyleIdent(param.name.identText, spec.withName.identText):
+          spec.addStyleCheck(scForbidIgnoreStyle,
+            "parameter name cannot shadow simdLoopWith name", param.name.info)
+        if param.name.named("exec"):
+          return parseFail("parameter name '" & param.name.identText &
+            "' conflicts with simdLoopWith 'exec' parameter", param.name)
+        elif sameStyleIdent(param.name.identText, "exec"):
+          spec.addStyleCheck(scForbidIgnoreStyle,
+            "parameter name '" & param.name.identText &
+            "' conflicts with simdLoopWith 'exec' parameter", param.name.info)
 
     if paramIndex == 0:
       if isDisc:
@@ -371,7 +452,8 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
     return parseFail("expected range 0 ..< " & dstName & ".len", it)
   let last = it.childAt(2)
   if last.exprKind != DotX or not last.arity(2) or
-      not last.firstChild.named(dstName) or not last.childAt(1).named("len"):
+      not spec.matchIdent(last.firstChild, dstName, "expected range 0 ..< " & dstName & ".len") or
+      not spec.matchIdent(last.childAt(1), "len", "expected range 0 ..< " & dstName & ".len"):
     return parseFail("expected range 0 ..< " & dstName & ".len", it)
 
   if loop.vars.otherKind != UnpackflatU or not loop.vars.arity(1) or
@@ -384,6 +466,9 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
   let idxName = spec.indexName.identText
   if spec.hasParamNamed(idxName):
     return parseFail("loop index cannot shadow a parameter", spec.indexName)
+  elif spec.hasParamStyle(idxName):
+    spec.addStyleCheck(scForbidIgnoreStyle,
+      "loop index cannot shadow a parameter", spec.indexName.info)
 
   var asgnNode = default(NifCursor)
   if not onlyStatementStrict(loop.body, AsgnS,
@@ -395,7 +480,8 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
     return parseFail("expected one assignment", asgnNode)
   let lhs = asgnNode.firstChild
   if lhs.exprKind != AtX or not lhs.arity(2) or
-      not lhs.firstChild.named(dstName) or not lhs.childAt(1).named(idxName):
+      not spec.matchIdent(lhs.firstChild, dstName, "write only to " & dstName & "[" & idxName & "]") or
+      not spec.matchIdent(lhs.childAt(1), idxName, "write only to " & dstName & "[" & idxName & "]"):
     return parseFail("write only to " & dstName & "[" & idxName & "]", lhs)
 
   let rhs = asgnNode.childAt(1)

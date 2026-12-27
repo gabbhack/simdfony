@@ -51,7 +51,7 @@ NIM
   echo "PASS [$backend] ordinary import did NOT build plugin executable"
 done
 
-echo "=== 2. Negative Compile-Time Rejection Tests (33 cases) ==="
+echo "=== 2. Negative Compile-Time Rejection Tests (38 cases) ==="
 rm -rf "$CACHE_ROOT/reject.cache"
 check_reject() {
   local file=$1 expect=$2 base
@@ -100,9 +100,14 @@ check_reject tests/t6/reject/badOp.nim               "simdLoop: only +, -, *, / 
 check_reject tests/t6/reject/unaryPlus.nim           "simdLoop: only unary '-' operator is supported"
 check_reject tests/t6/reject/withSameName.nim        "simdLoop: simdLoopWith name must differ from routine name"
 check_reject tests/t6/reject/withExecParam.nim       "simdLoop: parameter name 'exec' conflicts with simdLoopWith 'exec' parameter"
+check_reject tests/t6/reject/ignoreStyleIndexShadow.nim  "simdLoop: loop index cannot shadow a parameter"
+check_reject tests/t6/reject/ignoreStyleDupParam.nim     "simdLoop: duplicate parameter name 'gain_val'"
+check_reject tests/t6/reject/ignoreStyleWithSameName.nim "simdLoop: simdLoopWith name must differ from routine name"
+check_reject tests/t6/reject/strictModeStyleMismatch.nim "simdLoop: unknown identifier 'gain_val'"
+check_reject tests/t6/reject/ignoreStyleFirstCharCase.nim "simdLoop: unknown identifier 'GainVal'"
 check_reject tests/t6/reject/noReexportExecution.nim "undeclared identifier: autoSelect"
 check_reject tests/t6/reject/noReexportPack.nim      "undeclared identifier: Pack"
-echo "PASS: all 33 compile-time rejection tests matched expected diagnostics"
+echo "PASS: all 38 compile-time rejection tests matched expected diagnostics"
 
 echo "=== 3. Incompatible Flag, PIN Policy Safety, & Native Budget Rejection Tests ==="
 check_flag_reject() {
@@ -256,17 +261,20 @@ for kname in ("affine", "blend", "tripleMinus"):
   targets = wrapper_targets(kname)
   assert len(targets) >= 1, f"{backend}/{plan}/{tail}: missing targets for {kname}"
   widths = [kernel_info(t)[0] for t in targets]
-  if plan == "Array" or plan == "Scalar" or (backend == "n" and plan == "Auto"):
+  if plan == "Array" or (backend == "n" and plan == "Auto"):
     # Single indexed body! NO duplicate 1/4/8/16 copies!
     assert len(targets) == 1, f"{backend}/{plan}/{tail}: {kname} expected 1 body, got {len(targets)}"
     w, lanes, full, pstore, load = kernel_info(targets[0])
     assert w is None and lanes and not full, f"{backend}/{plan}/{tail}: {kname} expected indexed body"
+  elif plan == "Scalar":
+    expected_w = [1] if backend == "n" else [None]
+    assert len(targets) == 1 and widths == expected_w, f"{backend}/{plan}/{tail}: {kname} widths={widths}"
   else:
-    # Multi-path fixed blocks
+    # Multi-path fixed blocks (native forced Fixed uses Pack[1]+Pack[4], never unused indexed body)
     if backend == "c":
       assert widths == [None, 4, 8, 16], f"{backend}/{plan}/{tail}: {kname} widths={widths}"
     else:
-      assert widths == [None, 4], f"{backend}/{plan}/{tail}: {kname} widths={widths}"
+      assert widths == [1, 4], f"{backend}/{plan}/{tail}: {kname} widths={widths}"
     # Check unified full-block + tail mechanism on fixed bodies
     for t in targets[1:]:
       w, lanes, full, pstore, load = kernel_info(t)

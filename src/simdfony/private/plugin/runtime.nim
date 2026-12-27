@@ -15,6 +15,9 @@ template requireFloat32*(lane, span: typedesc) {.untyped.} =
   elif not (span is system.openArray[system.float32]):
     {.error: "simdLoop: expected built-in openArray[float32]".}
 
+template failStyleCheck*(msg: static[string]) {.untyped.} =
+  {.error: msg.}
+
 func requireSameSpanLen*(dst, src: openArray[float32]) {.inline.} =
   requireSameLen(system.len(dst), system.len(src))
 

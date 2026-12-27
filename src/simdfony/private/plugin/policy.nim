@@ -67,15 +67,18 @@ const
     when useNextAmd64Policy: useIndexedOnlyFF
     else: useIndexedOnlyTT
 
-  useNativePack1TT* = false
+  useNativePack1TT* = flagNativeBackend and (isScalarPlan or isFixedPlan)
   useNativePack1FF* = flagNativeBackend
-  useNativePack1FT* = flagNativeBackend and (not useNextAmd64Policy)
-  useNativePack1TF* = flagNativeBackend and useNextAmd64Policy
+  useNativePack1FT* = flagNativeBackend and (isScalarPlan or isFixedPlan or (not useNextAmd64Policy))
+  useNativePack1TF* = flagNativeBackend and (isScalarPlan or isFixedPlan or useNextAmd64Policy)
 
-  ## On unpatched NEXT amd64, 3+ distinct read slices use padded tail so no
-  ## broken 3-slice indexed loop is emitted inside fixed-width kernels (§3.3).
+  ## On native backend for 3+ distinct read slices (§3.3), avoid emitting a
+  ## broken 3-slice indexed loop tail under T6b or default `-d:simdfonyLoopFixed`.
   usePaddedTailNormal* = usePaddedTail
-  usePaddedTailNextGuard* = usePaddedTail or useNextAmd64Policy
+  usePaddedTailNextGuard* =
+    usePaddedTail or
+    useNextAmd64Policy or
+    (flagNativeBackend and isFixedPlan and (not flagScalarTail))
 
   wideLoops* = hasMultiX86 and (requestedPlan != lpScalar) and (requestedPlan != lpArray)
   scalableLoops* = flagScalable and (requestedPlan == lpAuto or requestedPlan == lpScalable)

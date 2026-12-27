@@ -1,17 +1,21 @@
 ## Regression tests for `{.feature: "ignoreStyle".}` in simdLoop / simdLoopWith:
-## 1. Style-insensitive parameter, span, and loop-index resolution (`gainVal` <-> `gain_val`,
-##    `dstArr` <-> `dst_arr`, `srcArr` <-> `src_arr`, `idxVal` <-> `idx_val`).
-## 2. Generated internal locals (`simdfonyOff`, `simdfonyPack`, `simdfonyVal`, etc.)
+## 1. Style-insensitive parameter, span, type (`open_array[float_32]`, `float_32`),
+##    and loop-index resolution (`gainVal` <-> `gain_val`, `dstArr` <-> `dst_arr`).
+## 2. Immune to colliding globals (`simdfony_style_probe`, `probe_field`).
+## 3. Generated internal locals (`simdfonyOff`, `simdfonyPack`, `simdfonyVal`, etc.)
 ##    never shadow user parameters like `simdfony_Off` under ignoreStyle.
 {.feature: "ignoreStyle".}
 import simdfony/loops, simdfony/execution, std/[assertions, syncio]
 
-func fillStyle*(dstArr: var openArray[float32]; gainVal: float32) {.simdLoopWith(fillStyleWith).} =
+const simdfony_style_probe* = 1
+const probe_field* = 1
+
+func fillStyle*(dstArr: var open_array[float_32]; gainVal: float_32) {.simdLoopWith(fillStyleWith).} =
   for i in 0 ..< dst_arr.len:
     dst_arr[i] = gain_val
 
-func blendStyle*(dstArr: var openArray[float32]; srcArr: openArray[float32];
-                 gainVal: float32) {.simdLoopWith(blendStyleWith).} =
+func blendStyle*(dstArr: var open_array[float_32]; srcArr: open_array[float_32];
+                 gainVal: float_32) {.simdLoopWith(blendStyleWith).} =
   for idxVal in 0 ..< dst_arr.len:
     dst_arr[idx_val] = src_arr[idx_val] * gain_val + dst_arr[idx_val]
 

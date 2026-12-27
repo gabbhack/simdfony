@@ -51,7 +51,7 @@ NIM
   echo "PASS [$backend] ordinary import did NOT build plugin executable"
 done
 
-echo "=== 2. Negative Compile-Time Rejection Tests (38 cases) ==="
+echo "=== 2. Negative Compile-Time Rejection Tests (41 cases) ==="
 rm -rf "$CACHE_ROOT/reject.cache"
 check_reject() {
   local file=$1 expect=$2 base
@@ -104,10 +104,13 @@ check_reject tests/t6/reject/ignoreStyleIndexShadow.nim  "simdLoop: loop index c
 check_reject tests/t6/reject/ignoreStyleDupParam.nim     "simdLoop: duplicate parameter name 'gain_val'"
 check_reject tests/t6/reject/ignoreStyleWithSameName.nim "simdLoop: simdLoopWith name must differ from routine name"
 check_reject tests/t6/reject/strictModeStyleMismatch.nim "simdLoop: unknown identifier 'gain_val'"
+check_reject tests/t6/reject/strictModeStyleProbeSpoof.nim "simdLoop: unknown identifier 'gain_val'"
+check_reject tests/t6/reject/strictModeOpenArrayStyle.nim "simdLoop: first argument must be var openArray[float32]"
+check_reject tests/t6/reject/strictModeFloat32Style.nim "simdLoop: expected float32 or openArray[float32] input"
 check_reject tests/t6/reject/ignoreStyleFirstCharCase.nim "simdLoop: unknown identifier 'GainVal'"
 check_reject tests/t6/reject/noReexportExecution.nim "undeclared identifier: autoSelect"
 check_reject tests/t6/reject/noReexportPack.nim      "undeclared identifier: Pack"
-echo "PASS: all 38 compile-time rejection tests matched expected diagnostics"
+echo "PASS: all 41 compile-time rejection tests matched expected diagnostics"
 
 echo "=== 3. Incompatible Flag, PIN Policy Safety, & Native Budget Rejection Tests ==="
 check_flag_reject() {

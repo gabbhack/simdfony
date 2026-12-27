@@ -164,9 +164,28 @@ proc typeHead(n: NifCursor): NifCursor =
   else: discard
   n
 
-proc isFloat32OpenArray(typ: NifCursor): bool =
-  typ.typeKind == AtT and typ.arity(2) and typ.firstChild.named("openArray") and
-    typ.childAt(1).named("float32")
+proc isFloat32ScalarType(spec: var MapSpec; typ: NifCursor): bool =
+  if typ.kind != Ident: return false
+  if typ.identText == "float32": return true
+  if sameStyleIdent(typ.identText, "float32"):
+    spec.addStyleCheck(scRequireIgnoreStyle,
+      "expected float32 or openArray[float32] input", typ.info)
+    return true
+  false
+
+proc isFloat32OpenArray(spec: var MapSpec; typ: NifCursor; errMsg: string): bool =
+  if typ.typeKind != AtT or not typ.arity(2): return false
+  let outer = typ.firstChild
+  let elem = typ.childAt(1)
+  if outer.kind != Ident or elem.kind != Ident: return false
+  if not sameStyleIdent(outer.identText, "openArray") or
+      not sameStyleIdent(elem.identText, "float32"):
+    return false
+  if outer.identText != "openArray":
+    spec.addStyleCheck(scRequireIgnoreStyle, errMsg, outer.info)
+  if elem.identText != "float32":
+    spec.addStyleCheck(scRequireIgnoreStyle, errMsg, elem.info)
+  true
 
 proc parseFail(msg: string; at: NifCursor): MapParseResult =
   MapParseResult(ok: false, errMsg: msg, errAt: at)
@@ -412,20 +431,20 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
       if isDisc:
         return parseFail("expected a named span", param.name)
       if param.typ.typeKind != MutT or not param.typ.arity(1) or
-          not isFloat32OpenArray(param.typ.firstChild):
+          not spec.isFloat32OpenArray(param.typ.firstChild, "first argument must be var openArray[float32]"):
         return parseFail("first argument must be var openArray[float32]", param.typ)
       spec.params.add MapParam(
         role: prDst, name: param.name, typ: param.typ, node: p,
         info: p.info, isDiscard: false)
     else:
-      if isFloat32OpenArray(param.typ):
+      if spec.isFloat32OpenArray(param.typ, "expected float32 or openArray[float32] input"):
         if isDisc:
           return parseFail("expected a named input span", param.name)
         spec.params.add MapParam(
           role: prInput, name: param.name, typ: param.typ, node: p,
           info: p.info, isDiscard: false)
         inc spec.inputCount
-      elif param.typ.named("float32"):
+      elif spec.isFloat32ScalarType(param.typ):
         spec.params.add MapParam(
           role: prScalar, name: param.name, typ: param.typ, node: p,
           info: p.info, isDiscard: isDisc)

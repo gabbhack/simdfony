@@ -521,25 +521,43 @@ proc emitOneKernelChoice(t: var NifBuilder; spec: MapSpec; sym: SymId;
 
 proc emitStyleChecks(t: var NifBuilder; spec: MapSpec) =
   ## Enforces client-module ignoreStyle rules at sem time without relying on
-  ## host flags: a local `const simdfonyStyleProbe` is visible as
-  ## `simdfony_style_probe` iff the consuming module enabled ignoreStyle.
+  ## host flags or any spoofable global name: declares a freshly genSym'd local
+  ## object tag type inside a local block and probes whether
+  ## `simdfony_style_probe` has that exact private tag type via `compiles(...)`.
+  ## No user-defined global const/var/proc/type can ever possess `<tagSym>`.
   if spec.styleChecks.len == 0: return
   let info = spec.info
+  let tagSym = genSym()
   t.withTree BlockS, info:
     t.addEmptyNode()
     t.withTree StmtsS, info:
+      t.withTree TypeS, info:
+        t.addSymDef tagSym, info
+        t.addEmptyNode3()
+        t.withTree ObjectT, info:
+          t.addEmptyNode()
       t.withTree ConstS, info:
         t.addIdent "simdfonyStyleProbe"
         t.addEmptyNode3()
-        t.addIntLit 0
+        t.withTree CallX, info:
+          t.bindSym "default"
+          t.addSymUse tagSym, info
       for sc in spec.styleChecks:
+        let vSym = genSym()
         t.withTree WhenS, sc.info:
           case sc.kind
           of scForbidIgnoreStyle:
             t.withTree ElifU, sc.info:
               t.withTree CallX, sc.info:
-                t.bindSym "declared"
-                t.addIdent "simdfony_style_probe"
+                t.bindSym "compiles"
+                t.withTree BlockS, sc.info:
+                  t.addEmptyNode()
+                  t.withTree StmtsS, sc.info:
+                    t.withTree LetS, sc.info:
+                      t.addSymDef vSym, sc.info
+                      t.addEmptyNode2()
+                      t.addSymUse tagSym, sc.info
+                      t.addIdent "simdfony_style_probe"
               t.withTree StmtsS, sc.info:
                 t.withTree CallS, sc.info:
                   t.bindSym "failStyleCheck"
@@ -547,8 +565,15 @@ proc emitStyleChecks(t: var NifBuilder; spec: MapSpec) =
           of scRequireIgnoreStyle:
             t.withTree ElifU, sc.info:
               t.withTree CallX, sc.info:
-                t.bindSym "declared"
-                t.addIdent "simdfony_style_probe"
+                t.bindSym "compiles"
+                t.withTree BlockS, sc.info:
+                  t.addEmptyNode()
+                  t.withTree StmtsS, sc.info:
+                    t.withTree LetS, sc.info:
+                      t.addSymDef vSym, sc.info
+                      t.addEmptyNode2()
+                      t.addSymUse tagSym, sc.info
+                      t.addIdent "simdfony_style_probe"
               t.withTree StmtsS, sc.info:
                 discard
             t.withTree ElseU, sc.info:

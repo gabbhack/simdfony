@@ -11,7 +11,7 @@ ulimit -c 0
 NIMONY=${NIMONY:-nimony}
 SRC_DIR=${SRC_DIR:-src}
 ROOT=$PWD
-OUT_ROOT="$ROOT/build/v2-mutations"
+OUT_ROOT="${V2_MUTATIONS_OUT:-$ROOT/build/v2-mutations}"
 mkdir -p "$OUT_ROOT"
 tmp=$(mktemp -d "$OUT_ROOT/run.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
@@ -22,33 +22,82 @@ copy_tree() {
   cp -R "$SRC_DIR" tests tools "$dir/"
 }
 
+exec_bin() {
+  local secs=$1 bin=$2
+  if [[ -n ${SIMDFONY_MUTATIONS_RUNNER:-} ]]; then
+    local -a runner_cmd
+    read -r -a runner_cmd <<< "$SIMDFONY_MUTATIONS_RUNNER"
+    timeout "$secs" "${runner_cmd[@]}" "$bin"
+  else
+    timeout "$secs" "$bin"
+  fi
+}
+
 run_nim() {
   local backend=$1 test_path=$2
   shift 2
   local tag
   tag=$(basename "$test_path" .nim)
+  local -a extra_cc=()
+  if [[ $backend == c && -n ${SIMDFONY_MUTATIONS_CC:-} ]]; then
+    extra_cc=(--cc:"$SIMDFONY_MUTATIONS_CC" --linker:"$SIMDFONY_MUTATIONS_CC")
+  fi
   "$NIMONY" "$backend" -d:release --path:"$SRC_DIR" --silentMake \
+    "${extra_cc[@]}" \
     --nimcache:"$PWD/build/${tag}-${backend}.cache" \
     -o:"$PWD/build/${tag}-${backend}" "$@" "$test_path" &&
-    timeout 60 "$PWD/build/${tag}-${backend}"
+    exec_bin 60 "$PWD/build/${tag}-${backend}"
 }
 
 run_filter_model() {
-  cat > "$PWD/build/model-cc" <<SH
+  cat > "$PWD/build/model-cc" <<SH &&
 #!/bin/sh
 exec gcc -include "$PWD/tests/filter_elf/model.h" "\$@"
 SH
-  chmod +x "$PWD/build/model-cc"
+  chmod +x "$PWD/build/model-cc" &&
   "$NIMONY" c -d:release -d:simdfonyFilterModel --path:"$SRC_DIR" --silentMake \
     --cc:"$PWD/build/model-cc" --nimcache:"$PWD/build/t4a-model.cache" \
     -o:"$PWD/build/t4a-model" tests/t4a_filter.nim &&
-    timeout 60 "$PWD/build/t4a-model"
+  timeout 60 "$PWD/build/t4a-model"
+}
+
+run_filter_vbmi2_ge_check() {
+  # Verify both runtime execution (kills mutant on VBMI2 CPUs) AND emitted
+  # AVX-512BW compare predicate in sf_keep_ge (kills mutant even on non-VBMI2
+  # hosts such as Haswell/Skylake where runtime takes the scalar path).
+  local bin="$PWD/build/t4a_filter-vbmi2"
+  local -a extra_cc=()
+  if [[ -n ${SIMDFONY_MUTATIONS_CC:-} ]]; then
+    extra_cc=(--cc:"$SIMDFONY_MUTATIONS_CC" --linker:"$SIMDFONY_MUTATIONS_CC")
+  fi
+  "$NIMONY" c -d:release --path:"$SRC_DIR" --silentMake \
+    "${extra_cc[@]}" \
+    --nimcache:"$PWD/build/t4a_filter-vbmi2.cache" \
+    -o:"$bin" tests/t4a_filter.nim &&
+  exec_bin 60 "$bin" &&
+  objdump -d -Mintel --no-show-raw-insn "$bin" > "$PWD/build/t4a_filter-vbmi2.s" &&
+  awk '
+    /^[0-9a-f]+ <sf_keep_ge(\.[^>]*)?>:/ { in_fn = 1; found = 1; next }
+    /^[0-9a-f]+ <[^>]+>:/ { in_fn = 0 }
+    in_fn && $2 ~ /^(vpcmpnltub|vpcmpleub)$/ && $3 ~ /zmm/ { ge_ok = 1 }
+    in_fn && $2 == "vpcmpub" && $3 ~ /zmm.*,(0x)?[25]$/ { ge_ok = 1 }
+    in_fn && $2 ~ /^(vpcmpnleub|vpcmpltub)$/ && $3 ~ /zmm/ { gt_bad = 1 }
+    END {
+      if (!found) { print "Missing sf_keep_ge symbol"; exit 1 }
+      if (gt_bad || !ge_ok) { print "Wrong VBMI2 byteGe predicate in sf_keep_ge"; exit 1 }
+      print "VBMI2 sf_keep_ge predicate ok"
+    }
+  ' "$PWD/build/t4a_filter-vbmi2.s"
 }
 
 run_false_tail_vec_check() {
   # Compile a tiny dotFast client via C and check that the AVX2 hot loop (not only
   # an unreachable/remainder epilogue) performs ymm multiply-accumulate inside its loop.
-  cat > "$PWD/build/dot_check.nim" <<'NIM'
+  local -a extra_cc=()
+  if [[ -n ${SIMDFONY_MUTATIONS_CC:-} ]]; then
+    extra_cc=(--cc:"$SIMDFONY_MUTATIONS_CC" --linker:"$SIMDFONY_MUTATIONS_CC")
+  fi
+  cat > "$PWD/build/dot_check.nim" <<'NIM' &&
 import std/[assertions, syncio]
 import simdfony
 proc runDot(x, y: openArray[float32]): float32 {.noinline.} =
@@ -62,10 +111,11 @@ if r <= 0'f32: failedAssertImpl("bad dot")
 echo r
 NIM
   "$NIMONY" c -d:release --path:"$SRC_DIR" --silentMake \
+    "${extra_cc[@]}" \
     --nimcache:"$PWD/build/dot_check.cache" -o:"$PWD/build/dot_check" \
-    "$PWD/build/dot_check.nim"
-  timeout 30 "$PWD/build/dot_check"
-  objdump -d -Mintel --no-show-raw-insn "$PWD/build/dot_check" > "$PWD/build/dot_check.s"
+    "$PWD/build/dot_check.nim" &&
+  exec_bin 30 "$PWD/build/dot_check" &&
+  objdump -d -Mintel --no-show-raw-insn "$PWD/build/dot_check" > "$PWD/build/dot_check.s" &&
   awk '
     /^[0-9a-f]+ <sf_dot_avx2(\.[^>]*)?>:/ { in_fn = 1; found = 1; next }
     /^[0-9a-f]+ <[^>]+>:/ { in_fn = 0 }
@@ -85,27 +135,30 @@ NIM
   ' "$PWD/build/dot_check.s"
 }
 
+run_control_step() {
+  local label=$1
+  shift
+  if ! (cd "$tmp/control" && "$@" >"$tmp/control.log" 2>&1); then
+    echo "FAIL: unmutated control failed on: $label" >&2
+    tail -40 "$tmp/control.log" >&2
+    exit 1
+  fi
+}
+
 echo "=== 0. Control run (unmutated disposable copy) ==="
 copy_tree control
-(
-  cd "$tmp/control"
-  run_nim c tests/byteScans.nim
-  run_nim n tests/byteScans.nim
-  run_nim n tests/byteMasks.nim
-  run_nim n tests/t5_blocks.nim
-  run_nim n tests/t4a_filter.nim
-  run_nim c tests/t4a_filter.nim
-  run_nim n tests/t2_plans.nim
-  run_nim c tests/t2_plans.nim
-  run_nim n tests/t4b_f32.nim
-  run_nim n tests/t6/loops_bindings.nim
-  run_filter_model
-  run_false_tail_vec_check
-) >"$tmp/control.log" 2>&1 || {
-  echo "FAIL: unmutated control failed!" >&2
-  tail -40 "$tmp/control.log" >&2
-  exit 1
-}
+run_control_step "c tests/byteScans.nim" run_nim c tests/byteScans.nim
+run_control_step "n tests/byteScans.nim" run_nim n tests/byteScans.nim
+run_control_step "n tests/byteMasks.nim" run_nim n tests/byteMasks.nim
+run_control_step "n tests/t5_blocks.nim" run_nim n tests/t5_blocks.nim
+run_control_step "n tests/t4a_filter.nim" run_nim n tests/t4a_filter.nim
+run_control_step "c tests/t4a_filter.nim (VBMI2 byteGe)" run_filter_vbmi2_ge_check
+run_control_step "n tests/t2_plans.nim" run_nim n tests/t2_plans.nim
+run_control_step "c tests/t2_plans.nim" run_nim c tests/t2_plans.nim
+run_control_step "n tests/t4b_f32.nim" run_nim n tests/t4b_f32.nim
+run_control_step "n tests/t6/loops_bindings.nim" run_nim n tests/t6/loops_bindings.nim
+run_control_step "filter model" run_filter_model
+run_control_step "false-tail vectorization check" run_false_tail_vec_check
 echo "Control passed (all target suites green on unmutated copy)"
 
 total=0
@@ -141,7 +194,7 @@ mutate() {
       tail -25 "$log" >&2
       exit 5
     fi
-    printf "KILLED [%2d/14] %-24s -> %s\n" "$id" "$name" \
+    printf "KILLED [%-3s] %-24s -> %s\n" "$id" "$name" \
       "$(grep -Em1 "$expect_regex" "$log" | cut -c1-120)"
   )
   killed=$((killed + 1))
@@ -191,11 +244,18 @@ mutate 7 filterStridePlus2 "$p/filterloops.nim" \
   'cannot prove loop invariant|Assertion Failure|mismatch' \
   run_nim n tests/t4a_filter.nim
 
-# 8. Replacing >= with > (byteGe)
-mutate 8 filterGeToGt "$p/trusted/filter.h" \
-  's/SF_DEFINE_KEEP(sf_keep_ge, 5, >=)/SF_DEFINE_KEEP(sf_keep_ge, 6, >)/' \
+# 8a. Replacing >= with > (byteGe) in portable scalar filter path (CPU-independent)
+mutate 8a filterGeToGtScalar "$p/filterloops.nim" \
+  's/else: system\.`<=`(k, v)/else: system.`<`(k, v)/' \
   'Assertion Failure|mismatch' \
-  run_nim c tests/t4a_filter.nim
+  run_nim n tests/t4a_filter.nim
+
+# 8b. Replacing >= with > (byteGe) in AVX-512 VBMI2 kernel (killed at runtime on VBMI2 CPUs
+#     AND via sf_keep_ge opcode verification on non-VBMI2 CPUs)
+mutate 8b filterGeToGtVbmi2 "$p/trusted/filter.h" \
+  's/SF_DEFINE_KEEP(sf_keep_ge, 5, >=)/SF_DEFINE_KEEP(sf_keep_ge, 6, >)/' \
+  'Assertion Failure|mismatch|Wrong VBMI2 byteGe predicate in sf_keep_ge' \
+  run_filter_vbmi2_ge_check
 
 # 9. Allowing VBMI2 based on AVX-512BW alone (without VBMI2 bit)
 mutate 9 vbmi2OnBwAlone "$p/trusted/probe.h" \

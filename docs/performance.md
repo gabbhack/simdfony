@@ -1,4 +1,11 @@
-# Kernel policy: one x86-64 host
+# Kernel policy: one x86-64 host (Historical Pre-V2 Report)
+
+> **Historical measurement report (pre-V2 commit `797c04b`, reference branch `015c8fc`):**
+> The commands (`tools/profile.sh`) and API names (`simdKeepIf`, `removeByte` V1)
+> below describe commit `797c04b` and are retained as historical justification
+> referenced by [architecture-v2.ru.md §2.3](architecture-v2.ru.md). For current
+> V2 APIs, verification gates, and benchmarks, see [docs/api.md](api.md),
+> [docs/validation.md](validation.md), and [docs/v2-report.md](v2-report.md).
 
 This is a measurement of an experimental revision, not a portability or speed
 promise. The question is whether a checked, natural Nimony loop can approach

@@ -15,8 +15,10 @@ type KernelTarget = enum
 
 proc freshIdent(spec: MapSpec; base: string): string =
   result = base
-  while spec.hasParamNamed(result) or spec.indexName.named(result) or
-      spec.name.named(result) or (spec.hasWith and spec.withName.named(result)):
+  while spec.hasParamStyleInsensitive(result) or
+      spec.indexName.namedStyleInsensitive(result) or
+      spec.name.namedStyleInsensitive(result) or
+      (spec.hasWith and spec.withName.namedStyleInsensitive(result)):
     result.add "X"
 
 proc buildForwardParams(spec: MapSpec; withExec: bool; execIdent: string;
@@ -36,7 +38,8 @@ proc buildForwardParams(spec: MapSpec; withExec: bool; execIdent: string;
     for i in 0 ..< spec.params.len:
       let p = spec.params[i]
       if p.isDiscard:
-        while spec.hasParamNamed(ignoredBase) or ignoredBase == execIdent:
+        while spec.hasParamStyleInsensitive(ignoredBase) or
+            normalizeIdent(ignoredBase) == normalizeIdent(execIdent):
           ignoredBase.add "X"
         let chosen = ignoredBase
         ignoredBase.add "X"
@@ -458,8 +461,8 @@ proc emitPublicEntries(t: var NifBuilder; spec: MapSpec; syms: KernelSyms;
                        fitsPin, validNextAmd64: bool; singleBody: bool) =
   let info = spec.info
   if spec.hasWith:
-    # 1. Explicit-policy entry: func blendWith*(simdfonyExec: Execution; ...)
-    let execIdent = freshIdent(spec, "simdfonyExec")
+    # 1. Explicit-policy entry: func blendWith*(exec: Execution; ...)
+    const execIdent = "exec"
     var withFwd: seq[string] = @[]
     var withParams = buildForwardParams(spec, true, execIdent, withFwd)
     t.withTree spec.routineKind, info:

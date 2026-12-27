@@ -20,6 +20,10 @@ fi
 
 NEXT_NIMONY="$V2_NIMONY"
 NEXT_POL_FLAGS=("${V2_PROFILE_DEFINES[@]}" -d:simdfonyNextAmd64Policy)
+HOST_V3=0
+if [[ ${V2_FORCE_NO_V3:-0} != 1 ]] && v2_host_supports_v3; then
+  HOST_V3=1
+fi
 CACHE_ROOT="${V2_T6B_CACHE_ROOT:-$PWD/build/v2-loops-t6b}"
 mkdir -p "$CACHE_ROOT/xdg-next" "$CACHE_ROOT/xdg-pin"
 
@@ -51,11 +55,11 @@ echo "=== 1. NEXT check --fullCheck (baseline & T6b policy) ==="
 for mode in default nextpol; do
   flags=()
   if [[ $mode == nextpol ]]; then flags=("${NEXT_POL_FLAGS[@]}"); fi
-  for f in tests/t6b/t6b_next_policy.nim tests/t6/loops_positive.nim tests/t6/loops_bindings.nim tests/t6/loops_differential.nim; do
+  for f in tests/t6b/t6b_next_policy.nim tests/t6/loops_positive.nim tests/t6/loops_bindings.nim tests/t6/loops_differential.nim tests/t6/loops_ignorestyle.nim; do
     run_next check --fullCheck --path:src --silentMake \
       --nimcache:"$CACHE_ROOT/fullcheck-$mode.cache" "${flags[@]}" "$f"
   done
-  echo "PASS [NEXT check --fullCheck] $mode (4/4 files)"
+  echo "PASS [NEXT check --fullCheck] $mode (5/5 files)"
 done
 
 echo "=== 2. NEXT T6b Policy Execution (amd64 baseline & V3, both tails, plus C) ==="
@@ -67,7 +71,11 @@ for target in base v3; do
     run_next n -d:release "${NEXT_POL_FLAGS[@]}" -d:"simdfony${tail}Tail" \
       --path:src --silentMake --nimcache:"$exe.cache" "${tflags[@]}" \
       -o:"$exe" tests/t6b/t6b_next_policy.nim
-    run_client "NEXT n $target $tail" "$exe"
+    if [[ $target == v3 && $HOST_V3 -eq 0 ]]; then
+      echo "SKIP [NEXT n v3 $tail] compiled ok; host CPU lacks x86-64-v3"
+    else
+      run_client "NEXT n $target $tail" "$exe"
+    fi
   done
 done
 
@@ -219,7 +227,11 @@ NIM
     exe="$CACHE_ROOT/diff-$seed-$target"
     run_next n -d:release "${NEXT_POL_FLAGS[@]}" --path:src --silentMake \
       --nimcache:"$exe.cache" "${tflags[@]}" -o:"$exe" "$client"
-    run_client "NEXT diff seed=$seed $target" "$exe"
+    if [[ $target == v3 && $HOST_V3 -eq 0 ]]; then
+      echo "SKIP [NEXT diff seed=$seed v3] compiled ok; host CPU lacks x86-64-v3"
+    else
+      run_client "NEXT diff seed=$seed $target" "$exe"
+    fi
   done
 done
 
@@ -253,16 +265,22 @@ PY
 
 if [[ ${V2_T6B_SKIP_BENCH:-0} != 1 ]]; then
   for run in {1..10}; do
-    order='pinpol-base nextpol-base pinpol-v3 nextpol-v3'
-    if (( run % 2 == 0 )); then order='nextpol-v3 pinpol-v3 nextpol-base pinpol-base'; fi
+    if (( HOST_V3 )); then
+      order='pinpol-base nextpol-base pinpol-v3 nextpol-v3'
+      if (( run % 2 == 0 )); then order='nextpol-v3 pinpol-v3 nextpol-base pinpol-base'; fi
+    else
+      order='pinpol-base nextpol-base'
+      if (( run % 2 == 0 )); then order='nextpol-base pinpol-base'; fi
+    fi
     for cfg in $order; do
       taskset -c "${CPU:-0}" "$CACHE_ROOT/probe-$cfg" > "$CACHE_ROOT/run-$run-$cfg.csv"
     done
   done
 
-  python3 - "$CACHE_ROOT" <<'PY'
+  python3 - "$CACHE_ROOT" "$HOST_V3" <<'PY'
 import statistics, sys
 root = sys.argv[1]
+host_v3 = int(sys.argv[2])
 names = {0: "plain (control)", 1: "simdLoop lit (x*k+3.25)", 2: "simdLoop six (x+a+b+c+d+e+f)"}
 
 def read_medians(path):
@@ -273,7 +291,8 @@ def read_medians(path):
   return {k: statistics.median(v) for k, v in by_id.items()}
 
 print(f"{'Target':<8} {'Loop':<30} {'PIN-pol ns':>11} {'T6b-pol ns':>11} {'Ratio med [min; max]':>24}")
-for target in ("base", "v3"):
+targets = ("base", "v3") if host_v3 else ("base",)
+for target in targets:
   pin_runs = [read_medians(f"{root}/run-{r}-pinpol-{target}.csv") for r in range(1, 11)]
   t6b_runs = [read_medians(f"{root}/run-{r}-nextpol-{target}.csv") for r in range(1, 11)]
   for i in (0, 1, 2):
@@ -283,10 +302,19 @@ for target in ("base", "v3"):
     r_med = statistics.median(ratios)
     print(f"{target:<8} {names[i]:<30} {p_med:11.2f} {t_med:11.2f} {r_med:7.2f}x [{min(ratios):5.2f}; {max(ratios):6.2f}]")
 PY
+  if (( ! HOST_V3 )); then
+    echo "SKIP [bench NEXT v3] compiled + disasm verified; host CPU lacks x86-64-v3"
+  fi
 fi
 
 echo "=== 6. Confirm PIN (e5cbbd77) T6a Plans & Tests Remain 100% Unchanged ==="
-if [[ -n ${NIMONY_PIN:-} && -x $NIMONY_PIN ]] || [[ -x "$PWD/.tools/pin/nimony/bin/nimony" ]] || [[ -x "$PWD/.tools/nimony/bin/nimony" ]]; then
+has_pin_cand=0
+if [[ -n ${NIMONY_PIN:-} && -x $NIMONY_PIN ]] || [[ -x "$PWD/.tools/pin/nimony/bin/nimony" ]]; then
+  has_pin_cand=1
+elif [[ -x "$PWD/.tools/nimony/bin/nimony" && "$(v2_nimony_rev "$PWD/.tools/nimony/bin/nimony")" == "$V2_PIN_SHA" ]]; then
+  has_pin_cand=1
+fi
+if (( has_pin_cand )); then
   v2_load_profile PIN
   if [[ ${V2_PROFILE_AVAILABLE:-0} == 1 && -n ${V2_NIMONY:-} && -x $V2_NIMONY ]]; then
     NIMONY_PIN="$V2_NIMONY" V2_T6_CACHE_ROOT="$CACHE_ROOT/pin-t6" \

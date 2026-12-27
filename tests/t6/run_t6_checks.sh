@@ -18,7 +18,7 @@ mkdir -p "$CACHE_ROOT"
 
 echo "=== 1. Positive, Binding, Differential, and No-Plugin Tests (n & c) ==="
 for backend in n c; do
-  for test in loops_positive loops_bindings loops_differential loops_plans loops_noplugin; do
+  for test in loops_positive loops_bindings loops_differential loops_plans loops_noplugin loops_ignorestyle; do
     exe="$CACHE_ROOT/$backend-$test"
     rm -rf "$exe.cache" "$exe"
     "$NIMONY" "$backend" -d:release -d:simdfonyProfilePin --path:src --silentMake --nimcache:"$exe.cache" \
@@ -51,7 +51,7 @@ NIM
   echo "PASS [$backend] ordinary import did NOT build plugin executable"
 done
 
-echo "=== 2. Negative Compile-Time Rejection Tests (32 cases) ==="
+echo "=== 2. Negative Compile-Time Rejection Tests (33 cases) ==="
 rm -rf "$CACHE_ROOT/reject.cache"
 check_reject() {
   local file=$1 expect=$2 base
@@ -99,9 +99,10 @@ check_reject tests/t6/reject/varargsParam.nim        "simdLoop: varargs paramete
 check_reject tests/t6/reject/badOp.nim               "simdLoop: only +, -, *, / operators are supported"
 check_reject tests/t6/reject/unaryPlus.nim           "simdLoop: only unary '-' operator is supported"
 check_reject tests/t6/reject/withSameName.nim        "simdLoop: simdLoopWith name must differ from routine name"
+check_reject tests/t6/reject/withExecParam.nim       "simdLoop: parameter name 'exec' conflicts with simdLoopWith 'exec' parameter"
 check_reject tests/t6/reject/noReexportExecution.nim "undeclared identifier: autoSelect"
 check_reject tests/t6/reject/noReexportPack.nim      "undeclared identifier: Pack"
-echo "PASS: all 32 compile-time rejection tests matched expected diagnostics"
+echo "PASS: all 33 compile-time rejection tests matched expected diagnostics"
 
 echo "=== 3. Incompatible Flag, PIN Policy Safety, & Native Budget Rejection Tests ==="
 check_flag_reject() {

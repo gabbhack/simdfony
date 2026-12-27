@@ -49,35 +49,71 @@ v2_find_first_exec() {
   return 1
 }
 
-# Resolve the exact git commit SHA for a Nimony binary from:
-#   1. git -C <root> rev-parse HEAD (checking both logical path and realpath)
-#   2. <root>/.nimony.rev written by tools/bootstrap.sh
-# Prints empty string if SHA cannot be verified.
+# Resolve the exact 40-hex commit SHA for a Nimony binary from ALL available
+# revision sources across both the symlink path and the resolved realpath:
+#   1. git -C <real_root> rev-parse HEAD
+#   2. git -C <link_root> rev-parse HEAD
+#   3. <real_root>/.nimony.rev
+#   4. <link_root>/.nimony.rev
+# If two or more sources exist and ANY two disagree (or a .nimony.rev file is
+# malformed), prints "CONFLICT:<details>" so callers fail loudly and NEVER
+# allow a stale/spoofed .nimony.rev beside a symlink to mask the real target's SHA.
 v2_nimony_rev() {
   local bin=$1
   [[ -n $bin && -x $bin ]] || return 0
-  local logical_root real_bin real_root root sha=""
-  logical_root="$(cd "$(dirname "$bin")/.." 2>/dev/null && pwd || true)"
+
+  local link_root real_bin real_root
+  link_root="$(cd "$(dirname "$bin")/.." 2>/dev/null && pwd || true)"
   real_bin="$(realpath "$bin" 2>/dev/null || printf '%s' "$bin")"
   real_root="$(cd "$(dirname "$real_bin")/.." 2>/dev/null && pwd || true)"
 
-  for root in "$logical_root" "$real_root"; do
-    [[ -n $root ]] || continue
-    if [[ -e "$root/.git" ]]; then
-      sha="$(git -C "$root" rev-parse HEAD 2>/dev/null || true)"
-      if [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
-        printf '%s\n' "$sha"
-        return 0
-      fi
-    fi
-    if [[ -f "$root/.nimony.rev" ]]; then
-      sha="$(tr -d '[:space:]' <"$root/.nimony.rev")"
-      if [[ $sha =~ ^[0-9a-f]{40}$ ]]; then
-        printf '%s\n' "$sha"
-        return 0
-      fi
+  local found_sha="" found_src="" conflicts=""
+  local -a checks=()
+  if [[ -n $real_root ]]; then
+    checks+=("real_git:$real_root" "real_rev:$real_root")
+  fi
+  if [[ -n $link_root && $link_root != "$real_root" ]]; then
+    checks+=("link_git:$link_root" "link_rev:$link_root")
+  fi
+
+  local item kind root sha
+  for item in "${checks[@]}"; do
+    kind="${item%%:*}"
+    root="${item#*:}"
+    sha=""
+    case "$kind" in
+      *_git)
+        if [[ -e "$root/.git" ]]; then
+          sha="$(git -C "$root" rev-parse HEAD 2>/dev/null || true)"
+          [[ $sha =~ ^[0-9a-f]{40}$ ]] || sha=""
+        fi
+        ;;
+      *_rev)
+        if [[ -f "$root/.nimony.rev" ]]; then
+          sha="$(tr -d '[:space:]' <"$root/.nimony.rev")"
+          if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
+            conflicts+="${conflicts:+,}${kind}=invalid"
+            continue
+          fi
+        fi
+        ;;
+    esac
+    [[ -n $sha ]] || continue
+    if [[ -z $found_sha ]]; then
+      found_sha="$sha"
+      found_src="$kind"
+    elif [[ $sha != "$found_sha" ]]; then
+      conflicts+="${conflicts:+,}${found_src}=${found_sha}!=${kind}=${sha}"
     fi
   done
+
+  if [[ -n $conflicts ]]; then
+    printf 'CONFLICT:%s\n' "$conflicts"
+    return 0
+  fi
+  if [[ -n $found_sha ]]; then
+    printf '%s\n' "$found_sha"
+  fi
 }
 
 v2_discover_tools() {
@@ -86,18 +122,27 @@ v2_discover_tools() {
 
   if [[ -z ${NIMONY_PIN:-} ]]; then
     NIMONY_PIN="$(v2_find_first_exec \
-      "$V2_REPO_ROOT/.tools/pin/nimony/bin/nimony" \
-      "$V2_REPO_ROOT/.tools/nimony/bin/nimony" \
-      "${NIMONY:-}" \
-      "$path_nimony" || true)"
+      "$V2_REPO_ROOT/.tools/pin/nimony/bin/nimony" || true)"
+    # Only auto-select from generic .tools/nimony, NIMONY, or PATH if the binary's
+    # verified revision actually matches nimony.rev (never mistake NEXT on PATH for PIN!).
+    if [[ -z $NIMONY_PIN ]]; then
+      local cand cand_sha
+      for cand in "$V2_REPO_ROOT/.tools/nimony/bin/nimony" "${NIMONY:-}" "$path_nimony"; do
+        [[ -n $cand && -x $cand ]] || continue
+        cand_sha="$(v2_nimony_rev "$cand")"
+        if [[ $cand_sha == "$V2_PIN_SHA" ]]; then
+          NIMONY_PIN="$cand"
+          break
+        fi
+      done
+    fi
   fi
 
   if [[ -z ${NIMONY_NEXT:-} ]]; then
     NIMONY_NEXT="$(v2_find_first_exec \
       "$V2_REPO_ROOT/.tools/next/nimony/bin/nimony" || true)"
-    # Only fall back to generic .tools/nimony, NIMONY, or PATH for NEXT if that
-    # binary is NOT an already-pinned PIN checkout (so `--profile all` in a PIN-only
-    # environment does not misattribute PIN as NEXT).
+    # Only auto-select from generic .tools/nimony, NIMONY, or PATH if the binary's
+    # verified revision actually matches nimony.next.rev.
     if [[ -z $NIMONY_NEXT ]]; then
       local cand cand_sha
       for cand in "$V2_REPO_ROOT/.tools/nimony/bin/nimony" "${NIMONY:-}" "$path_nimony"; do
@@ -246,7 +291,12 @@ v2_load_profile() {
     V2_BIN_HASH="$(v2_hash_text "$(v2_file_hash "$V2_NIMONY"):$(v2_file_hash "$arkham_bin")")"
     V2_ACTUAL_SHA="$(v2_nimony_rev "$V2_NIMONY")"
 
-    if [[ -n $V2_ACTUAL_SHA ]]; then
+    if [[ $V2_ACTUAL_SHA == CONFLICT:* ]]; then
+      echo "ERROR [$profile]: Conflicting Nimony revision metadata for $V2_NIMONY" >&2
+      echo "  conflict: ${V2_ACTUAL_SHA#CONFLICT:}" >&2
+      echo "  A symlink .nimony.rev must not disagree with the target checkout's Git HEAD or .nimony.rev." >&2
+      return 1
+    elif [[ -n $V2_ACTUAL_SHA ]]; then
       if [[ $V2_ACTUAL_SHA != "$V2_EXPECTED_SHA" ]]; then
         echo "ERROR [$profile]: Nimony SHA mismatch for $V2_NIMONY" >&2
         echo "  expected: $V2_EXPECTED_SHA" >&2

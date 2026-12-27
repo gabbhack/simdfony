@@ -61,6 +61,16 @@ rev="$(tr -d '[:space:]' <"$rev_file")"
 root="${root:-$PWD/.tools}"
 mkdir -p "$root"
 cd "$root"
+root="$PWD"
+
+BOOTSTRAP_TMPDIRS=()
+cleanup_bootstrap() {
+  local d
+  for d in "${BOOTSTRAP_TMPDIRS[@]}"; do
+    [[ -n $d && -d $d ]] && rm -rf -- "$d"
+  done
+}
+trap cleanup_bootstrap EXIT
 
 archive() {
   local name=$1 url=$2 sha=$3 probe=$4
@@ -68,11 +78,23 @@ archive() {
     echo "Reusing existing $name in $PWD/$name"
     return 0
   fi
-  rm -rf "$name" "$name.tar.xz"
-  curl -fsSL --retry 3 -o "$name.tar.xz" "$url"
-  echo "$sha  $name.tar.xz" | sha256sum -c -
-  mkdir "$name"
-  tar -xJf "$name.tar.xz" --strip-components=1 -C "$name"
+  if [[ -e "$name" || -L "$name" ]]; then
+    echo "ERROR: Refusing to overwrite existing path $PWD/$name (missing executable $probe)" >&2
+    exit 1
+  fi
+  local tmpdir
+  tmpdir="$(mktemp -d "$PWD/.bootstrap-${name}.XXXXXX")"
+  BOOTSTRAP_TMPDIRS+=("$tmpdir")
+  curl -fsSL --retry 3 -o "$tmpdir/$name.tar.xz" "$url"
+  echo "$sha  $tmpdir/$name.tar.xz" | sha256sum -c -
+  mkdir "$tmpdir/$name"
+  tar -xJf "$tmpdir/$name.tar.xz" --strip-components=1 -C "$tmpdir/$name"
+  if [[ ! -x "$tmpdir/$name/$probe" ]]; then
+    echo "ERROR: Extracted $name archive is missing executable $probe" >&2
+    exit 1
+  fi
+  mv "$tmpdir/$name" "$PWD/$name"
+  rm -rf -- "$tmpdir"
 }
 
 archive nim https://nim-lang.org/download/nim-2.4.4-linux_x64.tar.xz \
@@ -108,7 +130,7 @@ git submodule update --init --depth 1
 nim c -d:release --nimcache:"$PWD/nimcache_static/host/hastur_r" -r src/hastur/hastur.nim build all
 printf '%s\n' "$rev" > "$PWD/.nimony.rev"
 
-if [[ $profile == PIN && ! -e "$root/nimony" ]]; then
+if [[ $profile == PIN && ! -e "$root/nimony" && ! -L "$root/nimony" ]]; then
   ln -s "$subdir/nimony" "$root/nimony"
 fi
 

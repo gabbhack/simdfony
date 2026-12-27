@@ -105,9 +105,15 @@ archive zig https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz \
 target="$PWD/$subdir/nimony"
 if [[ -e $target ]]; then
   if [[ -x "$target/bin/nimony" && -f "$target/.nimony.rev" && "$(tr -d '[:space:]' <"$target/.nimony.rev")" == "$rev" ]]; then
+    if [[ -f "$target/.nimony.bin.sha256" ]]; then
+      if ! (cd "$target" && sha256sum -c .nimony.bin.sha256 >/dev/null 2>&1); then
+        echo "ERROR: Existing $target failed .nimony.bin.sha256 binary integrity check" >&2
+        exit 1
+      fi
+    fi
     echo "Reusing bootstrapped $profile Nimony ($rev) in $target"
-    if [[ $profile == PIN && ! -e "$PWD/nimony" ]]; then
-      ln -s "$subdir/nimony" "$PWD/nimony"
+    if [[ $profile == PIN && ! -e "$root/nimony" && ! -L "$root/nimony" ]]; then
+      ln -s "$subdir/nimony" "$root/nimony"
     fi
     exit 0
   fi
@@ -129,6 +135,7 @@ fi
 git submodule update --init --depth 1
 nim c -d:release --nimcache:"$PWD/nimcache_static/host/hastur_r" -r src/hastur/hastur.nim build all
 printf '%s\n' "$rev" > "$PWD/.nimony.rev"
+sha256sum bin/nimony bin/arkham bin/shoggoth bin/nifasm bin/nimsem > "$PWD/.nimony.bin.sha256"
 
 if [[ $profile == PIN && ! -e "$root/nimony" && ! -L "$root/nimony" ]]; then
   ln -s "$subdir/nimony" "$root/nimony"

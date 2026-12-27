@@ -77,11 +77,13 @@ ci_profile_env() {
 run_v2_release_for() {
   local p=$1 rc=0
   tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite native-release n -d:release || rc=$?
+  tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite native-noassert n -d:release -d:noAssertions || rc=$?
   if [[ -n $QEMU_X86 && -x $QEMU_X86 ]]; then
     RUNNER="$QEMU_X86 -cpu Conroe" tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" \
       --suite native-conroe n -d:release || rc=$?
   fi
   tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite gcc-release c -d:release "--cc:$GCC" || rc=$?
+  tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite gcc-noassert c -d:release -d:noAssertions "--cc:$GCC" || rc=$?
   tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite clang-release c -d:release "--cc:$CLANG" || rc=$?
   tools/test.sh --profile "$p" --src "$SIMDFONY_SRC" --suite ref c -d:release -d:simdfonyScalar "--cc:$GCC" || rc=$?
   return "$rc"

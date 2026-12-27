@@ -50,6 +50,7 @@ fi
 [[ -n $LLVM_OBJDUMP && -x $LLVM_OBJDUMP ]] || { echo "llvm-objdump not found" >&2; exit 1; }
 
 v2_prepare_cc_wrappers
+v2_ensure_checkcodegen
 
 WORK="$V2_BUILD_ROOT/scalable/${V2_PROFILE}-${V2_EXPECTED_SHA:0:8}"
 mkdir -p "$WORK"
@@ -101,7 +102,7 @@ resolve_symbol_matching() {
       found_sym="$sym"
       break
     fi
-  done < <(awk -v p="$name_regex" '$3=="F" && $4==".text" && $NF ~ p {print $1,$5,$NF}' "$sym_file")
+  done < <("$V2_CHECKCODEGEN" objdump-syms "$sym_file" "$name_regex")
   rm -f "$dest.tmp"
   if [[ -z $found_addr ]]; then
     echo "Expected function matching /$name_regex/ containing /$insn_regex/ in $bin" >&2

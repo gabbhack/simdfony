@@ -16,7 +16,7 @@ export LC_ALL=C
 
 NIMONY=${NIMONY:-nimony}
 : "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$(command -v "$NIMONY")")")")}"
-SRC_DIR=${SRC_DIR:-src}
+SRC_DIR="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
 PROFILE=${PROFILE:-PIN}
 PURITY_FILE="${V2_API_PURITY:-$PWD/tools/audit/api_purity.txt}"
 OUT_ROOT="${V2_API_OUT:-$PWD/build/v2-gates}"
@@ -29,66 +29,10 @@ trap 'rm -rf -- "$tmp"' EXIT
 "$NIMONY" n -d:release --silentMake --path:"$NIMONY_ROOT/src/lib" \
   --nimcache:"$tmp/tool-cache" -o:"$tmp/api" tools/audit/publicapi.nim
 
-# Build V2-strict policy awk script:
-# - Forbids ANY private re-export from ANY public module (unlike V1's selection.nim carveout).
-# - Forbids ANY public `proc` declaration (func->proc weakening) across all 10 V2 modules (§4.3/§10.1).
-# - Verifies EVERY pure `func` listed in committed `tools/audit/api_purity.txt` stays a `func`.
-# - Enforces root `simdfony.nim` exports ONLY execution, bytes, f32.
-cat >"$tmp/v2_policy.awk" <<'AWK'
-function overload(    key,i,token,depth,params) {
-  key = $1
-  for (i = 3; i <= NF; i++) {
-    token = $i
-    if (token ~ /^\(params/) params = 1
-    if ($(i-1) != "(param") key = key " " token
-    depth += gsub(/\(/, "", token)
-    depth -= gsub(/\)/, "", token)
-    if (params && !depth) break
-  }
-  return key
-}
-NR == FNR {
-  if ($0 ~ /^[[:space:]]*#/ || NF == 0) next
-  required_func[$1] = 1
-  next
-}
-$2 == "func" {
-  seen_func[$1] = 1
-}
-$2 == "proc" {
-  if ($1 in required_func) {
-    print "FAIL: func->proc weakening against api_purity.txt:", overload() > "/dev/stderr"
-  } else {
-    print "FAIL: unexpected public proc (func->proc weakening):", overload() > "/dev/stderr"
-  }
-  failed = 1
-}
-$2 ~ /^\((export|fromexport|exportexcept)$/ && $3 ~ /^simdfony\/private\// {
-  print "Unexpected private re-export:", $0 > "/dev/stderr"
-  failed = 1
-}
-$1 == "simdfony" && $2 ~ /^\((export|fromexport|exportexcept)$/ {
-  target = $3
-  sub(/\)$/, "", target)
-  if (target != "simdfony/execution.nim" &&
-      target != "simdfony/bytes.nim" &&
-      target != "simdfony/f32.nim") {
-    print "Unexpected root simdfony re-export:", $0 > "/dev/stderr"
-    failed = 1
-  }
-}
-END {
-  for (sym in required_func) {
-    if (!(sym in seen_func)) {
-      print "FAIL: missing required pure func from api_purity.txt:", sym > "/dev/stderr"
-      failed = 1
-    }
-  }
-  exit failed + 0
-}
-AWK
+"$NIMONY" n -d:release --silentMake \
+  --nimcache:"$tmp/checkapi-cache" -o:"$tmp/checkapi" tools/audit/checkapi.nim
 
-# Self-test the policy script independently:
+# Self-test the policy checker independently:
 # Start from a passing baseline fixture matching its own purity list, verify positive
 # control passes, then mutate ONLY one rule per negative test and assert BOTH non-zero
 # exit AND the exact expected diagnostic (with zero unrelated rule failures).
@@ -100,7 +44,7 @@ simdfony (export simdfony/bytes.nim)
 simdfony (export simdfony/f32.nim)
 EOF
 
-if ! awk -f "$tmp/v2_policy.awk" "$tmp/p_purity" "$tmp/p_good" 2>"$tmp/p_err" || [[ -s "$tmp/p_err" ]]; then
+if ! "$tmp/checkapi" "$tmp/p_purity" "$tmp/p_good" 2>"$tmp/p_err" || [[ -s "$tmp/p_err" ]]; then
   echo "FAIL: V2 API policy positive self-test failed:" >&2
   cat "$tmp/p_err" >&2
   exit 1
@@ -108,7 +52,7 @@ fi
 
 self_test_reject() {
   local label=$1 expected=$2 max_lines=$3 fixture=$4
-  if awk -f "$tmp/v2_policy.awk" "$tmp/p_purity" "$fixture" 2>"$tmp/p_err"; then
+  if "$tmp/checkapi" "$tmp/p_purity" "$fixture" 2>"$tmp/p_err"; then
     echo "FAIL: V2 API policy self-test '$label' unexpectedly passed" >&2
     exit 1
   fi
@@ -190,7 +134,7 @@ collect_profile scalable --cpu:arm64 -d:simdfonyScalable
 
 echo "=== 2. Enforcing V2 policy (no private leaks, exact root exports, committed api_purity.txt) ==="
 for cfg in baseline reference v3 scalable; do
-  awk -f "$tmp/v2_policy.awk" "$PURITY_FILE" "$tmp/sigs-$cfg"
+  "$tmp/checkapi" "$PURITY_FILE" "$tmp/sigs-$cfg"
   # Verify root simdfony exports all 3 required modules
   for req in simdfony/execution.nim simdfony/bytes.nim simdfony/f32.nim; do
     if ! grep -Fq "simdfony (export $req)" "$tmp/sigs-$cfg"; then

@@ -9,17 +9,22 @@ export LC_ALL=C
 ulimit -c 0
 
 NIMONY=${NIMONY:-nimony}
-SRC_DIR=${SRC_DIR:-src}
+SRC_DIR="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
 ROOT=$PWD
 OUT_ROOT="${V2_MUTATIONS_OUT:-$ROOT/build/v2-mutations}"
 mkdir -p "$OUT_ROOT"
 tmp=$(mktemp -d "$OUT_ROOT/run.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 
+CHECKMUT="$tmp/checkmut"
+"$NIMONY" n -d:release --silentMake --nimcache:"$tmp/checkmut.cache" \
+  -o:"$CHECKMUT" tools/audit/checkmut.nim
+
 copy_tree() {
   local dir="$tmp/$1"
   mkdir -p "$dir/build"
-  cp -R "$SRC_DIR" tests tools "$dir/"
+  cp -R "$SRC_DIR" "$dir/src"
+  cp -R tests tools "$dir/"
 }
 
 exec_bin() {
@@ -42,7 +47,7 @@ run_nim() {
   if [[ $backend == c && -n ${SIMDFONY_MUTATIONS_CC:-} ]]; then
     extra_cc=(--cc:"$SIMDFONY_MUTATIONS_CC" --linker:"$SIMDFONY_MUTATIONS_CC")
   fi
-  "$NIMONY" "$backend" -d:release --path:"$SRC_DIR" --silentMake \
+  "$NIMONY" "$backend" -d:release --path:src --silentMake \
     "${extra_cc[@]}" \
     --nimcache:"$PWD/build/${tag}-${backend}.cache" \
     -o:"$PWD/build/${tag}-${backend}" "$@" "$test_path" &&
@@ -55,7 +60,7 @@ run_filter_model() {
 exec gcc -include "$PWD/tests/filter_elf/model.h" "\$@"
 SH
   chmod +x "$PWD/build/model-cc" &&
-  "$NIMONY" c -d:release -d:simdfonyFilterModel --path:"$SRC_DIR" --silentMake \
+  "$NIMONY" c -d:release -d:simdfonyFilterModel --path:src --silentMake \
     --cc:"$PWD/build/model-cc" --nimcache:"$PWD/build/t4a-model.cache" \
     -o:"$PWD/build/t4a-model" tests/t4a_filter.nim &&
   timeout 60 "$PWD/build/t4a-model"
@@ -70,24 +75,13 @@ run_filter_vbmi2_ge_check() {
   if [[ -n ${SIMDFONY_MUTATIONS_CC:-} ]]; then
     extra_cc=(--cc:"$SIMDFONY_MUTATIONS_CC" --linker:"$SIMDFONY_MUTATIONS_CC")
   fi
-  "$NIMONY" c -d:release --path:"$SRC_DIR" --silentMake \
+  "$NIMONY" c -d:release --path:src --silentMake \
     "${extra_cc[@]}" \
     --nimcache:"$PWD/build/t4a_filter-vbmi2.cache" \
     -o:"$bin" tests/t4a_filter.nim &&
   exec_bin 60 "$bin" &&
   objdump -d -Mintel --no-show-raw-insn "$bin" > "$PWD/build/t4a_filter-vbmi2.s" &&
-  awk '
-    /^[0-9a-f]+ <sf_keep_ge(\.[^>]*)?>:/ { in_fn = 1; found = 1; next }
-    /^[0-9a-f]+ <[^>]+>:/ { in_fn = 0 }
-    in_fn && $2 ~ /^(vpcmpnltub|vpcmpleub)$/ && $3 ~ /zmm/ { ge_ok = 1 }
-    in_fn && $2 == "vpcmpub" && $3 ~ /zmm.*,(0x)?[25]$/ { ge_ok = 1 }
-    in_fn && $2 ~ /^(vpcmpnleub|vpcmpltub)$/ && $3 ~ /zmm/ { gt_bad = 1 }
-    END {
-      if (!found) { print "Missing sf_keep_ge symbol"; exit 1 }
-      if (gt_bad || !ge_ok) { print "Wrong VBMI2 byteGe predicate in sf_keep_ge"; exit 1 }
-      print "VBMI2 sf_keep_ge predicate ok"
-    }
-  ' "$PWD/build/t4a_filter-vbmi2.s"
+  "$CHECKMUT" vbmi2-ge "$PWD/build/t4a_filter-vbmi2.s"
 }
 
 run_false_tail_vec_check() {
@@ -110,29 +104,13 @@ let r = runDot(a, b)
 if r <= 0'f32: failedAssertImpl("bad dot")
 echo r
 NIM
-  "$NIMONY" c -d:release --path:"$SRC_DIR" --silentMake \
+  "$NIMONY" c -d:release --path:src --silentMake \
     "${extra_cc[@]}" \
     --nimcache:"$PWD/build/dot_check.cache" -o:"$PWD/build/dot_check" \
     "$PWD/build/dot_check.nim" &&
   exec_bin 30 "$PWD/build/dot_check" &&
   objdump -d -Mintel --no-show-raw-insn "$PWD/build/dot_check" > "$PWD/build/dot_check.s" &&
-  awk '
-    /^[0-9a-f]+ <sf_dot_avx2(\.[^>]*)?>:/ { in_fn = 1; found = 1; next }
-    /^[0-9a-f]+ <[^>]+>:/ { in_fn = 0 }
-    in_fn && $1 ~ /^[0-9a-f]+:$/ { line[$1] = NR }
-    in_fn && $2 == "vmulps" && $3 ~ /ymm/ { mul = NR }
-    in_fn && $2 == "vaddps" && $3 ~ /ymm/ { add = NR }
-    in_fn && $2 ~ /^vfmadd[0-9]+ps$/ && $3 ~ /ymm/ { fused = NR }
-    in_fn && $2 ~ /^j/ && ($3 ":") in line {
-      start = line[$3 ":"]
-      if (fused >= start || (mul >= start && add >= start)) ok = 1
-    }
-    END {
-      if (!found) { print "Missing sf_dot_avx2 symbol"; exit 1 }
-      if (!ok) { print "False vectorization: missing ymm multiply-add inside sf_dot_avx2 loop"; exit 1 }
-      print "AVX2 dot hot-loop vectorization ok"
-    }
-  ' "$PWD/build/dot_check.s"
+  "$CHECKMUT" avx2-dot-loop "$PWD/build/dot_check.s"
 }
 
 run_control_step() {
@@ -200,7 +178,7 @@ mutate() {
   killed=$((killed + 1))
 }
 
-p="$SRC_DIR/simdfony/private"
+p="src/simdfony/private"
 
 # 1. nonAscii counting high bit after delimiter (scanUntil2OrBelow)
 mutate 1 nonAsciiAfterDelim "$p/trusted/bytescan.h" \
@@ -227,13 +205,13 @@ mutate 4 wsInclude0x0B "tests/byteScans.nim" \
   run_nim n tests/byteScans.nim
 
 # 5. Dropping active mask restriction (`not` / inactive lane leakage)
-mutate 5 dropActiveMask "$SRC_DIR/simdfony/blocks.nim" \
+mutate 5 dropActiveMask "src/simdfony/blocks.nim" \
   's/maskFromMask(m.active xor m.hits, m)/ActiveMask[N](hits: not m.hits, active: m.active)/' \
   'Assertion Failure|mismatch|failed' \
   run_nim n tests/t5_blocks.nim
 
 # 6. Losing the last partial block
-mutate 6 loseLastBlock "$SRC_DIR/simdfony/blocks.nim" \
+mutate 6 loseLastBlock "src/simdfony/blocks.nim" \
   's/if system\.`<`(i, system\.len(span)):/if false:/' \
   'Assertion Failure|mismatch|failed' \
   run_nim n tests/t5_blocks.nim
@@ -276,7 +254,7 @@ mutate 11 reprobeInDispatch "$p/trusted/filter.nim" \
   run_filter_model
 
 # 12. Checking span overlap AFTER writing (valid calls unchanged; overlap mutates y before returning false!)
-mutate 12 overlapAfterWrite "$SRC_DIR/simdfony/f32.nim" \
+mutate 12 overlapAfterWrite "src/simdfony/f32.nim" \
   '/if not isOk(checkDisjointOrIdentical(y, x)):/c\  if not isOk(checkDisjointOrIdentical(y, x)):\n    if system.`==`(system.len(y), system.len(x)) and system.`<`(0, system.len(y)): axpyImpl(autoSelect, y, x, a)\n    return false' \
   'Assertion Failure.*(tryAxpy|untouched|overlap|zero write|modified)' \
   run_nim n tests/t4b_f32.nim

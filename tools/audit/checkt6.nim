@@ -353,6 +353,7 @@ func padLeft(s: string; width: int): string =
 proc cmdPinParity(treePath, backend: string) =
   let lines = splitLinesSimple(readAll(treePath))
   let funcs = parseFuncs(lines)
+  let packWidths = parsePackWidths(lines)
   let names = ["affine", "blend", "tripleMinus", "constant", "offset", "six", "horner"]
   for idx in 0 ..< names.len:
     let kname = names[idx]
@@ -360,10 +361,13 @@ proc cmdPinParity(treePath, backend: string) =
     let targets = wrapperTargets(funcs, kname & ".", found)
     if not found:
       fail("missing " & kname)
+    var widths: seq[int] = @[]
+    for t in targets:
+      widths.add(kernelInfo(funcs, packWidths, t).width)
     let got =
       if targets.len == 1:
-        let b = findFuncBody(funcs, targets[0])
-        if b.contains("laneIndices.") and not b.contains("hasFullBlock."): "indexed"
+        let ki = kernelInfo(funcs, packWidths, targets[0])
+        if ki.width == -1 and ki.hasLanes and not ki.hasFull: "indexed"
         else: "fixed"
       else:
         "fixed"
@@ -375,11 +379,21 @@ proc cmdPinParity(treePath, backend: string) =
         ""
     if got != want:
       fail("[" & backend & "] plan mismatch on " & kname & ": want=" & want & ", got=" & got)
+    if want == "indexed":
+      if not widthsMatch(widths, [-1]):
+        fail("[" & backend & "] " & kname & ": expected indexed width [None], got " & formatWidths(widths))
+    elif backend == "n":
+      if not widthsMatch(widths, [1, 4]):
+        fail("[" & backend & "] " & kname & ": expected native Pack widths [1, 4], got " & formatWidths(widths))
+    else:
+      if not widthsMatch(widths, [-1, 4, 8, 16]):
+        fail("[" & backend & "] " & kname & ": expected C Pack widths [None, 4, 8, 16], got " & formatWidths(widths))
     echo "  plan [" & backend & "] " & padRight(kname, 12) & ": " & got
 
 proc cmdT6bAmd64(treePath: string) =
   let lines = splitLinesSimple(readAll(treePath))
   let funcs = parseFuncs(lines)
+  let packWidths = parsePackWidths(lines)
 
   let indexedNames = ["constant", "offset", "six", "horner", "blend"]
   for k in indexedNames:
@@ -388,8 +402,10 @@ proc cmdT6bAmd64(treePath: string) =
     if not found: fail("missing " & k & "With")
     if ts.len != 1:
       fail("T6b amd64 " & k & ": expected 1 indexed body, got " & $ts.len)
-    let b = findFuncBody(funcs, ts[0])
-    if not (b.contains("laneIndices.") and not b.contains("hasFullBlock.")):
+    let ki = kernelInfo(funcs, packWidths, ts[0])
+    if ki.width != -1:
+      fail("T6b amd64 " & k & ": expected indexed body (no Pack), got Pack[" & $ki.width & "]")
+    if not (ki.hasLanes and not ki.hasFull):
       fail("T6b amd64 " & k & ": not indexed!")
 
   let fixedNames = [
@@ -402,13 +418,17 @@ proc cmdT6bAmd64(treePath: string) =
     if not found: fail("missing " & k & "With")
     if ts.len != 2:
       fail("T6b amd64 " & k & ": expected 2 fixed bodies (Pack[1], Pack[4]), got " & $ts.len)
+    var widths: seq[int] = @[]
     for t in ts:
-      let b = findFuncBody(funcs, t)
-      if not b.contains("hasFullBlock."):
+      let ki = kernelInfo(funcs, packWidths, t)
+      widths.add(ki.width)
+      if not ki.hasFull:
         fail("T6b amd64 " & k & " (" & t & "): missing hasFullBlock")
-      if b.contains("laneIndices."):
+      if ki.hasLanes:
         fail("T6b amd64 " & k & " (" & t & "): forbidden laneIndices emitted!")
-    if not findFuncBody(funcs, ts[1]).contains("partBlockStore."):
+    if not widthsMatch(widths, [1, 4]):
+      fail("T6b amd64 " & k & ": expected Pack widths [1, 4], got " & formatWidths(widths))
+    if not kernelInfo(funcs, packWidths, ts[1]).hasPartStore:
       fail("T6b amd64 " & k & ": Pack[4] missing padded tail!")
 
   echo "PASS [NIF T6b amd64] 5/5 (0..2 slices) = single indexed; 7/7 (3+ slices) = Pack[1]+Pack[4] padded, 0 indexed"
@@ -416,17 +436,22 @@ proc cmdT6bAmd64(treePath: string) =
 proc cmdT6bArm64(treePath: string) =
   let lines = splitLinesSimple(readAll(treePath))
   let funcs = parseFuncs(lines)
+  let packWidths = parsePackWidths(lines)
   let names = ["constant", "offset", "six", "horner"]
   for k in names:
     var found = false
     let ts = wrapperTargets(funcs, k & "With.", found)
     if not found: fail("missing " & k & "With")
-    var allFull = ts.len == 2
+    if ts.len != 2:
+      fail("Arm64 isolation FAILED on " & k & ": expected 2 fixed bodies (Pack[1], Pack[4]), got " & $ts.len)
+    var widths: seq[int] = @[]
     for t in ts:
-      if not findFuncBody(funcs, t).contains("hasFullBlock."):
-        allFull = false
-    if not allFull:
-      fail("Arm64 isolation FAILED on " & k & ": target count=" & $ts.len)
+      let ki = kernelInfo(funcs, packWidths, t)
+      widths.add(ki.width)
+      if not ki.hasFull:
+        fail("Arm64 isolation FAILED on " & k & " (" & t & "): missing hasFullBlock")
+    if not widthsMatch(widths, [1, 4]):
+      fail("Arm64 isolation FAILED on " & k & ": expected Pack widths [1, 4], got " & formatWidths(widths))
   echo "PASS [NIF arm64 isolation] arm64 ignores -d:simdfonyNextAmd64Policy (keeps safe PIN policy)"
 
 func parseObjdumpHeader(line: string; sym: var string): bool =

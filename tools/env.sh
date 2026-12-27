@@ -34,8 +34,35 @@ V2_NEXT_SHA="$(v2_read_rev_file "$V2_REPO_ROOT/nimony.next.rev")"
 # Build & cache root: strictly isolated under build/v2-ci/
 V2_BUILD_ROOT="${V2_BUILD_ROOT:-$V2_REPO_ROOT/build/v2-ci}"
 
-# Library source root: defaults to src.
-SIMDFONY_SRC="${SIMDFONY_SRC:-src}"
+# Library source root: honors SRC_DIR, then SIMDFONY_SRC, defaulting to src.
+SIMDFONY_SRC="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
+
+# Resolve a source-tree path cleanly whether absolute or relative (never prefixing
+# absolute paths with $V2_REPO_ROOT/).
+v2_resolve_src_path() {
+  local p=$1 base=${2:-$V2_REPO_ROOT}
+  if [[ $p == /* ]]; then
+    printf '%s\n' "$p"
+  elif [[ -n $base && $base != "$V2_REPO_ROOT" && -e "$base/$p" ]]; then
+    (cd "$base" && realpath "$p" 2>/dev/null) || printf '%s/%s\n' "$base" "$p"
+  else
+    printf '%s/%s\n' "$V2_REPO_ROOT" "$p"
+  fi
+}
+
+# Normalize a caller-provided SRC_DIR / --src path against the caller's original cwd.
+# Preserves relative paths from repo root, keeps absolute paths untouched, and
+# resolves relative paths from another cwd to an absolute path.
+v2_normalize_src_arg() {
+  local p=$1 orig_pwd=${2:-$V2_REPO_ROOT}
+  if [[ $p == /* ]]; then
+    printf '%s\n' "$p"
+  elif [[ -n $orig_pwd && $orig_pwd != "$V2_REPO_ROOT" && -e "$orig_pwd/$p" ]]; then
+    (cd "$orig_pwd" && realpath "$p" 2>/dev/null) || printf '%s/%s\n' "$orig_pwd" "$p"
+  else
+    printf '%s\n' "$p"
+  fi
+}
 
 # Discover executable tools strictly from explicit env vars, repo-local .tools/, or PATH.
 v2_find_first_exec() {
@@ -212,7 +239,9 @@ v2_full_file_hash() {
 }
 
 v2_headers_hash() {
-  local src_dir=$1 trusted="$V2_REPO_ROOT/$1/simdfony/private/trusted"
+  local src_dir=$1 resolved trusted
+  resolved="$(v2_resolve_src_path "$src_dir")"
+  trusted="$resolved/simdfony/private/trusted"
   if [[ -d $trusted ]]; then
     local -a hdrs=()
     mapfile -t hdrs < <(find "$trusted" -maxdepth 2 -name '*.h' -type f 2>/dev/null | LC_ALL=C sort)
@@ -225,10 +254,11 @@ v2_headers_hash() {
 }
 
 v2_src_uses_v2_layout() {
-  local src_dir=$1
-  [[ -f "$V2_REPO_ROOT/$src_dir/simdfony/execution.nim" ||
-     -f "$V2_REPO_ROOT/$src_dir/simdfony/packs.nim" ||
-     -f "$V2_REPO_ROOT/$src_dir/simdfony/loops.nim" ||
+  local src_dir=$1 resolved
+  resolved="$(v2_resolve_src_path "$src_dir")"
+  [[ -f "$resolved/simdfony/execution.nim" ||
+     -f "$resolved/simdfony/packs.nim" ||
+     -f "$resolved/simdfony/loops.nim" ||
      "$src_dir" == "src-v2" ]]
 }
 
@@ -274,19 +304,55 @@ v2_verify_bin_sha256() {
 #      (stale PIN arkham outputs `0.0`!).
 v2_probe_next_binaries() {
   local bin=$1 profile=$2
-  local real_bin bin_dir combined_hash probe_root stamp manifest tool
+  local real_bin bin_dir real_base combined_hash probe_root stamp manifest tool entry base perm
   real_bin="$(realpath "$bin" 2>/dev/null || printf '%s' "$bin")"
   bin_dir="$(dirname "$real_bin")"
+  real_base="$(basename "$real_bin")"
 
-  manifest="probe-format=v3-vec
-nimony=$(v2_full_file_hash "$real_bin")"
-  for tool in nimsem shoggoth arkham nifasm nifler niflink nifmake hexer nifc; do
-    manifest="${manifest}
-${tool}=$(v2_full_file_hash "$bin_dir/$tool")"
+  if [[ ! -x $real_bin ]]; then
+    echo "ERROR [$profile]: Primary Nimony binary '$real_bin' is not executable." >&2
+    return 1
+  fi
+
+  local -a explicit_tools=(
+    nimsem shoggoth arkham nifasm nifler nifler2 niflink nifmake
+    hexer nifc lengc hastur validator dagon pnak
+  )
+  local -A tracked=()
+  tracked["$real_base"]=1
+
+  manifest="probe-format=v4-vec
+nimony=x:$(v2_full_file_hash "$real_bin")"
+
+  for tool in "${explicit_tools[@]}"; do
+    tracked["$tool"]=1
+    if [[ -e "$bin_dir/$tool" ]]; then
+      if [[ ! -x "$bin_dir/$tool" ]]; then
+        echo "ERROR [$profile]: Companion binary '$bin_dir/$tool' is not executable." >&2
+        return 1
+      fi
+      manifest="${manifest}
+${tool}=x:$(v2_full_file_hash "$bin_dir/$tool")"
+    else
+      manifest="${manifest}
+${tool}=missing"
+    fi
   done
 
+  if [[ -d $bin_dir ]]; then
+    while IFS= read -r entry; do
+      [[ -n $entry && -f $entry ]] || continue
+      base="$(basename "$entry")"
+      [[ -z ${tracked[$base]:-} ]] || continue
+      perm="nx"
+      [[ -x $entry ]] && perm="x"
+      manifest="${manifest}
+extra:${base}=${perm}:$(v2_full_file_hash "$entry")"
+    done < <(find "$bin_dir" -maxdepth 1 \( -type f -o -type l \) 2>/dev/null | LC_ALL=C sort)
+  fi
+
   combined_hash="$(printf '%s\n' "$manifest" | sha256sum | cut -c1-16)"
-  probe_root="$V2_BUILD_ROOT/probe-next/v3-vec-$combined_hash"
+  probe_root="$V2_BUILD_ROOT/probe-next/v4-vec-$combined_hash"
   stamp="$probe_root.ok"
   if [[ -f $stamp ]] && [[ "$(cat "$stamp" 2>/dev/null || true)" == "$manifest" ]]; then
     return 0
@@ -491,7 +557,11 @@ v2_artifact_paths() {
   else
     vec_tag="vec"
   fi
-  src_tag="${SIMDFONY_SRC//\//_}"
+  if [[ $SIMDFONY_SRC == src ]]; then
+    src_tag="src"
+  else
+    src_tag="$(basename "$SIMDFONY_SRC")-$(v2_hash_text "$SIMDFONY_SRC")"
+  fi
   safe_client="${client_tag//\//_}"
   safe_client="${safe_client// /_}"
   safe_cc="$(basename "$cc")"

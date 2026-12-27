@@ -21,6 +21,17 @@ func parseFuncHeader(line: string): string =
   if closeIdx <= i + 1: return ""
   line[i + 1 ..< closeIdx]
 
+func stripObjdumpOffset(sym: string): string =
+  # Strip ONLY a trailing objdump hex offset (`+0x<hex>` or `-0x<hex>`),
+  # preserving `+` / `-` characters inside operator symbol names (e.g. `&+.0.mod`).
+  let plusOff = sym.rfind("+0x")
+  if plusOff > 0 and isHexStr(sym[plusOff + 3 .. ^1]):
+    return sym[0 ..< plusOff]
+  let minusOff = sym.rfind("-0x")
+  if minusOff > 0 and isHexStr(sym[minusOff + 3 .. ^1]):
+    return sym[0 ..< minusOff]
+  sym
+
 func parseJumpOrCallTarget(line: string): string =
   # Matches instruction lines like: "  4034e2: call 40e1c0 <target+0x10>"
   let colon = line.find(':')
@@ -34,11 +45,9 @@ func parseJumpOrCallTarget(line: string): string =
   if not isHexStr(toks[1]): return ""
   let raw = toks[2]
   if raw.len < 3 or raw[0] != '<': return ""
-  var endIdx = raw.find('>')
+  let endIdx = raw.find('>')
   if endIdx <= 1: return ""
-  let plusIdx = raw.find('+', 1)
-  if plusIdx > 1 and plusIdx < endIdx: endIdx = plusIdx
-  raw[1 ..< endIdx]
+  stripObjdumpOffset(raw[1 ..< endIdx])
 
 func baseSymbol(sym: string): string =
   var stop = sym.len

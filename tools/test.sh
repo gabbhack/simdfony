@@ -7,10 +7,12 @@
 #                 [--reject] [--check-only] [--suite <name> <backend> [nimony args...]]
 #                 [--cases file1.nim,file2.nim]
 set -euo pipefail
+ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
 source tools/env.sh
 
 PROFILE="${V2_PROFILE:-PIN}"
+SIMDFONY_SRC="$(v2_normalize_src_arg "${SRC_DIR:-$SIMDFONY_SRC}" "$ORIG_PWD")"
 REJECT_ONLY=0
 CHECK_ONLY=0
 SUITE_NAME=""
@@ -21,8 +23,8 @@ while (( $# > 0 )); do
   case "$1" in
     --profile) shift; PROFILE="$1" ;;
     --profile=*) PROFILE="${1#*=}" ;;
-    --src) shift; SIMDFONY_SRC="$1" ;;
-    --src=*) SIMDFONY_SRC="${1#*=}" ;;
+    --src) shift; SIMDFONY_SRC="$(v2_normalize_src_arg "$1" "$ORIG_PWD")" ;;
+    --src=*) SIMDFONY_SRC="$(v2_normalize_src_arg "${1#*=}" "$ORIG_PWD")" ;;
     --reject) REJECT_ONLY=1 ;;
     --check-only) CHECK_ONLY=1 ;;
     --cases) shift; CASES_CSV="$1" ;;
@@ -45,6 +47,9 @@ while (( $# > 0 )); do
   esac
   shift
 done
+
+export SRC_DIR="$SIMDFONY_SRC"
+export SIMDFONY_SRC="$SIMDFONY_SRC"
 
 v2_load_profile "$PROFILE"
 if (( ! V2_PROFILE_AVAILABLE )); then

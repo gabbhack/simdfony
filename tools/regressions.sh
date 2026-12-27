@@ -14,10 +14,12 @@
 #                        [--src src] [--with-arm-clients] [--with-tails]
 #                        [--strict]
 set -euo pipefail
+ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
 source tools/env.sh
 
 PROFILES=()
+SIMDFONY_SRC="$(v2_normalize_src_arg "${SRC_DIR:-$SIMDFONY_SRC}" "$ORIG_PWD")"
 WITH_ARM_CLIENTS=0
 WITH_TAILS=0
 STRICT=0
@@ -44,10 +46,10 @@ while (( $# > 0 )); do
     --src)
       shift
       [[ $# -gt 0 ]] || { echo "Expected value after --src" >&2; exit 2; }
-      SIMDFONY_SRC="$1"
+      SIMDFONY_SRC="$(v2_normalize_src_arg "$1" "$ORIG_PWD")"
       ;;
     --src=*)
-      SIMDFONY_SRC="${1#*=}"
+      SIMDFONY_SRC="$(v2_normalize_src_arg "${1#*=}" "$ORIG_PWD")"
       ;;
     --with-arm-clients) WITH_ARM_CLIENTS=1 ;;
     --with-tails) WITH_TAILS=1 ;;
@@ -63,6 +65,9 @@ while (( $# > 0 )); do
   esac
   shift
 done
+
+export SRC_DIR="$SIMDFONY_SRC"
+export SIMDFONY_SRC="$SIMDFONY_SRC"
 
 if (( ${#PROFILES[@]} == 0 )); then
   PROFILES=(PIN NEXT PATCH-arm64 PATCH-amd64)
@@ -335,8 +340,8 @@ check_native_arm64() {
   # Optional per-client native ARM64 sweep (§3.1, §11.2) without stopping on first failure.
   # Every client is classified individually by exact client name AND expected diagnostic.
   if (( WITH_ARM_CLIENTS )); then
-    if [[ $SIMDFONY_SRC != src ]]; then
-      record "$V2_PROFILE" "$section" "arm64-clients" "SKIP" "clients sweep requires --src src (current: $SIMDFONY_SRC)"
+    if ! v2_src_uses_v2_layout "$SIMDFONY_SRC"; then
+      record "$V2_PROFILE" "$section" "arm64-clients" "SKIP" "clients sweep requires V2 layout (current: $SIMDFONY_SRC)"
     else
       # shellcheck source=tools/cases.sh
       source tools/cases.sh
@@ -463,8 +468,8 @@ check_tails_matrix() {
   if (( ! WITH_TAILS )); then
     return 0
   fi
-  if [[ $SIMDFONY_SRC != src || ! -f bench/tails.nim ]]; then
-    record "$V2_PROFILE" "$section" "bench-tails" "SKIP" "bench/tails.nim requires --src src (current: $SIMDFONY_SRC)"
+  if ! v2_src_uses_v2_layout "$SIMDFONY_SRC" || [[ ! -f bench/tails.nim ]]; then
+    record "$V2_PROFILE" "$section" "bench-tails" "SKIP" "bench/tails.nim requires V2 layout (current: $SIMDFONY_SRC)"
     return 0
   fi
 

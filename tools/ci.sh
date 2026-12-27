@@ -20,20 +20,21 @@
 #   v2-debug      Native debug and GCC debug
 #   arm64-native  Native arm64 regressions (and per-client sweep when --src src)
 set -euo pipefail
+ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
 source tools/env.sh
 
 PROFILE_MODE="both"
 STRICT_FLAG=()
 CI_GROUPS=()
-SIMDFONY_SRC="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
+SIMDFONY_SRC="$(v2_normalize_src_arg "${SRC_DIR:-${SIMDFONY_SRC:-src}}" "$ORIG_PWD")"
 
 while (( $# > 0 )); do
   case "$1" in
     --profile) shift; PROFILE_MODE="$1" ;;
     --profile=*) PROFILE_MODE="${1#*=}" ;;
-    --src) shift; SIMDFONY_SRC="$1"; SRC_DIR="$1" ;;
-    --src=*) SIMDFONY_SRC="${1#*=}"; SRC_DIR="${1#*=}" ;;
+    --src) shift; SIMDFONY_SRC="$(v2_normalize_src_arg "$1" "$ORIG_PWD")"; SRC_DIR="$SIMDFONY_SRC" ;;
+    --src=*) SIMDFONY_SRC="$(v2_normalize_src_arg "${1#*=}" "$ORIG_PWD")"; SRC_DIR="$SIMDFONY_SRC" ;;
     --strict) STRICT_FLAG=(--strict) ;;
     -h|--help)
       sed -n '2,22p' "$0"

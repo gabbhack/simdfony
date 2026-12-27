@@ -6,13 +6,21 @@
 # - Forced-include model verification (probe counts, BW-without-VBMI2 rejection, block counts).
 # - Full t4a_filter execution on native, GCC, Clang, and QEMU x86-64 CPU tiers.
 set -euo pipefail
+ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 
 NIMONY=${NIMONY:-nimony}
 ZIG=${ZIG:-zig}
 QEMU=${QEMU:-qemu-x86_64}
-SRC_PATH="${SRC_DIR:-${SIMDFONY_PATH:-src}}"
+RAW_SRC="${SRC_DIR:-${SIMDFONY_PATH:-src}}"
+if [[ $RAW_SRC != /* && $ORIG_PWD != "$PWD" && -e "$ORIG_PWD/$RAW_SRC" ]]; then
+  SRC_PATH="$(cd "$ORIG_PWD" && realpath "$RAW_SRC" 2>/dev/null || printf '%s/%s' "$ORIG_PWD" "$RAW_SRC")"
+else
+  SRC_PATH="$RAW_SRC"
+fi
+export SRC_DIR="$SRC_PATH"
+export SIMDFONY_SRC="$SRC_PATH"
 OUT_DIR="${V2_BUILD_ROOT:-$PWD/build}/v2-filter"
 mkdir -p "$OUT_DIR"
 

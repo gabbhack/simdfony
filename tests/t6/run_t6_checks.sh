@@ -44,6 +44,31 @@ QEMU_RV="${QEMU_RV:-$(command -v qemu-riscv64 2>/dev/null || true)}"
 CACHE_ROOT="${V2_T6_CACHE_ROOT:-$PWD/build/v2-loops}"
 mkdir -p "$CACHE_ROOT"
 
+v2_t6_src_fingerprint() {
+  local root
+  root="$(realpath "$1")"
+  {
+    printf 'src-root:%s\n' "$root"
+    printf 'nimony-bin:%s\n' "$(realpath "$NIMONY")"
+    (
+      cd "$root"
+      find . -type f \( -name '*.nim' -o -name '*.h' \) | LC_ALL=C sort | \
+        while IFS= read -r rel; do
+          [[ -n $rel ]] || continue
+          sha256sum -- "$rel"
+        done
+    )
+  } | sha256sum | cut -d' ' -f1
+}
+
+SRC_FINGERPRINT="$(v2_t6_src_fingerprint "$SRC_DIR")"
+FINGERPRINT_FILE="$CACHE_ROOT/.src-fingerprint"
+if [[ ! -f $FINGERPRINT_FILE || "$(cat "$FINGERPRINT_FILE" 2>/dev/null || true)" != "$SRC_FINGERPRINT" ]]; then
+  find "$CACHE_ROOT" -mindepth 1 -maxdepth 1 -name '*.cache' -exec rm -rf -- {} +
+  find "$CACHE_ROOT" -mindepth 1 -maxdepth 1 -type f -exec rm -f -- {} +
+  printf '%s\n' "$SRC_FINGERPRINT" > "$FINGERPRINT_FILE"
+fi
+
 CHECKT6="$CACHE_ROOT/checkt6"
 "$NIMONY" n --silentMake -d:release --nimcache:"$CHECKT6.cache" -o:"$CHECKT6" tools/audit/checkt6.nim
 

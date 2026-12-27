@@ -15,18 +15,19 @@
 # Usage:
 #   tools/scalable.sh [--profile PIN|NEXT] [--src src]
 set -euo pipefail
+ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
 source tools/env.sh
 
 PROFILE="${PROFILE:-PIN}"
-SIMDFONY_SRC="${SRC_DIR:-$SIMDFONY_SRC}"
+SIMDFONY_SRC="$(v2_normalize_src_arg "${SRC_DIR:-$SIMDFONY_SRC}" "$ORIG_PWD")"
 
 while (( $# > 0 )); do
   case "$1" in
     --profile) shift; PROFILE="$1" ;;
     --profile=*) PROFILE="${1#*=}" ;;
-    --src) shift; SIMDFONY_SRC="$1" ;;
-    --src=*) SIMDFONY_SRC="${1#*=}" ;;
+    --src) shift; SIMDFONY_SRC="$(v2_normalize_src_arg "$1" "$ORIG_PWD")" ;;
+    --src=*) SIMDFONY_SRC="$(v2_normalize_src_arg "${1#*=}" "$ORIG_PWD")" ;;
     -h|--help)
       sed -n '2,18p' "$0"
       exit 0
@@ -38,6 +39,9 @@ while (( $# > 0 )); do
   esac
   shift
 done
+
+export SRC_DIR="$SIMDFONY_SRC"
+export SIMDFONY_SRC="$SIMDFONY_SRC"
 
 v2_load_profile "$PROFILE"
 if (( ! V2_PROFILE_AVAILABLE )); then

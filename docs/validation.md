@@ -41,8 +41,8 @@ Individual quality gates:
 | `tools/scalable.sh` | Cross-compiled Arm64 SVE (`off`, `16B`..`256B`) and RISC-V RVV (`128b`..`1024b`), `autoSelect` vs `max512` ceiling enforcement, and Arm64 baseline ASIMDHP half checks (`cortex-a53` vs `max`). |
 | `tools/regressions.sh` | Separate per-profile (`PIN`, `NEXT`, `PATCH-arm64`, `PATCH-amd64`) tracking of upstream compiler regressions (`arm32literal`, `arm32openarray`, `arm32splat`, `mul3_plain`, `mul3_simdloop`, `bench/tails.nim`) with exact per-client/per-diagnostic `KNOWN-FAIL` matching. |
 | `tools/compat.sh` | Strict C11 `-Wall -Wextra -Werror` compilation of all 10 trusted C headers across Clang 15, AArch64 GCC 12 (FP16 `.8h` + scalable vs fixed SVE rejection), freestanding AArch64, and host GCC/Clang/Zig (`--if-available`). |
-| `tools/mutations.sh` | Curated §10.2 mutation suite on disposable copies under `build/` (see below). |
-| `tests/t6/run_t6_checks.sh` | Full T6a `simdLoop` suite: positive, bindings, 16-expr differential, 32 compile-time rejects, 4 PIN policy safety rejects, `-d:noAssertions` failures, NIF plan matrix, and QEMU SVE/RVV. |
+| `tools/mutations.sh` | Curated §10.2 mutation suite (15 mutants across all 14 categories, with `#8a`/`#8b` covering portable scalar and AVX-512 VBMI2 `byteGe`) on disposable copies under `build/` (see below). |
+| `tests/t6/run_t6_checks.sh` | Full T6a `simdLoop` suite: positive, bindings, `ignoreStyle`, 16-expr differential, 41 compile-time rejects, 8 flag/budget/PIN policy safety rejects (+ PIN constant control), `-d:noAssertions` failures, NIF plan matrix, and QEMU SVE/RVV. |
 | `tests/t6b/run_t6b_checks.sh` | Opt-in NEXT amd64 T6b policy verification: `check --fullCheck`, 3-slice padded guard, Arm64 isolation, 3-seed differential, disassembly, and §11.3 paired benchmark. |
 
 ---
@@ -65,7 +65,8 @@ or a failure without the expected diagnostic fails the run.
 | 5 | `dropActiveMask` | `src/simdfony/blocks.nim` | Holeless active-prefix `not` domain check in `tests/t5_blocks.nim` |
 | 6 | `loseLastBlock` | `src/simdfony/blocks.nim` | Tail block coverage in `tests/t5_blocks.nim` |
 | 7 | `filterStridePlus2` | `src/simdfony/private/filterloops.nim` | Scalar filter loop invariant (`0 <= written <= read <= len`) |
-| 8 | `filterGeToGt` | `filterloops.nim` & `trusted/filter.h` | Exhaustive 65,536-pair `t4a_filter` oracle (portable scalar + VBMI2/Icelake) |
+| 8a | `filterGeToGtScalar` | `src/simdfony/private/filterloops.nim` | Exhaustive 65,536-pair `t4a_filter` oracle (portable scalar path, CPU-independent) |
+| 8b | `filterGeToGtVbmi2` | `src/simdfony/private/trusted/filter.h` | Exhaustive `t4a_filter` runtime oracle on VBMI2 CPUs + `checkmut vbmi2-ge` disassembly check on non-VBMI2 CPUs |
 | 9 | `vbmi2OnBwAlone` | `src/simdfony/private/trusted/probe.h` | Pure CPUID/XCR0 decoder fixture in `tests/t2_plans.nim` |
 | 10 | `bypassExecLimit` | `src/simdfony/private/plan.nim` | `max512` never probing/selecting SVE in `tests/t2_plans.nim` |
 | 11 | `reprobeInDispatch` | `src/simdfony/private/trusted/filter.nim` | `-d:simdfonyFilterModel` single-probe counter |

@@ -55,6 +55,32 @@ fi
 CACHE_ROOT="${V2_T6B_CACHE_ROOT:-$PWD/build/v2-loops-t6b}"
 mkdir -p "$CACHE_ROOT/xdg-next" "$CACHE_ROOT/xdg-pin"
 
+v2_t6b_src_fingerprint() {
+  local root
+  root="$(realpath "$1")"
+  {
+    printf 'src-root:%s\n' "$root"
+    printf 'nimony-bin:%s\n' "$(realpath "$NEXT_NIMONY")"
+    (
+      cd "$root"
+      find . -type f \( -name '*.nim' -o -name '*.h' \) | LC_ALL=C sort | \
+        while IFS= read -r rel; do
+          [[ -n $rel ]] || continue
+          sha256sum -- "$rel"
+        done
+    )
+  } | sha256sum | cut -d' ' -f1
+}
+
+SRC_FINGERPRINT="$(v2_t6b_src_fingerprint "$SRC_DIR")"
+FINGERPRINT_FILE="$CACHE_ROOT/.src-fingerprint"
+if [[ ! -f $FINGERPRINT_FILE || "$(cat "$FINGERPRINT_FILE" 2>/dev/null || true)" != "$SRC_FINGERPRINT" ]]; then
+  find "$CACHE_ROOT" -mindepth 1 -maxdepth 1 -name '*.cache' -exec rm -rf -- {} +
+  find "$CACHE_ROOT" -mindepth 1 -maxdepth 1 -type f -exec rm -f -- {} +
+  rm -rf -- "$CACHE_ROOT/pin-t6"
+  printf '%s\n' "$SRC_FINGERPRINT" > "$FINGERPRINT_FILE"
+fi
+
 run_next() {
   XDG_CACHE_HOME="$CACHE_ROOT/xdg-next" "$NEXT_NIMONY" "$@"
 }

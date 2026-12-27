@@ -66,4 +66,32 @@ fi
 echo "Native nested-allocation positive control caught cleanly:"
 head -n 4 "$pos.log"
 
+echo "=== 4. Native operator-symbol positive control (must catch newSeq inside '&+') ==="
+op_pos="$OUT_DIR/noalloc-n-op-posctrl"
+rm -rf "$op_pos.cache" "$op_pos" "$op_pos.nim" "$op_pos.s" "$op_pos.log"
+cat > "$op_pos.nim" <<'NIM'
+import std/syncio
+proc `&+`(a, b: int): int {.noinline.} =
+  let tmp = newSeq[byte](a + b)
+  tmp.len
+proc checkNoAllocRegion*(n: int): int {.noinline.} =
+  n &+ 16
+echo checkNoAllocRegion(32)
+NIM
+"$NIMONY" n -d:release --silentMake --nimcache:"$op_pos.cache" \
+  -o:"$op_pos" -r "$op_pos.nim" >/dev/null
+objdump -d -Mintel --no-show-raw-insn "$op_pos" > "$op_pos.s"
+if check_native_transitive "$op_pos.s" >"$op_pos.log" 2>&1; then
+  echo "FAIL: native transitive scanner MISSED allocation inside '&+' operator!" >&2
+  cat "$op_pos.log" >&2
+  exit 1
+fi
+if ! grep -Fq '&+' "$op_pos.log"; then
+  echo "FAIL: native operator positive control failed without '&+' in call chain:" >&2
+  cat "$op_pos.log" >&2
+  exit 1
+fi
+echo "Native '&+' operator-symbol positive control caught cleanly:"
+head -n 4 "$op_pos.log"
+
 echo "V2 allocations gate ALL PASSED"

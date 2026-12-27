@@ -3,7 +3,35 @@
 # Also verifies PIN (e5cbbd77) T6a defaults remain 100% unchanged and arm64 is isolated.
 # Uses tools/env.sh as the single source of truth for NEXT/PIN profile verification.
 set -euo pipefail
+ORIG_PWD="$PWD"
+CLI_SRC=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --src)
+      [[ $# -ge 2 ]] || { echo "ERROR: --src requires a directory argument" >&2; exit 2; }
+      CLI_SRC="$2"
+      shift 2
+      ;;
+    --src=*)
+      CLI_SRC="${1#--src=}"
+      shift
+      ;;
+    *)
+      echo "ERROR: unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
 cd "$(dirname "$0")/../.."
+
+SRC_DIR="${CLI_SRC:-${SRC_DIR:-${SIMDFONY_SRC:-src}}}"
+if [[ ! -d $SRC_DIR && -d "$ORIG_PWD/$SRC_DIR" ]]; then
+  SRC_DIR="$ORIG_PWD/$SRC_DIR"
+fi
+[[ -d $SRC_DIR ]] || { echo "ERROR: source directory not found: $SRC_DIR" >&2; exit 1; }
+SIMDFONY_SRC="$SRC_DIR"
+export SRC_DIR SIMDFONY_SRC
 
 # shellcheck source=tools/env.sh
 source "$PWD/tools/env.sh"
@@ -31,6 +59,9 @@ run_next() {
   XDG_CACHE_HOME="$CACHE_ROOT/xdg-next" "$NEXT_NIMONY" "$@"
 }
 
+CHECKT6="$CACHE_ROOT/checkt6"
+run_next n --silentMake -d:release --nimcache:"$CHECKT6.cache" -o:"$CHECKT6" tools/audit/checkt6.nim
+
 run_client() {
   local label=$1 exe=$2 out
   if ! out=$("$exe"); then
@@ -41,7 +72,7 @@ run_client() {
 }
 
 echo "=== 0. Verify Bare -d:simdfonyNextAmd64Policy Rejected Without Verified Profile ==="
-if run_next check --fullCheck --path:src --silentMake \
+if run_next check --fullCheck --path:"$SRC_DIR" --silentMake \
     --nimcache:"$CACHE_ROOT/reject-bare-nextpol.cache" \
     -d:simdfonyNextAmd64Policy tests/t6b/t6b_next_policy.nim >"$CACHE_ROOT/reject-bare-nextpol.log" 2>&1 || \
    ! grep -Fq "simdLoop: simdfonyNextAmd64Policy requires a verified NEXT compiler profile" "$CACHE_ROOT/reject-bare-nextpol.log"; then
@@ -56,7 +87,7 @@ for mode in default nextpol; do
   flags=()
   if [[ $mode == nextpol ]]; then flags=("${NEXT_POL_FLAGS[@]}"); fi
   for f in tests/t6b/t6b_next_policy.nim tests/t6/loops_positive.nim tests/t6/loops_bindings.nim tests/t6/loops_differential.nim tests/t6/loops_ignorestyle.nim; do
-    run_next check --fullCheck --path:src --silentMake \
+    run_next check --fullCheck --path:"$SRC_DIR" --silentMake \
       --nimcache:"$CACHE_ROOT/fullcheck-$mode.cache" "${flags[@]}" "$f"
   done
   echo "PASS [NEXT check --fullCheck] $mode (5/5 files)"
@@ -69,7 +100,7 @@ for target in base v3; do
   for tail in Scalar Padded; do
     exe="$CACHE_ROOT/next-n-$target-$tail"
     run_next n -d:release "${NEXT_POL_FLAGS[@]}" -d:"simdfony${tail}Tail" \
-      --path:src --silentMake --nimcache:"$exe.cache" "${tflags[@]}" \
+      --path:"$SRC_DIR" --silentMake --nimcache:"$exe.cache" "${tflags[@]}" \
       -o:"$exe" tests/t6b/t6b_next_policy.nim
     if [[ $target == v3 && $HOST_V3 -eq 0 ]]; then
       echo "SKIP [NEXT n v3 $tail] compiled ok; host CPU lacks x86-64-v3"
@@ -81,7 +112,7 @@ done
 
 # Also verify C backend with T6b flags is unaffected
 exe="$CACHE_ROOT/next-c-base"
-run_next c -d:release "${NEXT_POL_FLAGS[@]}" --path:src --silentMake \
+run_next c -d:release "${NEXT_POL_FLAGS[@]}" --path:"$SRC_DIR" --silentMake \
   --nimcache:"$exe.cache" -o:"$exe" tests/t6b/t6b_next_policy.nim
 run_client "NEXT c base" "$exe"
 
@@ -91,7 +122,7 @@ import simdfony/loops
 func mul3(dst: var openArray[float32]; a, b, c: openArray[float32]) {.simdLoop.} =
   for i in 0 ..< dst.len: dst[i] = a[i] * b[i] + c[i]
 NIM
-if run_next n -d:release "${NEXT_POL_FLAGS[@]}" -d:simdfonyLoopArray --path:src \
+if run_next n -d:release "${NEXT_POL_FLAGS[@]}" -d:simdfonyLoopArray --path:"$SRC_DIR" \
     --silentMake --nimcache:"$CACHE_ROOT/reject-3slice.cache" -o:"$CACHE_ROOT/reject-3slice" \
     "$CACHE_ROOT/reject_t6b_3slice.nim" >"$CACHE_ROOT/reject-3slice.log" 2>&1 || \
    ! grep -Fq "simdLoop: expression form not supported by native array policy" "$CACHE_ROOT/reject-3slice.log"; then
@@ -103,89 +134,13 @@ echo "PASS [NEXT T6b reject] 3-slice form rejected under -d:simdfonyLoopArray"
 
 echo "=== 3. NIF Plan Verification on NEXT amd64 (T6b) AND Arm64 Isolation Check ==="
 amd64_tree=$(grep -lE '^\(stmts@,[^,]*,tests/t6b/t6b_next_policy.nim' "$CACHE_ROOT/next-n-base-Scalar.cache"/*.s.nif)
-python3 - "$amd64_tree" <<'PY'
-import re, sys
-lines = open(sys.argv[1]).read().splitlines()
-funcs = {}
-i = 0
-while i < len(lines):
-  m = re.match(r'\s*\((func|proc)[^\s]*\s+:([^\s]+)', lines[i])
-  if m:
-    name = m.group(2)
-    buf = [lines[i]]
-    bal = lines[i].count('(') - lines[i].count(')')
-    i += 1
-    while i < len(lines) and bal > 0:
-      buf.append(lines[i])
-      bal += lines[i].count('(') - lines[i].count(')')
-      i += 1
-    funcs[name] = "\n".join(buf)
-  else:
-    i += 1
-
-def targets_of(base):
-  for k, v in funcs.items():
-    if k.startswith(base + "With."):
-      raw = re.findall(r'\(call[^\s]*\s+(tmp\.[^\s\)]+)', v)
-      return list(dict.fromkeys(t.split('@')[0] for t in raw))
-  raise AssertionError(f"missing {base}With")
-
-for k in ("constant", "offset", "six", "horner", "blend"):
-  ts = targets_of(k)
-  assert len(ts) == 1, f"T6b amd64 {k}: expected 1 indexed body, got {len(ts)}"
-  b = funcs[ts[0]]
-  assert "laneIndices." in b and "hasFullBlock." not in b, f"T6b amd64 {k}: not indexed!"
-
-for k in ("triplePlus", "tripleMinus", "triplePerm1", "triplePerm2",
-          "readsDstTwoInputs", "fourInputs", "fourInputsReadsDst"):
-  ts = targets_of(k)
-  assert len(ts) == 2, f"T6b amd64 {k}: expected 2 fixed bodies (Pack[1], Pack[4]), got {len(ts)}"
-  for t in ts:
-    b = funcs[t]
-    assert "hasFullBlock." in b, f"T6b amd64 {k} ({t}): missing hasFullBlock"
-    assert "laneIndices." not in b, f"T6b amd64 {k} ({t}): forbidden laneIndices emitted!"
-  assert "partBlockStore." in funcs[ts[1]], f"T6b amd64 {k}: Pack[4] missing padded tail!"
-
-print("PASS [NIF T6b amd64] 5/5 (0..2 slices) = single indexed; 7/7 (3+ slices) = Pack[1]+Pack[4] padded, 0 indexed")
-PY
+"$CHECKT6" t6b-amd64 "$amd64_tree"
 
 # Arm64 isolation check: even WITH verified NEXT policy flags, arm64 MUST keep PIN budget!
 run_next check --fullCheck --cpu:arm64 --define:nimNativeBackend "${NEXT_POL_FLAGS[@]}" \
-  --path:src --silentMake --nimcache:"$CACHE_ROOT/arm64-iso.cache" tests/t6b/t6b_next_policy.nim
+  --path:"$SRC_DIR" --silentMake --nimcache:"$CACHE_ROOT/arm64-iso.cache" tests/t6b/t6b_next_policy.nim
 arm_tree=$(grep -lE '^\(stmts@,[^,]*,tests/t6b/t6b_next_policy.nim' "$CACHE_ROOT/arm64-iso.cache"/*.s.nif)
-python3 - "$arm_tree" <<'PY'
-import re, sys
-lines = open(sys.argv[1]).read().splitlines()
-funcs = {}
-i = 0
-while i < len(lines):
-  m = re.match(r'\s*\((func|proc)[^\s]*\s+:([^\s]+)', lines[i])
-  if m:
-    name = m.group(2)
-    buf = [lines[i]]
-    bal = lines[i].count('(') - lines[i].count(')')
-    i += 1
-    while i < len(lines) and bal > 0:
-      buf.append(lines[i])
-      bal += lines[i].count('(') - lines[i].count(')')
-      i += 1
-    funcs[name] = "\n".join(buf)
-  else:
-    i += 1
-
-def targets_of(base):
-  for k, v in funcs.items():
-    if k.startswith(base + "With."):
-      raw = re.findall(r'\(call[^\s]*\s+(tmp\.[^\s\)]+)', v)
-      return list(dict.fromkeys(t.split('@')[0] for t in raw))
-  raise AssertionError(f"missing {base}With")
-
-for k in ("constant", "offset", "six", "horner"):
-  ts = targets_of(k)
-  assert len(ts) == 2 and all("hasFullBlock." in funcs[t] for t in ts), \
-    f"Arm64 isolation FAILED on {k}: targets={ts}"
-print("PASS [NIF arm64 isolation] arm64 ignores -d:simdfonyNextAmd64Policy (keeps safe PIN policy)")
-PY
+"$CHECKT6" t6b-arm64 "$arm_tree"
 
 echo "=== 4. Seeded Differential Tests on NEXT T6b (seeds 20261224, 42, 17 × baseline & V3) ==="
 gen_exe="$CACHE_ROOT/loopexprs"
@@ -225,7 +180,7 @@ NIM
     tflags=()
     if [[ $target == v3 ]]; then tflags=(--cpu:amd64 --cpuExtension:x86v3); fi
     exe="$CACHE_ROOT/diff-$seed-$target"
-    run_next n -d:release "${NEXT_POL_FLAGS[@]}" --path:src --silentMake \
+    run_next n -d:release "${NEXT_POL_FLAGS[@]}" --path:"$SRC_DIR" --silentMake \
       --nimcache:"$exe.cache" "${tflags[@]}" -o:"$exe" "$client"
     if [[ $target == v3 && $HOST_V3 -eq 0 ]]; then
       echo "SKIP [NEXT diff seed=$seed v3] compiled ok; host CPU lacks x86-64-v3"
@@ -243,25 +198,13 @@ for policy in pinpol nextpol; do
     tflags=()
     if [[ $target == v3 ]]; then tflags=(--cpu:amd64 --cpuExtension:x86v3); fi
     exe="$CACHE_ROOT/probe-$policy-$target"
-    run_next n -d:release --path:src --silentMake --nimcache:"$exe.cache" \
+    run_next n -d:release --path:"$SRC_DIR" --silentMake --nimcache:"$exe.cache" \
       "${pflags[@]}" "${tflags[@]}" -o:"$exe" bench/t6b_probe.nim
     objdump -d -Mintel --no-show-raw-insn "$exe" > "$exe.s"
   done
 done
 
-python3 - "$CACHE_ROOT/probe-nextpol-base.s" "$CACHE_ROOT/probe-nextpol-v3.s" <<'PY'
-import re, sys
-for label, path, expect_ops in [
-  ("base", sys.argv[1], ("mulps", "addps")),
-  ("v3",   sys.argv[2], ("vmulps", "vaddps")),
-]:
-  text = open(path).read()
-  funcs = re.findall(r'<tmp[._]\d+[._][^>]+>:\n(.*?)(?=\n[0-9a-f]+ <|\Z)', text, re.S)
-  assert len(funcs) >= 2, f"{label}: expected >=2 tmp.* kernels, got {len(funcs)}"
-  found = {op: any(re.search(rf'\b{op}\b', f) for f in funcs) for op in expect_ops}
-  assert all(found.values()), f"{label}: missing expected SIMD ops in tmp.*: {found}"
-  print(f"PASS [disasm NEXT {label}] verified {expect_ops} in {len(funcs)} tmp.* kernels")
-PY
+"$CHECKT6" t6b-disasm "$CACHE_ROOT/probe-nextpol-base.s" "$CACHE_ROOT/probe-nextpol-v3.s"
 
 if [[ ${V2_T6B_SKIP_BENCH:-0} != 1 ]]; then
   for run in {1..10}; do
@@ -277,31 +220,7 @@ if [[ ${V2_T6B_SKIP_BENCH:-0} != 1 ]]; then
     done
   done
 
-  python3 - "$CACHE_ROOT" "$HOST_V3" <<'PY'
-import statistics, sys
-root = sys.argv[1]
-host_v3 = int(sys.argv[2])
-names = {0: "plain (control)", 1: "simdLoop lit (x*k+3.25)", 2: "simdLoop six (x+a+b+c+d+e+f)"}
-
-def read_medians(path):
-  by_id = {0: [], 1: [], 2: []}
-  for line in open(path):
-    i, ns = line.strip().split(",")
-    by_id[int(i)].append(float(ns))
-  return {k: statistics.median(v) for k, v in by_id.items()}
-
-print(f"{'Target':<8} {'Loop':<30} {'PIN-pol ns':>11} {'T6b-pol ns':>11} {'Ratio med [min; max]':>24}")
-targets = ("base", "v3") if host_v3 else ("base",)
-for target in targets:
-  pin_runs = [read_medians(f"{root}/run-{r}-pinpol-{target}.csv") for r in range(1, 11)]
-  t6b_runs = [read_medians(f"{root}/run-{r}-nextpol-{target}.csv") for r in range(1, 11)]
-  for i in (0, 1, 2):
-    p_med = statistics.median(r[i] for r in pin_runs)
-    t_med = statistics.median(r[i] for r in t6b_runs)
-    ratios = [pin_runs[k][i] / t6b_runs[k][i] for k in range(10)]
-    r_med = statistics.median(ratios)
-    print(f"{target:<8} {names[i]:<30} {p_med:11.2f} {t_med:11.2f} {r_med:7.2f}x [{min(ratios):5.2f}; {max(ratios):6.2f}]")
-PY
+  "$CHECKT6" t6b-bench "$CACHE_ROOT" "$HOST_V3"
   if (( ! HOST_V3 )); then
     echo "SKIP [bench NEXT v3] compiled + disasm verified; host CPU lacks x86-64-v3"
   fi
@@ -317,8 +236,8 @@ fi
 if (( has_pin_cand )); then
   v2_load_profile PIN
   if [[ ${V2_PROFILE_AVAILABLE:-0} == 1 && -n ${V2_NIMONY:-} && -x $V2_NIMONY ]]; then
-    NIMONY_PIN="$V2_NIMONY" V2_T6_CACHE_ROOT="$CACHE_ROOT/pin-t6" \
-      bash tests/t6/run_t6_checks.sh | grep -E '^(===|PASS \[flag-reject\]|PASS \[pin-control\]|PASS \[pin-plans\]|PASS \[audit\]|=== ALL)'
+    NIMONY_PIN="$V2_NIMONY" SRC_DIR="$SRC_DIR" SIMDFONY_SRC="$SRC_DIR" V2_T6_CACHE_ROOT="$CACHE_ROOT/pin-t6" \
+      bash tests/t6/run_t6_checks.sh --src "$SRC_DIR" | grep -E '^(===|PASS \[flag-reject\]|PASS \[pin-control\]|PASS \[pin-plans\]|PASS \[audit\]|=== ALL)'
   else
     echo "SKIP [PIN regression] PIN profile unavailable in NEXT-only environment"
   fi

@@ -26,13 +26,14 @@ source tools/env.sh
 PROFILE_MODE="both"
 STRICT_FLAG=()
 CI_GROUPS=()
+SIMDFONY_SRC="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
 
 while (( $# > 0 )); do
   case "$1" in
     --profile) shift; PROFILE_MODE="$1" ;;
     --profile=*) PROFILE_MODE="${1#*=}" ;;
-    --src) shift; SIMDFONY_SRC="$1" ;;
-    --src=*) SIMDFONY_SRC="${1#*=}" ;;
+    --src) shift; SIMDFONY_SRC="$1"; SRC_DIR="$1" ;;
+    --src=*) SIMDFONY_SRC="${1#*=}"; SRC_DIR="${1#*=}" ;;
     --strict) STRICT_FLAG=(--strict) ;;
     -h|--help)
       sed -n '2,22p' "$0"
@@ -44,6 +45,9 @@ while (( $# > 0 )); do
   esac
   shift
 done
+
+export SRC_DIR="$SIMDFONY_SRC"
+export SIMDFONY_SRC="$SIMDFONY_SRC"
 
 if (( ${#CI_GROUPS[@]} == 0 )); then
   CI_GROUPS=(t0 v2-check v2-release v2-sanitize v2-cross)
@@ -92,7 +96,7 @@ run_v2_release_for() {
 run_v2_x86_for() {
   local p=$1 rc=0
   ci_profile_env "$p" || return $?
-  SIMDFONY_PATH="$SIMDFONY_SRC" NIMONY="$CI_NIMONY" ZIG="${ZIG:-zig}" QEMU="${QEMU_X86:-qemu-x86_64}" \
+  SRC_DIR="$SIMDFONY_SRC" SIMDFONY_PATH="$SIMDFONY_SRC" NIMONY="$CI_NIMONY" ZIG="${ZIG:-zig}" QEMU="${QEMU_X86:-qemu-x86_64}" \
     XDG_CACHE_HOME="$CI_XDG" ZIG_GLOBAL_CACHE_DIR="$V2_BUILD_ROOT/zig-cache" \
     tools/predicates.sh || rc=$?
   tools/codegen.sh --profile "$p" --src "$SIMDFONY_SRC" || rc=$?
@@ -134,10 +138,11 @@ run_group() {
           done
         done
         if [[ $p == PIN ]]; then
-          V2_T6_CACHE_ROOT="$V2_BUILD_ROOT/t6" NIMONY="$CI_NIMONY" NIMONY_PIN="$CI_NIMONY" \
+          SRC_DIR="$SIMDFONY_SRC" SIMDFONY_SRC="$SIMDFONY_SRC" \
+            V2_T6_CACHE_ROOT="$V2_BUILD_ROOT/t6" NIMONY="$CI_NIMONY" NIMONY_PIN="$CI_NIMONY" \
             ZIG="${ZIG:-zig}" QEMU_ARM="${QEMU_ARM:-qemu-aarch64}" QEMU_RV="${QEMU_RV:-qemu-riscv64}" \
             XDG_CACHE_HOME="$CI_XDG" ZIG_GLOBAL_CACHE_DIR="$V2_BUILD_ROOT/zig-cache" \
-            bash tests/t6/run_t6_checks.sh || rc=$?
+            bash tests/t6/run_t6_checks.sh --src "$SIMDFONY_SRC" || rc=$?
         fi
         tools/regressions.sh --profile "$p" --src "$SIMDFONY_SRC" --with-tails "${STRICT_FLAG[@]}" || rc=$?
       done
@@ -148,9 +153,10 @@ run_group() {
         tools/test.sh --profile NEXT --src "$SIMDFONY_SRC" --reject || rc=$?
         tools/test.sh --profile NEXT --src "$SIMDFONY_SRC" --check-only || rc=$?
         PROFILE=NEXT SRC_DIR="$SIMDFONY_SRC" NIMONY="$CI_NIMONY" XDG_CACHE_HOME="$CI_XDG" tools/api.sh || rc=$?
-        NIMONY_NEXT="$CI_NIMONY" ZIG="${ZIG:-zig}" QEMU_X86="${QEMU_X86:-qemu-x86_64}" \
+        SRC_DIR="$SIMDFONY_SRC" SIMDFONY_SRC="$SIMDFONY_SRC" \
+          NIMONY_NEXT="$CI_NIMONY" ZIG="${ZIG:-zig}" QEMU_X86="${QEMU_X86:-qemu-x86_64}" \
           QEMU_ARM="${QEMU_ARM:-qemu-aarch64}" QEMU_RV="${QEMU_RV:-qemu-riscv64}" \
-          bash tests/t6b/run_t6b_checks.sh || rc=$?
+          bash tests/t6b/run_t6b_checks.sh --src "$SIMDFONY_SRC" || rc=$?
         tools/regressions.sh --profile NEXT --src "$SIMDFONY_SRC" --with-tails --with-arm-clients "${STRICT_FLAG[@]}" || rc=$?
       fi
       ;;
@@ -204,7 +210,7 @@ run_group() {
       ;;
     arm64-native)
       local -a extra=(--src "$SIMDFONY_SRC" "${STRICT_FLAG[@]}")
-      if [[ $SIMDFONY_SRC == src ]]; then extra+=(--with-arm-clients); fi
+      if v2_src_uses_v2_layout "$SIMDFONY_SRC"; then extra+=(--with-arm-clients); fi
       if [[ $PROFILE_MODE == both ]]; then
         extra+=(--profile all)
       else

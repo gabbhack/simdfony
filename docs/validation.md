@@ -11,18 +11,21 @@ verification against `nimony.rev` (PIN `e5cbbd77`) and `nimony.next.rev`
 tools/bootstrap.sh --profile PIN
 tools/bootstrap.sh --profile NEXT
 
-# Full CI groups (PIN)
-tools/ci.sh v2-gates
-tools/ci.sh v2-check
-tools/ci.sh v2-release
-tools/ci.sh v2-x86
-tools/ci.sh v2-cross
-tools/ci.sh v2-sanitize
-tools/ci.sh v2-debug
+# PIN-only CI groups (work without NEXT installed; always pass --profile PIN)
+tools/ci.sh --profile PIN v2-gates
+tools/ci.sh --profile PIN v2-check
+tools/ci.sh --profile PIN v2-release
+tools/ci.sh --profile PIN v2-x86
+tools/ci.sh --profile PIN v2-cross
+tools/ci.sh --profile PIN v2-sanitize
+tools/ci.sh --profile PIN v2-debug
 
-# Mandatory NEXT PR CI groups
+# Mandatory NEXT PR CI groups (require verified NEXT toolchain)
 tools/ci.sh --profile NEXT next-gates
 tools/ci.sh --profile NEXT next-release
+
+# Combined PIN + NEXT CI groups (require both PIN and NEXT installed)
+tools/ci.sh --profile both v2-check v2-release v2-x86
 ```
 
 Individual quality gates:

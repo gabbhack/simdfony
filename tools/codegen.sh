@@ -55,7 +55,8 @@ v2_discover_tools
 # Build an index of defined text symbols: "addr size name" (hex addr, hex size).
 index_symbols() {
   local exe=$1 sym_file=$2
-  nm -S --defined-only "$exe" | awk '$3 ~ /[tT]/ && NF == 4 {print $1, $2, $4}' >"$sym_file"
+  nm -S --defined-only "$exe" >"$sym_file.raw"
+  "$V2_CHECKCODEGEN" nm-text "$sym_file.raw" >"$sym_file"
 }
 
 dump_addr_sym() {
@@ -67,26 +68,16 @@ dump_addr_sym() {
     "--stop-address=$(printf '0x%x' "$stop")" "$exe" >"$out"
 }
 
-# Disassemble a unique (or first non-clone) symbol matching regex.
+# Disassemble a unique (or first non-clone) symbol matching pattern.
 dump_func() {
   local exe=$1 sym_file=$2 regex=$3 out=$4
-  local -a rows=() exact=()
-  mapfile -t rows < <(awk -v p="$regex" '$3 ~ p {print $1, $2, $3}' "$sym_file")
-  if (( ${#rows[@]} == 0 )); then
+  local row a s n
+  row="$("$V2_CHECKCODEGEN" sym-match "$sym_file" "$regex" --first-nonclone)"
+  if [[ -z $row ]]; then
     echo "Missing symbol matching /$regex/ in $exe" >&2
     exit 1
   fi
-  local r a s n
-  for r in "${rows[@]}"; do
-    read -r a s n <<<"$r"
-    if [[ $n != *.constprop.* && $n != *.isra.* && $n != *.cold ]]; then
-      exact+=("$r")
-    fi
-  done
-  if (( ${#exact[@]} >= 1 )); then
-    rows=("${exact[@]}")
-  fi
-  read -r a s n <<<"${rows[0]}"
+  read -r a s n <<<"$row"
   dump_addr_sym "$exe" "$a" "$s" "$out"
   DUMPED_SYM="$n"
 }
@@ -97,7 +88,7 @@ dump_func() {
 resolve_callee_with_insn() {
   local exe=$1 sym_file=$2 wrapper_regex=$3 insn_regex=$4 out=$5
   local -a queue=()
-  mapfile -t queue < <(awk -v p="$wrapper_regex" '$3 ~ p {print $1}' "$sym_file")
+  mapfile -t queue < <("$V2_CHECKCODEGEN" sym-match "$sym_file" "$wrapper_regex" --addrs)
   if (( ${#queue[@]} == 0 )); then
     echo "Missing wrapper symbol matching /$wrapper_regex/ in $exe" >&2
     exit 1
@@ -106,7 +97,6 @@ resolve_callee_with_insn() {
   local -A sym_size=() sym_name=() seen=()
   local a s n
   while read -r a s n; do
-    # Normalize hex address without leading zeros for matching objdump targets.
     local norm
     norm="$(printf '%x' "0x$a")"
     sym_size[$norm]="$s"
@@ -131,15 +121,8 @@ resolve_callee_with_insn() {
         return 0
       fi
       while IFS= read -r next; do
-        next="$(printf '%x' "0x$next" 2>/dev/null || true)"
         [[ -n $next && -z ${seen[$next]:-} && -n ${sym_size[$next]:-} ]] && next_queue+=("$next")
-      done < <(awk '/(call|jmp|je|jne|jg|jge|jl|jle|ja|jae|jb|jbe)[ \t]+[0-9a-f]+[ \t]+<[^>]+>/ {
-        for (i = 1; i <= NF; i++) {
-          if ($i ~ /^(call|jmp|j[a-z]+)$/ && (i+1) <= NF && $(i+1) ~ /^[0-9a-f]+$/) {
-            print $(i+1); break
-          }
-        }
-      }' "$out.cand" | sort -u)
+      done < <("$V2_CHECKCODEGEN" branch-targets "$out.cand")
       rm -f "$out.cand"
     done
     norm_queue=("${next_queue[@]}")
@@ -159,7 +142,7 @@ resolve_callee_with_insn() {
 verify_callgraph_no_fma_and_mulss() {
   local exe=$1 sym_file=$2 root_regex=$3 out_prefix=$4
   local -a roots=()
-  mapfile -t roots < <(awk -v p="$root_regex" '$3 ~ p {print $1}' "$sym_file")
+  mapfile -t roots < <("$V2_CHECKCODEGEN" sym-match "$sym_file" "$root_regex" --addrs)
   if (( ${#roots[@]} == 0 )); then
     echo "Missing root symbol matching /$root_regex/ in $exe" >&2
     exit 1
@@ -200,15 +183,8 @@ verify_callgraph_no_fma_and_mulss() {
       fi
 
       while IFS= read -r next; do
-        next="$(printf '%x' "0x$next" 2>/dev/null || true)"
         [[ -n $next && -z ${seen[$next]:-} && -n ${sym_size[$next]:-} ]] && next_queue+=("$next")
-      done < <(awk '/(call|jmp|je|jne|jg|jge|jl|jle|ja|jae|jb|jbe)[ \t]+[0-9a-f]+[ \t]+<[^>]+>/ {
-        for (i = 1; i <= NF; i++) {
-          if ($i ~ /^(call|jmp|j[a-z]+)$/ && (i+1) <= NF && $(i+1) ~ /^[0-9a-f]+$/) {
-            print $(i+1); break
-          }
-        }
-      }' "$asm_out" | sort -u)
+      done < <("$V2_CHECKCODEGEN" branch-targets "$asm_out")
     done
     queue=("${next_queue[@]}")
   done
@@ -221,20 +197,85 @@ verify_callgraph_no_fma_and_mulss() {
   CALLGRAPH_MULSS_SYM="$mulss_sym"
 }
 
+# Walk the ENTIRE transitive call graph reachable from a max128 LTO entry point:
+#   - Fails if ANY reachable callee is sf_probe_features/sf_probe_uncached/sf_read_xcr0
+#     or any wide AVX2/AVX-512 kernel (*_avx2*, *_avx512*).
+#   - In strict mode (C baseline LTO), fails if ANY reachable callee contains
+#     ymm, zmm, cpuid, or xgetbv.
+#   - In v3 mode (C static V3 LTO), fails if ANY reachable callee contains
+#     zmm, cpuid, or xgetbv (and still forbids all *_avx2* / *_avx512* / probe callees).
+#   - Fails if NO reachable callee matches required_xmm_regex (proving the 128-bit
+#     SSE2/VEX-128 kernel was reached).
+verify_callgraph_max128() {
+  local exe=$1 sym_file=$2 root_regex=$3 required_xmm_regex=$4 mode=$5 out_prefix=$6
+  local -a roots=()
+  mapfile -t roots < <("$V2_CHECKCODEGEN" sym-match "$sym_file" "$root_regex" --addrs)
+  if (( ${#roots[@]} == 0 )); then
+    echo "Missing max128 root symbol matching /$root_regex/ in $exe" >&2
+    exit 1
+  fi
+
+  local -A sym_size=() sym_name=() seen=()
+  local a s n
+  while read -r a s n; do
+    local norm
+    norm="$(printf '%x' "0x$a")"
+    sym_size[$norm]="$s"
+    sym_name[$norm]="$n"
+  done <"$sym_file"
+
+  local -a queue=()
+  for a in "${roots[@]}"; do
+    queue+=("$(printf '%x' "0x$a")")
+  done
+
+  local forbid_insn='\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b'
+  if [[ $mode == v3 ]]; then
+    forbid_insn='\b(zmm[0-9]+|cpuid|xgetbv)\b'
+  fi
+
+  local visited=0 xmm_sym="" cur next
+  while (( ${#queue[@]} > 0 )); do
+    local -a next_queue=()
+    for cur in "${queue[@]}"; do
+      [[ -n $cur && -z ${seen[$cur]:-} && -n ${sym_size[$cur]:-} ]] || continue
+      seen[$cur]=1
+      visited=$((visited + 1))
+      local cur_name="${sym_name[$cur]}"
+      if [[ $cur_name =~ ^sf_probe_features|^sf_probe_uncached|^sf_read_xcr0|^sf_.*_(avx2|avx512) ]]; then
+        echo "FAIL [$V2_PROFILE]: Forbidden wide/probe callee '$cur_name' reachable from max128 root /$root_regex/!" >&2
+        exit 1
+      fi
+      local asm_out="${out_prefix}-${cur}.s"
+      dump_addr_sym "$exe" "$cur" "${sym_size[$cur]}" "$asm_out"
+
+      if grep -Eq "$forbid_insn" "$asm_out"; then
+        echo "FAIL [$V2_PROFILE]: Forbidden wide/probe instruction ($mode) in reachable callee '$cur_name' from max128 root /$root_regex/!" >&2
+        grep -m5 -E "$forbid_insn" "$asm_out" >&2
+        exit 1
+      fi
+      if [[ -z $xmm_sym ]] && grep -Eq "$required_xmm_regex" "$asm_out"; then
+        xmm_sym="$cur_name"
+      fi
+
+      while IFS= read -r next; do
+        [[ -n $next && -z ${seen[$next]:-} && -n ${sym_size[$next]:-} ]] && next_queue+=("$next")
+      done < <("$V2_CHECKCODEGEN" branch-targets "$asm_out")
+    done
+    queue=("${next_queue[@]}")
+  done
+
+  if [[ -z $xmm_sym ]]; then
+    echo "FAIL [$V2_PROFILE]: No 128-bit xmm kernel matching /$required_xmm_regex/ found in $visited reachable callees from max128 root /$root_regex/!" >&2
+    exit 1
+  fi
+  CALLGRAPH_VISITED="$visited"
+  CALLGRAPH_XMM_SYM="$xmm_sym"
+}
+
 check_dot_loop_accum() {
   local asm_file=$1 reg=$2
-  awk -v reg="$reg" '
-    $1 ~ /^[0-9a-f]+:$/ { line[$1] = NR }
-    $2 == "vmulps" && $3 ~ reg { mul = NR }
-    $2 == "vaddps" && $3 ~ reg { add = NR }
-    $2 ~ /^vfmadd[0-9]+ps$/ && $3 ~ reg { fused = NR }
-    $2 ~ /^j/ && ($3 ":") in line {
-      start = line[$3 ":"]
-      ok = fused >= start || (mul >= start && add >= start)
-      exit
-    }
-    END { if (!ok) { print "Missing " reg " dot accumulation in " FILENAME; exit 1 } }
-  ' "$asm_file"
+  "$V2_CHECKCODEGEN" dot-accum "$asm_file" "$reg"
 }
 
 run_profile_codegen() {
@@ -244,6 +285,7 @@ run_profile_codegen() {
     echo "Profile $profile binary not available" >&2
     exit 1
   fi
+  v2_ensure_checkcodegen
   v2_print_profile_header
 
   local work="$V2_BUILD_ROOT/codegen/${V2_PROFILE}-${V2_EXPECTED_SHA:0:8}"
@@ -459,31 +501,32 @@ SH
     echo "  C V3 host execution  : ok"
   fi
 
-  # 3a. Dedicated max128 ceiling verification client (calls ONLY *With(max128, ...) on
-  #     256-byte / 256-float inputs, NEVER autoSelect/max256/max512):
-  #     - Transitive call-graph BFS on BOTH C baseline and C static V3 proves ZERO
-  #       ymm/zmm/cpuid/xgetbv instructions and ZERO sf_probe_features/avx2/avx512
-  #       callees reachable from findByteWith, scanUntil2OrBelowWith, axpyWith, dotFastWith.
+  # 3a. Dedicated max128 ceiling verification client (calls ONLY public *With(max128, ...)
+  #     on 256-byte / 256-float inputs, NEVER autoSelect/max256/max512):
+  #     - Whole-program LTO (-flto) transitive call-graph BFS on BOTH C baseline and C V3
+  #       proves ZERO sf_probe_features/avx2/avx512 callees and ZERO cpuid/xgetbv/zmm
+  #       (and ZERO ymm on baseline) reachable from cgMax128FindByte, cgMax128ScanUntil,
+  #       cgMax128Axpy, cgMax128DotFast — works even with QEMU_X86_64=""!
   #     - -d:simdfonyTracePlan host check asserts <=128-bit paths (scanBlock16, f32Block4)
   #       and probeCalls == 0 on 256-byte / 256-float inputs.
-  #     - Static musl build verified on qemu-x86_64 -cpu Nehalem (no AVX/AVX2/AVX-512)
-  #       AND -cpu max -d in_asm (runtime proof of 0 ymm/zmm/cpuid executed on AVX-512 CPU).
+  #     - When zig + qemu-x86_64 are available, static musl builds ALSO verify Nehalem
+  #       execution and cpu max -d in_asm (0 ymm/zmm/cpuid executed at runtime).
   local max128_nim="$work/v2_max128_probe.nim"
   cat >"$max128_nim" <<'NIM'
 import std/[assertions, syncio]
 import simdfony
 import simdfony/private/[facts, plan, bytesImpl, scanImpl]
 
-proc cgFindMax128*(x: openArray[byte]; k: byte): int {.noinline.} =
+proc cgMax128FindByte*(x: openArray[byte]; k: byte): int {.noinline.} =
   findByteWith(max128, x, 0, k)
 
-proc cgScanUntilMax128*(x: openArray[byte]; a, b, below: byte): ByteRun {.noinline.} =
+proc cgMax128ScanUntil*(x: openArray[byte]; a, b, below: byte): ByteRun {.noinline.} =
   scanUntil2OrBelowWith(max128, x, 0, a, b, below)
 
-proc cgAxpyMax128*(y: var openArray[float32]; x: openArray[float32]; a: float32) {.noinline.} =
+proc cgMax128Axpy*(y: var openArray[float32]; x: openArray[float32]; a: float32) {.noinline.} =
   axpyWith(max128, y, x, a)
 
-proc cgDotFastMax128*(x, y: openArray[float32]): float32 {.noinline.} =
+proc cgMax128DotFast*(x, y: openArray[float32]): float32 {.noinline.} =
   dotFastWith(max128, x, y)
 
 proc main() =
@@ -491,8 +534,8 @@ proc main() =
   for i in 0 ..< bytes.len:
     bytes[i] = byte((i mod 50) + 40)
   bytes[241] = 0x22'u8
-  assert cgFindMax128(bytes, 0x22'u8) == 241
-  let run = cgScanUntilMax128(bytes, 0x22'u8, 0x5c'u8, 0x20'u8)
+  assert cgMax128FindByte(bytes, 0x22'u8) == 241
+  let run = cgMax128ScanUntil(bytes, 0x22'u8, 0x5c'u8, 0x20'u8)
   assert run.stop == 241 and not run.nonAscii
 
   var x, y = default(array[256, float32])
@@ -500,9 +543,9 @@ proc main() =
     x[i] = float32((i mod 7) + 1)
     y[i] = float32((i mod 5) + 2)
   let y0 = y[0]
-  cgAxpyMax128(y, x, 2.0'f32)
+  cgMax128Axpy(y, x, 2.0'f32)
   assert y[0] == y0 + 2.0'f32 * x[0]
-  assert cgDotFastMax128(x, y) > 0.0'f32
+  assert cgMax128DotFast(x, y) > 0.0'f32
 
   when defined(simdfonyTracePlan):
     var t = default(PlanTrace)
@@ -525,32 +568,40 @@ NIM
   local orig_probe="$probe_nim"
   probe_nim="$max128_nim"
 
-  compile_probe "c-base-max128" c "--cc:$GCC" -d:simdfonyTracePlan
-  index_symbols "$CG_EXE" "$work/asm/c-base-max128.syms"
-  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgFindMax128_' 'v?pmovmskb[ \t]+[^,]*,xmm' "$work/asm/c-base-max128-find.s"
-  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgScanUntilMax128_' 'v?pmovmskb[ \t]+[^,]*,xmm' "$work/asm/c-base-max128-scan.s"
-  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgAxpyMax128_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$work/asm/c-base-max128-axpy.s"
-  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgDotFastMax128_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$work/asm/c-base-max128-dot.s"
-  "$CG_EXE" >/dev/null
-  echo "  C baseline max128    : ok (4/4 xmm kernels + PlanTrace probeCalls=0)"
+  local gcc_lto_cc="$work/gcc-lto-cc"
+  cat >"$gcc_lto_cc" <<SH
+#!/bin/sh
+exec "$GCC" -flto "\$@"
+SH
+  chmod +x "$gcc_lto_cc"
 
-  compile_probe "c-v3-max128" c "--cc:$GCC" "${V2_V3_FLAGS[@]}" -d:simdfonyTracePlan
+  compile_probe "c-base-max128" c "--cc:$gcc_lto_cc" -d:simdfonyTracePlan
+  index_symbols "$CG_EXE" "$work/asm/c-base-max128.syms"
+  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgMax128FindByte_' 'v?pmovmskb[ \t]+[^,]*,xmm' strict "$work/asm/c-base-max128-find"
+  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgMax128ScanUntil_' 'v?pmovmskb[ \t]+[^,]*,xmm' strict "$work/asm/c-base-max128-scan"
+  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgMax128Axpy_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' strict "$work/asm/c-base-max128-axpy"
+  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgMax128DotFast_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' strict "$work/asm/c-base-max128-dot"
+  "$CG_EXE" >/dev/null
+  echo "  C baseline max128    : ok (4/4 LTO call-graph BFS 0 ymm/zmm/cpuid/probe + PlanTrace probeCalls=0)"
+
+  compile_probe "c-v3-max128" c "--cc:$gcc_lto_cc" "${V2_V3_FLAGS[@]}" -d:simdfonyTracePlan
   index_symbols "$CG_EXE" "$work/asm/c-v3-max128.syms"
-  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgFindMax128_' 'v?pmovmskb[ \t]+[^,]*,xmm' "$work/asm/c-v3-max128-find.s"
-  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgScanUntilMax128_' 'v?pmovmskb[ \t]+[^,]*,xmm' "$work/asm/c-v3-max128-scan.s"
-  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgAxpyMax128_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$work/asm/c-v3-max128-axpy.s"
-  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgDotFastMax128_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$work/asm/c-v3-max128-dot.s"
+  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgMax128FindByte_' 'v?pmovmskb[ \t]+[^,]*,xmm' v3 "$work/asm/c-v3-max128-find"
+  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgMax128ScanUntil_' 'v?pmovmskb[ \t]+[^,]*,xmm' v3 "$work/asm/c-v3-max128-scan"
+  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgMax128Axpy_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' v3 "$work/asm/c-v3-max128-axpy"
+  verify_callgraph_max128 "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgMax128DotFast_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' v3 "$work/asm/c-v3-max128-dot"
   if v2_host_supports_v3; then
     "$CG_EXE" >/dev/null
   fi
-  echo "  C V3 max128 ceiling  : ok (4/4 xmm kernels + PlanTrace probeCalls=0)"
+  echo "  C V3 max128 ceiling  : ok (4/4 LTO call-graph BFS 0 zmm/cpuid/avx2/avx512/probe + PlanTrace probeCalls=0)"
 
   if [[ -n $ZIG && -x $ZIG && -n $QEMU_X86 && -x $QEMU_X86 ]]; then
     local musl_cc="$work/x86-musl-cc"
     compile_probe "c-base-max128-musl" c "--cc:$musl_cc" -d:simdfonyTracePlan
     "$QEMU_X86" -cpu Nehalem "$CG_EXE" >/dev/null
     local text_range qtrace
-    text_range="$(LC_ALL=C objdump -h "$CG_EXE" | awk '$2 == ".text" { printf "0x%s..0x%x\n", $4, strtonum("0x"$4) + strtonum("0x"$3) }')"
+    LC_ALL=C objdump -h "$CG_EXE" >"$work/asm/c-base-max128-musl.hdrs"
+    text_range="$("$V2_CHECKCODEGEN" text-range "$work/asm/c-base-max128-musl.hdrs")"
     qtrace="$work/asm/c-base-max128-qemu-max.log"
     "$QEMU_X86" -cpu max -d in_asm -dfilter "$text_range" -D "$qtrace" "$CG_EXE" >/dev/null
     if grep -Eq '\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b' "$qtrace"; then
@@ -575,12 +626,8 @@ SH
     chmod +x "$musl_v3_cc"
     compile_probe "c-v3-max128-musl" c "--cc:$musl_v3_cc" "${V2_V3_FLAGS[@]}" -d:simdfonyTracePlan
     local sf_ranges
-    sf_ranges="$(LC_ALL=C nm -S --defined-only "$CG_EXE" | awk '
-      $3 ~ /^[tT]$/ && $4 ~ /^(cg(Find|ScanUntil|Axpy|DotFast)Max128_|findByte|scanUntil|axpy|dotFast|sf_)/ {
-        lo = strtonum("0x"$1); sz = strtonum("0x"$2)
-        if (sz > 0) printf "%s0x%x..0x%x", (n++ ? "," : ""), lo, lo + sz
-      }')"
-    [[ -n $sf_ranges ]] || { echo "FAIL [$V2_PROFILE]: Failed to resolve Simdfony symbol ranges in $CG_EXE" >&2; exit 1; }
+    LC_ALL=C nm -S --defined-only "$CG_EXE" >"$work/asm/c-v3-max128-musl.nm"
+    sf_ranges="$("$V2_CHECKCODEGEN" sf-ranges "$work/asm/c-v3-max128-musl.nm")"
     qtrace="$work/asm/c-v3-max128-qemu-max.log"
     "$QEMU_X86" -cpu max -d in_asm -dfilter "$sf_ranges" -D "$qtrace" "$CG_EXE" >/dev/null
     if grep -Eq '\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b' "$qtrace"; then

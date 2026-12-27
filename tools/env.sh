@@ -166,7 +166,9 @@ v2_discover_tools() {
       "$(command -v zig 2>/dev/null || true)" || true)"
   fi
 
-  if [[ -z ${QEMU_X86:-} ]]; then
+  if [[ -n ${QEMU_X86_64+x} ]]; then
+    QEMU_X86="$QEMU_X86_64"
+  elif [[ -z ${QEMU_X86+x} ]]; then
     QEMU_X86="$(v2_find_first_exec \
       "$(command -v qemu-x86_64 2>/dev/null || true)" || true)"
   fi
@@ -185,15 +187,28 @@ v2_discover_tools() {
 }
 
 v2_hash_text() {
-  printf '%s' "$1" | sha256sum | awk '{print substr($1, 1, 12)}'
+  printf '%s' "$1" | sha256sum | cut -c1-12
 }
 
 v2_file_hash() {
   if [[ -f $1 ]]; then
-    sha256sum "$1" | awk '{print substr($1, 1, 12)}'
+    sha256sum "$1" | cut -c1-12
   else
     printf 'none'
   fi
+}
+
+v2_full_file_hash() {
+  local target=$1
+  if [[ -e $target ]]; then
+    local resolved
+    resolved="$(realpath "$target" 2>/dev/null || printf '%s' "$target")"
+    if [[ -f $resolved ]]; then
+      sha256sum "$resolved" | cut -d' ' -f1
+      return 0
+    fi
+  fi
+  printf 'missing'
 }
 
 v2_headers_hash() {
@@ -202,7 +217,7 @@ v2_headers_hash() {
     local -a hdrs=()
     mapfile -t hdrs < <(find "$trusted" -maxdepth 2 -name '*.h' -type f 2>/dev/null | LC_ALL=C sort)
     if (( ${#hdrs[@]} > 0 )); then
-      sha256sum "${hdrs[@]}" | sha256sum | awk '{print substr($1, 1, 10)}'
+      sha256sum "${hdrs[@]}" | sha256sum | cut -c1-10
       return 0
     fi
   fi
@@ -259,17 +274,25 @@ v2_verify_bin_sha256() {
 #      (stale PIN arkham outputs `0.0`!).
 v2_probe_next_binaries() {
   local bin=$1 profile=$2
-  local real_bin bin_dir combined_hash probe_root stamp
+  local real_bin bin_dir combined_hash probe_root stamp manifest tool
   real_bin="$(realpath "$bin" 2>/dev/null || printf '%s' "$bin")"
   bin_dir="$(dirname "$real_bin")"
-  combined_hash="$(v2_hash_text "$(v2_file_hash "$bin_dir/$(basename "$real_bin")"):$(v2_file_hash "$bin_dir/arkham"):$(v2_file_hash "$bin_dir/shoggoth"):$(v2_file_hash "$bin_dir/nimsem"):$(v2_file_hash "$bin_dir/nifasm")")"
 
-  probe_root="$V2_BUILD_ROOT/probe-next/$combined_hash"
+  manifest="probe-format=v3-vec
+nimony=$(v2_full_file_hash "$real_bin")"
+  for tool in nimsem shoggoth arkham nifasm nifler niflink nifmake hexer nifc; do
+    manifest="${manifest}
+${tool}=$(v2_full_file_hash "$bin_dir/$tool")"
+  done
+
+  combined_hash="$(printf '%s\n' "$manifest" | sha256sum | cut -c1-16)"
+  probe_root="$V2_BUILD_ROOT/probe-next/v3-vec-$combined_hash"
   stamp="$probe_root.ok"
-  if [[ -f $stamp ]]; then
+  if [[ -f $stamp ]] && [[ "$(cat "$stamp" 2>/dev/null || true)" == "$manifest" ]]; then
     return 0
   fi
 
+  rm -rf "$probe_root" "$stamp"
   mkdir -p "$probe_root/xdg"
   local probe_dup="$probe_root/probe_dup.nim"
   local probe_lit="$probe_root/probe_lit.nim"
@@ -291,8 +314,6 @@ for i in 0 ..< a.len:
     failedAssertImpl("stale arkham f32 literal bug")
 echo "3.25"
 NIM
-
-  rm -rf "$probe_root/dup.cache" "$probe_root/v3.cache" "$probe_root/lit.cache" "$probe_root/v3" "$probe_root/lit"
 
   local log1="$probe_root/fullcheck.log"
   local log2="$probe_root/v3flag.log"
@@ -336,7 +357,7 @@ NIM
     return 1
   fi
 
-  touch "$stamp"
+  printf '%s\n' "$manifest" >"$stamp"
   return 0
 }
 
@@ -515,6 +536,26 @@ SH
 exec "${CLANG:-clang}" -fsanitize=address,undefined -fno-sanitize=function -fno-sanitize-recover=all -fno-omit-frame-pointer "\$@"
 SH
   chmod +x "$V2_ASAN_CC"
+}
+
+# Build (and cache) the pure-Nimony ELF/disassembly helper tools/audit/checkcodegen.nim
+# using the active profile's Nimony compiler. Sets V2_CHECKCODEGEN.
+v2_ensure_checkcodegen() {
+  local src="$V2_REPO_ROOT/tools/audit/checkcodegen.nim"
+  local src_hash key out_dir exe cache xdg
+  src_hash="$(v2_file_hash "$src")"
+  key="$(v2_hash_text "${V2_PROFILE}|${V2_BIN_HASH}|${src_hash}")"
+  out_dir="$V2_BUILD_ROOT/tools"
+  exe="$out_dir/checkcodegen-$key"
+  cache="$out_dir/checkcodegen-$key.cache"
+  xdg="$V2_BUILD_ROOT/xdg/${V2_PROFILE}-${V2_EXPECTED_SHA:0:8}-${V2_PATCH_ID}-${V2_BIN_HASH}-vec"
+  mkdir -p "$out_dir" "$xdg"
+  if [[ ! -x $exe ]]; then
+    rm -rf "$cache" "$exe"
+    XDG_CACHE_HOME="$xdg" "$V2_NIMONY" n -d:release --silentMake \
+      --nimcache:"$cache" -o:"$exe" "$src"
+  fi
+  V2_CHECKCODEGEN="$exe"
 }
 
 # Run frontend check respecting profile capabilities (§3.0):

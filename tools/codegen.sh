@@ -453,13 +453,146 @@ SH
       resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3.syms" '^cgHalfOps_' "v${hop}ph[ \t]+xmm" "$work/asm/c-v3-fp16-$hop.s"
     done
   fi
-  # max128 wrapper must still stay within 128-bit xmm (not leak ymm).
-  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3.syms" '^cgFindMax128_' 'v?pmovmskb[ \t]+[^,]*,xmm' "$work/asm/c-v3-max128.s"
-  echo "  C V3 FP16 & max128 ceiling ($RESOLVED_SYM): ok"
+  echo "  C V3 FP16 ops        : ok"
   if v2_host_supports_v3; then
     "$CG_EXE" >/dev/null
     echo "  C V3 host execution  : ok"
   fi
+
+  # 3a. Dedicated max128 ceiling verification client (calls ONLY *With(max128, ...) on
+  #     256-byte / 256-float inputs, NEVER autoSelect/max256/max512):
+  #     - Transitive call-graph BFS on BOTH C baseline and C static V3 proves ZERO
+  #       ymm/zmm/cpuid/xgetbv instructions and ZERO sf_probe_features/avx2/avx512
+  #       callees reachable from findByteWith, scanUntil2OrBelowWith, axpyWith, dotFastWith.
+  #     - -d:simdfonyTracePlan host check asserts <=128-bit paths (scanBlock16, f32Block4)
+  #       and probeCalls == 0 on 256-byte / 256-float inputs.
+  #     - Static musl build verified on qemu-x86_64 -cpu Nehalem (no AVX/AVX2/AVX-512)
+  #       AND -cpu max -d in_asm (runtime proof of 0 ymm/zmm/cpuid executed on AVX-512 CPU).
+  local max128_nim="$work/v2_max128_probe.nim"
+  cat >"$max128_nim" <<'NIM'
+import std/[assertions, syncio]
+import simdfony
+import simdfony/private/[facts, plan, bytesImpl, scanImpl]
+
+proc cgFindMax128*(x: openArray[byte]; k: byte): int {.noinline.} =
+  findByteWith(max128, x, 0, k)
+
+proc cgScanUntilMax128*(x: openArray[byte]; a, b, below: byte): ByteRun {.noinline.} =
+  scanUntil2OrBelowWith(max128, x, 0, a, b, below)
+
+proc cgAxpyMax128*(y: var openArray[float32]; x: openArray[float32]; a: float32) {.noinline.} =
+  axpyWith(max128, y, x, a)
+
+proc cgDotFastMax128*(x, y: openArray[float32]): float32 {.noinline.} =
+  dotFastWith(max128, x, y)
+
+proc main() =
+  var bytes = default(array[256, byte])
+  for i in 0 ..< bytes.len:
+    bytes[i] = byte((i mod 50) + 40)
+  bytes[241] = 0x22'u8
+  assert cgFindMax128(bytes, 0x22'u8) == 241
+  let run = cgScanUntilMax128(bytes, 0x22'u8, 0x5c'u8, 0x20'u8)
+  assert run.stop == 241 and not run.nonAscii
+
+  var x, y = default(array[256, float32])
+  for i in 0 ..< 256:
+    x[i] = float32((i mod 7) + 1)
+    y[i] = float32((i mod 5) + 2)
+  let y0 = y[0]
+  cgAxpyMax128(y, x, 2.0'f32)
+  assert y[0] == y0 + 2.0'f32 * x[0]
+  assert cgDotFastMax128(x, y) > 0.0'f32
+
+  when defined(simdfonyTracePlan):
+    var t = default(PlanTrace)
+    let r1 = traceFindByte(t, max128, bytes, 0, 0x22'u8)
+    assert r1 == 241 and t.lastPathId == ord(scanBlock16) and t.probeCalls == 0
+    t.reset()
+    let r2 = traceScanUntil2OrBelow(t, max128, bytes, 0, 0x22'u8, 0x5c'u8, 0x20'u8)
+    assert r2.stop == 241 and t.lastPathId == ord(scanBlock16) and t.probeCalls == 0
+    t.reset()
+    let pAxpy = traceF32(t, currentBuild, cpuAvx512Vbmi2, max128, 256, f32OpAxpy)
+    assert pAxpy == f32Block4 and t.lastPathId == ord(f32Block4) and t.probeCalls == 0
+    t.reset()
+    let pDot = traceF32(t, currentBuild, cpuAvx512Vbmi2, max128, 256, f32OpDotFast)
+    assert pDot == f32Block4 and t.lastPathId == ord(f32Block4) and t.probeCalls == 0
+
+  echo "max128 probe ok"
+
+main()
+NIM
+  local orig_probe="$probe_nim"
+  probe_nim="$max128_nim"
+
+  compile_probe "c-base-max128" c "--cc:$GCC" -d:simdfonyTracePlan
+  index_symbols "$CG_EXE" "$work/asm/c-base-max128.syms"
+  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgFindMax128_' 'v?pmovmskb[ \t]+[^,]*,xmm' "$work/asm/c-base-max128-find.s"
+  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgScanUntilMax128_' 'v?pmovmskb[ \t]+[^,]*,xmm' "$work/asm/c-base-max128-scan.s"
+  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgAxpyMax128_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$work/asm/c-base-max128-axpy.s"
+  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-base-max128.syms" '^cgDotFastMax128_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$work/asm/c-base-max128-dot.s"
+  "$CG_EXE" >/dev/null
+  echo "  C baseline max128    : ok (4/4 xmm kernels + PlanTrace probeCalls=0)"
+
+  compile_probe "c-v3-max128" c "--cc:$GCC" "${V2_V3_FLAGS[@]}" -d:simdfonyTracePlan
+  index_symbols "$CG_EXE" "$work/asm/c-v3-max128.syms"
+  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgFindMax128_' 'v?pmovmskb[ \t]+[^,]*,xmm' "$work/asm/c-v3-max128-find.s"
+  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgScanUntilMax128_' 'v?pmovmskb[ \t]+[^,]*,xmm' "$work/asm/c-v3-max128-scan.s"
+  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgAxpyMax128_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$work/asm/c-v3-max128-axpy.s"
+  resolve_callee_with_insn "$CG_EXE" "$work/asm/c-v3-max128.syms" '^cgDotFastMax128_' 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$work/asm/c-v3-max128-dot.s"
+  if v2_host_supports_v3; then
+    "$CG_EXE" >/dev/null
+  fi
+  echo "  C V3 max128 ceiling  : ok (4/4 xmm kernels + PlanTrace probeCalls=0)"
+
+  if [[ -n $ZIG && -x $ZIG && -n $QEMU_X86 && -x $QEMU_X86 ]]; then
+    local musl_cc="$work/x86-musl-cc"
+    compile_probe "c-base-max128-musl" c "--cc:$musl_cc" -d:simdfonyTracePlan
+    "$QEMU_X86" -cpu Nehalem "$CG_EXE" >/dev/null
+    local text_range qtrace
+    text_range="$(LC_ALL=C objdump -h "$CG_EXE" | awk '$2 == ".text" { printf "0x%s..0x%x\n", $4, strtonum("0x"$4) + strtonum("0x"$3) }')"
+    qtrace="$work/asm/c-base-max128-qemu-max.log"
+    "$QEMU_X86" -cpu max -d in_asm -dfilter "$text_range" -D "$qtrace" "$CG_EXE" >/dev/null
+    if grep -Eq '\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b' "$qtrace"; then
+      echo "FAIL [$V2_PROFILE]: baseline max128 executed forbidden ymm/zmm/cpuid/xgetbv under qemu-x86_64 -cpu max!" >&2
+      grep -m5 -E '\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b' "$qtrace" >&2
+      exit 1
+    fi
+    grep -Eq 'pmovmskb.*xmm' "$qtrace" || { echo "FAIL [$V2_PROFILE]: baseline max128 did not execute 128-bit pmovmskb xmm under QEMU!" >&2; exit 1; }
+    grep -Eq '(mul|add)ps.*xmm' "$qtrace" || { echo "FAIL [$V2_PROFILE]: baseline max128 did not execute 128-bit mulps/addps xmm under QEMU!" >&2; exit 1; }
+
+    local musl_v3_cc="$work/x86-musl-v3-cc"
+    cat >"$musl_v3_cc" <<SH
+#!/usr/bin/env bash
+set -euo pipefail
+args=()
+for a in "\$@"; do
+  [[ \$a == "-march=x86-64-v3" ]] && continue
+  args+=("\$a")
+done
+exec "$ZIG" cc -target x86_64-linux-musl -mcpu=x86_64_v3 -Wno-unknown-warning-option "\${args[@]}"
+SH
+    chmod +x "$musl_v3_cc"
+    compile_probe "c-v3-max128-musl" c "--cc:$musl_v3_cc" "${V2_V3_FLAGS[@]}" -d:simdfonyTracePlan
+    local sf_ranges
+    sf_ranges="$(LC_ALL=C nm -S --defined-only "$CG_EXE" | awk '
+      $3 ~ /^[tT]$/ && $4 ~ /^(cg(Find|ScanUntil|Axpy|DotFast)Max128_|findByte|scanUntil|axpy|dotFast|sf_)/ {
+        lo = strtonum("0x"$1); sz = strtonum("0x"$2)
+        if (sz > 0) printf "%s0x%x..0x%x", (n++ ? "," : ""), lo, lo + sz
+      }')"
+    [[ -n $sf_ranges ]] || { echo "FAIL [$V2_PROFILE]: Failed to resolve Simdfony symbol ranges in $CG_EXE" >&2; exit 1; }
+    qtrace="$work/asm/c-v3-max128-qemu-max.log"
+    "$QEMU_X86" -cpu max -d in_asm -dfilter "$sf_ranges" -D "$qtrace" "$CG_EXE" >/dev/null
+    if grep -Eq '\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b' "$qtrace"; then
+      echo "FAIL [$V2_PROFILE]: static V3 max128 executed forbidden ymm/zmm/cpuid/xgetbv under qemu-x86_64 -cpu max!" >&2
+      grep -m5 -E '\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b' "$qtrace" >&2
+      exit 1
+    fi
+    grep -Eq 'v?pmovmskb.*xmm' "$qtrace" || { echo "FAIL [$V2_PROFILE]: static V3 max128 did not execute 128-bit pmovmskb xmm under QEMU!" >&2; exit 1; }
+    grep -Eq 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$qtrace" || { echo "FAIL [$V2_PROFILE]: static V3 max128 did not execute 128-bit f32 xmm under QEMU!" >&2; exit 1; }
+    echo "  C max128 QEMU        : ok (Nehalem pass + baseline & V3 cpu max in_asm 0 ymm/zmm/cpuid, xmm verified)"
+  fi
+  probe_nim="$orig_probe"
 
   # 3b. Dedicated minimal static-only F16C Pack conversion client (NEVER imports/calls
   #     dynamic fromHalfBitsInto/toHalfBitsInto slices). Verifies vcvtph2ps/vcvtps2ph
@@ -488,7 +621,6 @@ proc main() =
 
 main()
 NIM
-  local orig_probe="$probe_nim"
   probe_nim="$static_f16c_nim"
   compile_probe "c-v3-static-f16c" c "--cc:$GCC" "${V2_V3_FLAGS[@]}"
   probe_nim="$orig_probe"

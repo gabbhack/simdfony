@@ -1,4 +1,12 @@
-# Vectorized bodies and scalar tails
+# Vectorized bodies and scalar tails (Historical Pre-V2 Report)
+
+> **Historical measurement report (pre-V2 commit `0e5550a`, reference branch `015c8fc`):**
+> The commands (`tools/profile.sh`) and internal symbol names (`checkLoopInput`,
+> `loopRead`) below belong to commit `0e5550a` and are retained as historical
+> evidence referenced by [architecture-v2.ru.md §2.3 & §3.3](architecture-v2.ru.md).
+> In Simdfony V2, `-d:simdfonyScalarTail` is now the default for `simdfony/loops`
+> (`-d:simdfonyPaddedTail` is opt-in); see [docs/api.md](api.md) and
+> [docs/v2-report.md](v2-report.md) for current V2 results.
 
 **Finding:** on this AVX-512 laptop, the extra element at length 33 was
 expensive mainly because of the padded last block, not the span checks.

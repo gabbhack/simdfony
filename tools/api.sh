@@ -18,17 +18,21 @@ NIMONY=${NIMONY:-nimony}
 : "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$(command -v "$NIMONY")")")")}"
 SRC_DIR=${SRC_DIR:-src}
 PROFILE=${PROFILE:-PIN}
-OUT_ROOT="$PWD/build/v2-gates"
+PURITY_FILE="${V2_API_PURITY:-$PWD/tools/audit/api_purity.txt}"
+OUT_ROOT="${V2_API_OUT:-$PWD/build/v2-gates}"
 mkdir -p "$OUT_ROOT"
 tmp=$(mktemp -d "$OUT_ROOT/api.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
+
+[[ -f "$PURITY_FILE" ]] || { echo "Missing committed API purity baseline: $PURITY_FILE" >&2; exit 1; }
 
 "$NIMONY" n -d:release --silentMake --path:"$NIMONY_ROOT/src/lib" \
   --nimcache:"$tmp/tool-cache" -o:"$tmp/api" tools/audit/publicapi.nim
 
 # Build V2-strict policy awk script:
 # - Forbids ANY private re-export from ANY public module (unlike V1's selection.nim carveout).
-# - Forbids ANY func -> proc weakening relative to baseline.
+# - Forbids ANY public `proc` declaration (func->proc weakening) across all 10 V2 modules (§4.3/§10.1).
+# - Verifies EVERY pure `func` listed in committed `tools/audit/api_purity.txt` stays a `func`.
 # - Enforces root `simdfony.nim` exports ONLY execution, bytes, f32.
 cat >"$tmp/v2_policy.awk" <<'AWK'
 function overload(    key,i,token,depth,params) {
@@ -44,12 +48,19 @@ function overload(    key,i,token,depth,params) {
   return key
 }
 NR == FNR {
-  if ($2 == "func") pure[$1] = 1
-  if ($2 == "proc") previous[overload()] = 1
+  if ($0 ~ /^[[:space:]]*#/ || NF == 0) next
+  required_func[$1] = 1
   next
 }
-$2 == "proc" && ($1 in pure) && !(overload() in previous) {
-  print "Unexpected proc weakening for func API:", overload() > "/dev/stderr"
+$2 == "func" {
+  seen_func[$1] = 1
+}
+$2 == "proc" {
+  if ($1 in required_func) {
+    print "FAIL: func->proc weakening against api_purity.txt:", overload() > "/dev/stderr"
+  } else {
+    print "FAIL: unexpected public proc (func->proc weakening):", overload() > "/dev/stderr"
+  }
   failed = 1
 }
 $2 ~ /^\((export|fromexport|exportexcept)$/ && $3 ~ /^simdfony\/private\// {
@@ -66,18 +77,27 @@ $1 == "simdfony" && $2 ~ /^\((export|fromexport|exportexcept)$/ {
     failed = 1
   }
 }
-END { exit failed + 0 }
+END {
+  for (sym in required_func) {
+    if (!(sym in seen_func)) {
+      print "FAIL: missing required pure func from api_purity.txt:", sym > "/dev/stderr"
+      failed = 1
+    }
+  }
+  exit failed + 0
+}
 AWK
 
-# Self-test the policy script independently (must reject private leaks, root leaks, and func->proc).
-echo 'sample.foo func . (params) .' >"$tmp/p_base"
+# Self-test the policy script independently (must reject private leaks, root leaks, missing func, and func->proc).
+printf 'sample.foo\n' >"$tmp/p_purity"
 for bad in \
   'sample.foo proc . (params) .' \
   'bytes (export simdfony/private/trusted/filter.nim)' \
-  'simdfony (export simdfony/packs.nim)'
+  'simdfony (export simdfony/packs.nim)' \
+  'sample.other func . (params) .'
 do
   echo "$bad" >"$tmp/p_bad"
-  if awk -f "$tmp/v2_policy.awk" "$tmp/p_base" "$tmp/p_bad" 2>"$tmp/p_err"; then
+  if awk -f "$tmp/v2_policy.awk" "$tmp/p_purity" "$tmp/p_bad" 2>"$tmp/p_err"; then
     echo "FAIL: V2 API policy failed to reject: $bad" >&2
     exit 1
   fi
@@ -95,14 +115,15 @@ import simdfony/[execution, bytes, byteTypes, f32, packs, blocks, half, fixed, l
 NIM
   "$NIMONY" check --silentMake --path:"$SRC_DIR" --nimcache:"$sem" "$@" "$client"
 
-  local src name file
+  local src name file src_abs
+  src_abs=$(realpath "$SRC_DIR")
   {
     for src in "$SRC_DIR/simdfony.nim" "$SRC_DIR"/simdfony/*.nim; do
       name=$(basename "$src" .nim)
       file=$(grep -lF "(stmts@,1,$src" "$sem/"*.s.nif)
       [[ -f "$file" ]] || { echo "Missing or ambiguous semantic module for $label: $src" >&2; exit 1; }
-      "$tmp/api" "$file" "$name" "$PWD/$SRC_DIR/"
-      "$tmp/api" "${file%.nif}.idx.nif" "$name" "$PWD/$SRC_DIR/"
+      "$tmp/api" "$file" "$name" "$src_abs/"
+      "$tmp/api" "${file%.nif}.idx.nif" "$name" "$src_abs/"
     done
   } | sort >"$out"
 }
@@ -124,9 +145,9 @@ fi
 
 collect_profile scalable --cpu:arm64 -d:simdfonyScalable
 
-echo "=== 2. Enforcing V2 policy (no private leaks, exact root exports, no func->proc) ==="
+echo "=== 2. Enforcing V2 policy (no private leaks, exact root exports, committed api_purity.txt) ==="
 for cfg in baseline reference v3 scalable; do
-  awk -f "$tmp/v2_policy.awk" "$tmp/sigs-baseline" "$tmp/sigs-$cfg"
+  awk -f "$tmp/v2_policy.awk" "$PURITY_FILE" "$tmp/sigs-$cfg"
   # Verify root simdfony exports all 3 required modules
   for req in simdfony/execution.nim simdfony/bytes.nim simdfony/f32.nim; do
     if ! grep -Fq "simdfony (export $req)" "$tmp/sigs-$cfg"; then

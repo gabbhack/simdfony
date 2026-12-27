@@ -727,7 +727,7 @@ int sf_is_ascii_avx512(const uint8_t *p, size_t n) {
    ========================================================================= */
 #elif defined(__aarch64__)
 
-#if defined(__ARM_NEON)
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
 
 static inline uint32_t sf_neon_movemask(uint8x16_t m) {
@@ -942,6 +942,76 @@ static inline int sf_is_ascii_neon(const uint8_t *p, size_t n) {
         i += 16;
     }
     for (; i < n; ++i) {
+        if (p[i] >= 128u) return 0;
+    }
+    return 1;
+}
+#else
+static inline size_t sf_scan_until_neon(
+        const uint8_t *p, size_t n, uint8_t a, uint8_t b, uint8_t below,
+        int *out_non_ascii) {
+    int seen = 0;
+    for (size_t i = 0; i < n; ++i) {
+        uint8_t u = p[i];
+        if (u == a || u == b || u < below) {
+            *out_non_ascii = seen;
+            return i;
+        }
+        if (u >= 128u) seen = 1;
+    }
+    *out_non_ascii = seen;
+    return n;
+}
+
+static inline ptrdiff_t sf_find_any_neon(
+        const uint8_t *p, size_t n, const uint8_t *keys, size_t k) {
+    for (size_t i = 0; i < n; ++i) {
+        uint8_t u = p[i];
+        for (size_t m = 0; m < k; ++m) {
+            if (u == keys[m]) return (ptrdiff_t)i;
+        }
+    }
+    return -1;
+}
+
+static inline size_t sf_skip_in_neon(
+        const uint8_t *p, size_t n, const uint8_t *keys, size_t k) {
+    for (size_t i = 0; i < n; ++i) {
+        uint8_t u = p[i];
+        int found = 0;
+        for (size_t m = 0; m < k; ++m) {
+            if (u == keys[m]) { found = 1; break; }
+        }
+        if (!found) return i;
+    }
+    return n;
+}
+
+static inline size_t sf_skip_range_neon(
+        const uint8_t *p, size_t n, uint8_t lo, uint8_t hi) {
+    for (size_t i = 0; i < n; ++i) {
+        if (p[i] < lo || p[i] > hi) return i;
+    }
+    return n;
+}
+
+static inline ptrdiff_t sf_find_byte_neon(const uint8_t *p, size_t n, uint8_t k) {
+    for (size_t i = 0; i < n; ++i) {
+        if (p[i] == k) return (ptrdiff_t)i;
+    }
+    return -1;
+}
+
+static inline size_t sf_count_byte_neon(const uint8_t *p, size_t n, uint8_t k) {
+    size_t total = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (p[i] == k) ++total;
+    }
+    return total;
+}
+
+static inline int sf_is_ascii_neon(const uint8_t *p, size_t n) {
+    for (size_t i = 0; i < n; ++i) {
         if (p[i] >= 128u) return 0;
     }
     return 1;

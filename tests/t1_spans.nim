@@ -112,18 +112,77 @@ proc testPureDistanceMath() =
     must(relateAddresses(pa, pbAdj, 8, 2, elemSize) == disjoint, "8 vs 2 at +8 adjacent")
     must(relateAddresses(pbAdj, pa, 2, 8, elemSize) == disjoint, "2 vs 8 at +8 adjacent")
 
+  # Cross-type byte-range distance math (`relateByteRanges`: e.g. float32 (4B) vs uint16 (2B))
+  must(relateByteRanges(1024'u, 1024'u, 0, 0, 4'u, 2'u) == disjoint, "cross-type empty same addr")
+  must(relateByteRanges(1024'u, 1024'u, 0, 3, 4'u, 2'u) == disjoint, "cross-type empty A")
+  must(relateByteRanges(1024'u, 1024'u, 3, 0, 4'u, 2'u) == disjoint, "cross-type empty B")
+  must(relateByteRanges(1024'u, 1024'u, 3, 3, 4'u, 2'u) == overlap,
+       "same start addr with sizeA=4 != sizeB=2 must be overlap (never identical)")
+  must(relateByteRanges(1024'u, 1024'u, 3, 3, 2'u, 4'u) == overlap,
+       "same start addr with sizeA=2 != sizeB=4 must be overlap")
+  must(relateByteRanges(1024'u, 1024'u, 3, 6, 4'u, 2'u) == overlap,
+       "same byte footprint with different element size is overlap")
+  must(relateByteRanges(1024'u, 1024'u, 3, 3, 4'u, 4'u) == identical,
+       "same start, same size, same len is identical")
+  # float32[0..2] = bytes [0..12), uint16[5..7] = bytes [10..16) -> overlap; uint16[6..8] = [12..18) -> disjoint
+  must(relateByteRanges(1024'u, 1024'u + 10'u, 3, 3, 4'u, 2'u) == overlap, "f32[0..2] vs u16 at +10")
+  must(relateByteRanges(1024'u, 1024'u + 11'u, 3, 3, 4'u, 2'u) == overlap, "f32[0..2] vs u16 at +11")
+  must(relateByteRanges(1024'u, 1024'u + 12'u, 3, 3, 4'u, 2'u) == disjoint, "f32[0..2] vs u16 at +12")
+  # Reversed: u16[0..2] = bytes [0..6), f32 at +4 -> overlap, f32 at +5 -> overlap, f32 at +6 -> disjoint
+  must(relateByteRanges(1024'u + 4'u, 1024'u, 3, 3, 4'u, 2'u) == overlap, "f32 at +4 vs u16[0..2]")
+  must(relateByteRanges(1024'u + 5'u, 1024'u, 3, 3, 4'u, 2'u) == overlap, "f32 at +5 vs u16[0..2]")
+  must(relateByteRanges(1024'u + 6'u, 1024'u, 3, 3, 4'u, 2'u) == disjoint, "f32 at +6 vs u16[0..2]")
+  # Overflow safety with huge len and different sizes
+  must(relateByteRanges(1000'u, 1000'u + 400'u, hugeLen, 3, 4'u, 2'u) == overlap, "cross-type hugeLen A")
+  must(relateByteRanges(1000'u + 400'u, 1000'u, 3, hugeLen, 4'u, 2'u) == overlap, "cross-type hugeLen B")
+  must(relateByteRanges(hi - 12'u, hi - 4'u, 2, 2, 4'u, 2'u) == disjoint, "cross-type adjacent near high(uint)")
+  must(relateByteRanges(hi - 12'u, hi - 5'u, 2, 2, 4'u, 2'u) == overlap, "cross-type overlap near high(uint)")
+
+proc testCrossTypeLiveViews() =
+  # Exhaustive cross-type live aliased views over one shared 32-byte backing buffer:
+  # float32 (8 elems, 4B each) vs uint16 (16 elems, 2B each).
+  var raw = default(array[8, float32])
+  let u16p = cast[ptr UncheckedArray[uint16]](addr raw[0])
+  for fa in 0 .. 8:
+    for fb in fa .. 8:
+      let fs = raw.toOpenArray(fa, fb - 1)
+      let fByteA = fa * 4
+      let fByteB = fb * 4
+      for ua in 0 .. 16:
+        for ub in ua .. 16:
+          let us = u16p.toOpenArray(ua, ub - 1)
+          let uByteA = ua * 2
+          let uByteB = ub * 2
+          let expected =
+            if fByteA == fByteB or uByteA == uByteB or fByteB <= uByteA or uByteB <= fByteA:
+              disjoint
+            else:
+              overlap # sizeA (4) != sizeB (2), so never identical
+          must(relateRaw(fs, us) == expected, "relateRaw(f32, u16) mismatch")
+          must(relateRaw(us, fs) == expected, "relateRaw(u16, f32) mismatch")
+  # Distinct buffers of different types -> disjoint
+  var separateU16 = default(array[8, uint16])
+  must(relateRaw(raw, separateU16) == disjoint, "distinct f32 and u16 buffers must be disjoint")
+
 proc testHostileOverloads() =
-  # Verify generic `relate[T]` is immune to caller-scoped hostile overloads.
+  # Verify generic `relate[T]` and `relateRaw[A, B]` are immune to caller-scoped hostile overloads.
   func len(x: openArray[byte]): int = 999
+  func len(x: openArray[uint16]): int = 999
   func `<`(a, b: uint): bool = false
   func `<=`(a, b: int): bool = false
   var data = default(array[8, byte])
+  var raw = default(array[4, float32])
+  let u16p = cast[ptr UncheckedArray[uint16]](addr raw[0])
   must(relate(data.toOpenArray(0, 3), data.toOpenArray(4, 7)) == disjoint,
        "hostile overloads broke disjoint")
   must(relate(data.toOpenArray(0, 3), data.toOpenArray(2, 5)) == overlap,
        "hostile overloads broke overlap")
   must(relate(data.toOpenArray(0, 3), data.toOpenArray(0, 3)) == identical,
        "hostile overloads broke identical")
+  must(relateRaw(raw.toOpenArray(0, 1), u16p.toOpenArray(0, 1)) == overlap,
+       "hostile overloads broke cross-type overlap")
+  must(relateRaw(raw.toOpenArray(0, 1), u16p.toOpenArray(4, 5)) == disjoint,
+       "hostile overloads broke cross-type disjoint")
 
 var byteBuf16 = default(array[16, byte])
 var f32Buf16 = default(array[16, float32])
@@ -131,5 +190,6 @@ testExhaustive16(byteBuf16)
 testExhaustive16(f32Buf16)
 testSpecificCases()
 testPureDistanceMath()
+testCrossTypeLiveViews()
 testHostileOverloads()
-echo "t1_spans ok (23409 byte pairs + 23409 float32 pairs + pure distance + hostile overloads)"
+echo "t1_spans ok (23409 byte pairs + 23409 float32 pairs + cross-type matrix + pure distance + hostile overloads)"

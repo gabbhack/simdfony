@@ -120,6 +120,16 @@ func checkDisjoint*[T](dst, src: openArray[T]): CheckError {.inline.} =
     return checkSpanOverlap
   checkOk
 
+func checkDisjointTyped*[A, B](dst: openArray[A]; src: openArray[B]): CheckError {.inline.} =
+  ## Validates equal length first (`length-mismatch`), then requires strict byte-range
+  ## disjointness across possibly different element types (`span-overlap`).
+  ## Same start address with different element sizes (e.g. `float32` vs `uint16`) is `overlap`.
+  if not system.`==`(system.len(dst), system.len(src)):
+    return checkLengthMismatch
+  if not system.`==`(relateRaw(dst, src), disjoint):
+    return checkSpanOverlap
+  checkOk
+
 func checkScratch*[T](data, scratch: openArray[T]): CheckError {.inline.} =
   ## Validates `scratch.len >= data.len` first (`scratch-short`), then requires strict `disjoint`
   ## for the entire `scratch` span (`span-overlap`). Used by `partitionBlocks`.
@@ -182,6 +192,9 @@ func requireDisjointOrIdentical*[T](dst, src: openArray[T]) {.inline.} =
 
 func requireDisjoint*[T](dst, src: openArray[T]) {.inline.} =
   requireOk(checkDisjoint(dst, src))
+
+func requireDisjointTyped*[A, B](dst: openArray[A]; src: openArray[B]) {.inline.} =
+  requireOk(checkDisjointTyped(dst, src))
 
 func requireScratch*[T](data, scratch: openArray[T]) {.inline.} =
   requireOk(checkScratch(data, scratch))

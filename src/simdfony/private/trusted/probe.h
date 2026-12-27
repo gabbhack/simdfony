@@ -143,7 +143,7 @@ static inline uint32_t sf_probe_uncached(void) {
 #include <sys/auxv.h>
 #endif
 static inline uint32_t sf_probe_uncached(void) {
-#if defined(__ARM_NEON)
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
     const int has_neon = 1;
 #else
     const int has_neon = 0;

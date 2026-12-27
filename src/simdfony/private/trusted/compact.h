@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#if defined(__aarch64__) && defined(__ARM_NEON) && defined(__AARCH64EL__)
+#if defined(__aarch64__) && (defined(__ARM_NEON) || defined(__ARM_NEON__)) && defined(__AARCH64EL__)
 #define SF_COMPACT_NEON 1
 #else
 #define SF_COMPACT_NEON 0

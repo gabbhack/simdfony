@@ -89,7 +89,7 @@ static inline size_t sf_half_ops_static(const uint16_t *a, const uint16_t *b, ui
 #endif
 }
 
-#elif defined(__aarch64__) && defined(__ARM_NEON)
+#elif defined(__aarch64__) && (defined(__ARM_NEON) || defined(__ARM_NEON__))
 #include <arm_neon.h>
 
 static inline size_t sf_half_load_f16c(const uint16_t *src, float *dst, size_t n) {

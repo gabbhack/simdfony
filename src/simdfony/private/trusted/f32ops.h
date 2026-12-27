@@ -174,7 +174,7 @@ float sf_dot_avx512(const float *x, const float *y, size_t n) {
 
 #elif defined(__aarch64__)
 
-#if defined(__ARM_NEON)
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #include <arm_neon.h>
 
 static inline void sf_axpy_neon(float *y, const float *x, float a, size_t n) {
@@ -208,6 +208,22 @@ static inline float sf_dot_neon(const float *x, const float *y, size_t n) {
     while (i < n) {
         sum += x[i] * y[i];
         ++i;
+    }
+    return sum;
+}
+#else
+static inline void sf_axpy_neon(float *y, const float *x, float a, size_t n) {
+    for (size_t i = 0; i < n; ++i) {
+        float xi = x[i];
+        float yi = y[i];
+        y[i] = yi + a * xi;
+    }
+}
+
+static inline float sf_dot_neon(const float *x, const float *y, size_t n) {
+    float sum = 0.0f;
+    for (size_t i = 0; i < n; ++i) {
+        sum += x[i] * y[i];
     }
     return sum;
 }

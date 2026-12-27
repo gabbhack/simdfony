@@ -14,91 +14,17 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 
 NIMONY=${NIMONY:-nimony}
-SRC_DIR=${SRC_DIR:-src}
+SRC_DIR="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
 OUT_DIR="${V2_ALLOCATIONS_OUT:-$PWD/build/v2-gates/allocations}"
 mkdir -p "$OUT_DIR"
 
+CHECKALLOCS="$OUT_DIR/checkallocs"
+rm -rf "$CHECKALLOCS.cache" "$CHECKALLOCS"
+"$NIMONY" n --silentMake -d:release --nimcache:"$CHECKALLOCS.cache" \
+  -o:"$CHECKALLOCS" tools/audit/checkallocs.nim
+
 check_native_transitive() {
-  local asm_file=$1
-  python3 - "$asm_file" <<'PY'
-import re
-import sys
-from collections import deque
-
-asm_path = sys.argv[1]
-with open(asm_path, "r", encoding="utf-8", errors="replace") as f:
-    lines = f.readlines()
-
-graph = {}
-cur = None
-fn_re = re.compile(r"^[0-9a-f]+\s+<([^>]+)>:")
-call_re = re.compile(r"\b(?:call|jmp|j[a-z]+)\s+[0-9a-f]+\s+<([^>+]+)")
-
-for line in lines:
-    m = fn_re.match(line)
-    if m:
-        cur = m.group(1)
-        graph.setdefault(cur, set())
-        continue
-    if cur is not None:
-        cm = call_re.search(line)
-        if cm:
-            target = cm.group(1)
-            if target != cur:
-                graph[cur].add(target)
-
-roots = sorted(k for k in graph if "checkNoAllocRegion" in k)
-if not roots:
-    print("FAIL: checkNoAllocRegion symbol not found in native ELF", file=sys.stderr)
-    sys.exit(1)
-
-# Do not descend inside fatal noreturn panic/abort leaves or heap deallocators
-# (e.g. Nimony emits a dead-tag `if tag == 0xff: destroyHeapStr(s)` check on static
-# strings, and `dealloc`'s internal free-list bookkeeping links to `llAlloc`).
-stop_re = re.compile(
-    r"^(?:failedAssertImpl|failNoAlloc|"
-    r"fail(?:LengthMismatch|InvalidRange|ScratchShort|SpanOverlap|InvalidIndex)|"
-    r"raise[A-Z][A-Za-z0-9]*|sysFatal|panic|quit|"
-    r"destroyHeapStr|dealloc(?:Impl|Shared|BigChunk|OwnedCell)?)(?:\.|$)"
-)
-
-alloc_re = re.compile(
-    r"^(?:malloc|calloc|realloc|mi_malloc|mi_calloc|mi_realloc|"
-    r"rawAlloc|alloc|alloc0|allocImpl|allocShared|allocShared0|"
-    r"allocPages|llAlloc|getBigChunk|getHugeChunk|"
-    r"newSeq|newSeqUninitialized|prepareSeqAdd|setLen|growObj|newObj|nimNewObj)"
-    r"(?:@|\.|_|$)",
-    re.IGNORECASE,
-)
-
-visited = {}
-q = deque()
-for r in roots:
-    visited[r] = [r]
-    q.append((r, [r]))
-
-hits = []
-while q:
-    u, path = q.popleft()
-    for v in sorted(graph.get(u, ())):
-        if v in visited:
-            continue
-        new_path = path + [v]
-        visited[v] = new_path
-        if alloc_re.match(v):
-            hits.append((v, new_path))
-            continue
-        if not stop_re.match(v):
-            q.append((v, new_path))
-
-if hits:
-    for sym, chain in hits:
-        print(f"FAIL: reachable allocator call in native checkNoAllocRegion: {sym}", file=sys.stderr)
-        print(f"  call chain: {' -> '.join(chain)}", file=sys.stderr)
-    sys.exit(1)
-
-print(f"Native transitive call-graph ok: {len(visited)} reachable functions from {roots[0]}, 0 allocator calls")
-PY
+  "$CHECKALLOCS" "$1"
 }
 
 echo "=== 1. C allocation wrapping (GCC & Clang, mimalloc, Scalar & Padded tails) ==="

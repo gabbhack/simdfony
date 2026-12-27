@@ -12,11 +12,18 @@ export LC_ALL=C
 NIMONY=${NIMONY:-nimony}
 ZIG=${ZIG:-zig}
 QEMU=${QEMU:-qemu-x86_64}
-SRC_PATH=${SIMDFONY_PATH:-src}
-OUT_DIR="$PWD/build/v2-filter"
+SRC_PATH="${SRC_DIR:-${SIMDFONY_PATH:-src}}"
+OUT_DIR="${V2_BUILD_ROOT:-$PWD/build}/v2-filter"
 mkdir -p "$OUT_DIR"
 
-# Verify hardware filter bodies in an unstripped ELF binary via nm + objdump.
+CHECKCODEGEN="${CHECKCODEGEN:-$OUT_DIR/checkcodegen}"
+if [[ ! -x $CHECKCODEGEN || tools/audit/checkcodegen.nim -nt $CHECKCODEGEN ]]; then
+  rm -rf "$OUT_DIR/checkcodegen.cache" "$CHECKCODEGEN"
+  "$NIMONY" n -d:release --silentMake --nimcache:"$OUT_DIR/checkcodegen.cache" \
+    -o:"$CHECKCODEGEN" tools/audit/checkcodegen.nim
+fi
+
+# Verify hardware filter bodies in an unstripped ELF binary via nm + objdump + checkcodegen.
 # Args: <exe> <expected_count> <expected_ops_csv_or_empty>
 verify_elf() {
   local exe=$1
@@ -28,50 +35,7 @@ verify_elf() {
   nm --defined-only "$exe" > "$nm_file"
   objdump -d -Mintel --no-show-raw-insn "$exe" > "$asm_file"
 
-  # Inspect disassembly function-by-function: count functions containing register `vpcompressb zmm`
-  # and record their symbol names (handling compiler clones like sf_keep_ne.isra.0 or callNe).
-  awk -v expect_n="$expected_count" -v expect_ops="$expected_ops" '
-    function flush_fn() {
-      if (fn != "" && has_compress) {
-        found_count++
-        found_list = (found_list == "" ? fn : found_list "," fn)
-        if (!has_cmp || !has_popcnt) {
-          printf("FAIL: %s has vpcompressb but missing cmp/popcnt (cmp=%d popcnt=%d)\n", fn, has_cmp, has_popcnt) > "/dev/stderr"
-          bad = 1
-        }
-      }
-      has_compress = 0; has_cmp = 0; has_popcnt = 0
-    }
-    /^[0-9a-f]+ <[^>]+>:/ {
-      flush_fn()
-      fn = $2
-      sub(/^</, "", fn)
-      sub(/>:$/, "", fn)
-      next
-    }
-    $2 == "vpcompressb" && $3 ~ /^zmm/ { has_compress = 1 }
-    $2 ~ /^(vpcmp|vptest)/ && /zmm/     { has_cmp = 1 }
-    $2 == "popcnt"                      { has_popcnt = 1 }
-    END {
-      flush_fn()
-      if (found_count + 0 != expect_n + 0) {
-        printf("FAIL: expected %d hardware filter bodies, got %d (%s)\n", expect_n, found_count + 0, found_list) > "/dev/stderr"
-        exit 1
-      }
-      if (expect_ops != "") {
-        n_ops = split(expect_ops, ops, ",")
-        for (i = 1; i <= n_ops; i++) {
-          op = ops[i]
-          if (index(found_list, op) == 0) {
-            printf("FAIL: expected op %s in hardware filter bodies (%s)\n", op, found_list) > "/dev/stderr"
-            exit 1
-          }
-        }
-      }
-      if (bad) exit 1
-      printf("ELF OK: %d hardware filter bodies [%s]\n", found_count + 0, found_list)
-    }
-  ' "$asm_file"
+  "$CHECKCODEGEN" filter-elf "$asm_file" "$expected_count" "$expected_ops"
 }
 
 build_client() {

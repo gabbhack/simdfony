@@ -9,8 +9,8 @@ export LC_ALL=C
 
 NIMONY=${NIMONY:-nimony}
 : "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$(command -v "$NIMONY")")")")}"
-SRC_DIR=${SRC_DIR:-src}
-OUT_ROOT="$PWD/build/v2-gates"
+SRC_DIR="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
+OUT_ROOT="${V2_AUDIT_OUT:-$PWD/build/v2-gates}"
 mkdir -p "$OUT_ROOT"
 tmp=$(mktemp -d "$OUT_ROOT/audit.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
@@ -62,13 +62,7 @@ if [[ ${1:-} == --list ]]; then
 fi
 
 # Strictly forbid any watched token or foreign file outside $SRC_DIR/simdfony/private/trusted/.
-awk -v prefix="$SRC_DIR/simdfony/private/trusted/" '
-  index($2, prefix) != 1 {
-    print "out of trusted boundary:", $0 > "/dev/stderr"
-    bad = 1
-  }
-  END { exit bad + 0 }
-' "$tmp/current"
+"$tmp/audit" --check-boundary "$SRC_DIR/simdfony/private/trusted/" "$tmp/current"
 
 nim_count=$(find "$SRC_DIR" -type f -name '*.nim' | wc -l)
 trusted_entries=$(wc -l < "$tmp/current")

@@ -292,13 +292,15 @@ for i in 0 ..< a.len:
 echo "3.25"
 NIM
 
+  rm -rf "$probe_root/dup.cache" "$probe_root/v3.cache" "$probe_root/lit.cache" "$probe_root/v3" "$probe_root/lit"
+
   local log1="$probe_root/fullcheck.log"
   local log2="$probe_root/v3flag.log"
   local log3="$probe_root/lit.log"
   local rc=0
 
   # 1. check --fullCheck must reject =dup (and not print Usage help).
-  XDG_CACHE_HOME="$probe_root/xdg" "$bin" check --fullCheck --silentMake \
+  env -u SHOGGOTH_NO_VECTORIZE XDG_CACHE_HOME="$probe_root/xdg" "$bin" check --fullCheck --silentMake \
     "--nimcache:$probe_root/dup.cache" "$probe_dup" >"$log1" 2>&1 || rc=$?
   if (( rc == 0 )) || grep -Eq 'Usage:|unknown option' "$log1" || ! grep -Fq "'=dup' is not available" "$log1"; then
     echo "ERROR [$profile]: Behavioral probe 1 failed for $bin (check --fullCheck did not reject =dup; stale PIN binary?)" >&2
@@ -308,7 +310,7 @@ NIM
 
   # 2. Legacy --cpu:x86v3 must be rejected.
   rc=0
-  XDG_CACHE_HOME="$probe_root/xdg" "$bin" c --silentMake --cpu:x86v3 \
+  env -u SHOGGOTH_NO_VECTORIZE XDG_CACHE_HOME="$probe_root/xdg" "$bin" c --silentMake --cpu:x86v3 \
     "--nimcache:$probe_root/v3.cache" "-o:$probe_root/v3" "$probe_lit" >"$log2" 2>&1 || rc=$?
   if (( rc == 0 )) || ! grep -Fq "unknown CPU: x86v3" "$log2"; then
     echo "ERROR [$profile]: Behavioral probe 2 failed for $bin (legacy --cpu:x86v3 was not rejected; stale PIN binary?)" >&2
@@ -317,8 +319,10 @@ NIM
   fi
 
   # 3. Native amd64 f32 literal loop must output 3.25 across all 17 lanes (not 0.0).
+  #    Unset SHOGGOTH_NO_VECTORIZE strictly inside the probe so diagnostic caller
+  #    runs never bypass vectorized arkham/shoggoth and poison the cache stamp.
   rc=0
-  XDG_CACHE_HOME="$probe_root/xdg" "$bin" n -d:release --silentMake \
+  env -u SHOGGOTH_NO_VECTORIZE XDG_CACHE_HOME="$probe_root/xdg" "$bin" n -d:release --silentMake \
     "--nimcache:$probe_root/lit.cache" "-o:$probe_root/lit" "$probe_lit" >"$log3" 2>&1 || rc=$?
   if (( rc != 0 )); then
     echo "ERROR [$profile]: Behavioral probe 3 compile failed for $bin (native amd64 f32 literal probe)" >&2

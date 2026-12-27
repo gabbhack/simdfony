@@ -510,17 +510,52 @@ proc emitPublicEntries(t: var NifBuilder; spec: MapSpec; syms: KernelSyms;
 proc emitOneKernelChoice(t: var NifBuilder; spec: MapSpec; sym: SymId;
                          fitsPin, validNextAmd64: bool) =
   let info = spec.info
-  if fitsPin and validNextAmd64:
-    t.emitIndexedKernel spec, sym
-  else:
-    t.withTree WhenS, info:
-      t.withTree ElifU, info:
-        t.bindUseNativePack1Const fitsPin, validNextAmd64
-        t.withTree StmtsS, info:
-          t.emitFixedKernel spec, sym, 1, ktBaseline, validNextAmd64
-      t.withTree ElseU, info:
-        t.withTree StmtsS, info:
-          t.emitIndexedKernel spec, sym
+  t.withTree WhenS, info:
+    t.withTree ElifU, info:
+      t.bindUseNativePack1Const fitsPin, validNextAmd64
+      t.withTree StmtsS, info:
+        t.emitFixedKernel spec, sym, 1, ktBaseline, validNextAmd64
+    t.withTree ElseU, info:
+      t.withTree StmtsS, info:
+        t.emitIndexedKernel spec, sym
+
+proc emitStyleChecks(t: var NifBuilder; spec: MapSpec) =
+  ## Enforces client-module ignoreStyle rules at sem time without relying on
+  ## host flags: a local `const simdfonyStyleProbe` is visible as
+  ## `simdfony_style_probe` iff the consuming module enabled ignoreStyle.
+  if spec.styleChecks.len == 0: return
+  let info = spec.info
+  t.withTree BlockS, info:
+    t.addEmptyNode()
+    t.withTree StmtsS, info:
+      t.withTree ConstS, info:
+        t.addIdent "simdfonyStyleProbe"
+        t.addEmptyNode3()
+        t.addIntLit 0
+      for sc in spec.styleChecks:
+        t.withTree WhenS, sc.info:
+          case sc.kind
+          of scForbidIgnoreStyle:
+            t.withTree ElifU, sc.info:
+              t.withTree CallX, sc.info:
+                t.bindSym "declared"
+                t.addIdent "simdfony_style_probe"
+              t.withTree StmtsS, sc.info:
+                t.withTree CallS, sc.info:
+                  t.bindSym "failStyleCheck"
+                  t.addStrLit "simdLoop: " & sc.msg
+          of scRequireIgnoreStyle:
+            t.withTree ElifU, sc.info:
+              t.withTree CallX, sc.info:
+                t.bindSym "declared"
+                t.addIdent "simdfony_style_probe"
+              t.withTree StmtsS, sc.info:
+                discard
+            t.withTree ElseU, sc.info:
+              t.withTree StmtsS, sc.info:
+                t.withTree CallS, sc.info:
+                  t.bindSym "failStyleCheck"
+                  t.addStrLit "simdLoop: " & sc.msg
 
 proc emitLoopModule*(spec: MapSpec; fitsPin, validNextAmd64: bool): NifBuilder =
   let info = spec.info
@@ -536,6 +571,8 @@ proc emitLoopModule*(spec: MapSpec; fitsPin, validNextAmd64: bool): NifBuilder =
 
   result = createTree()
   result.withTree StmtsS, info:
+    # 0. Enforce client-module ignoreStyle rules before emitting declarations
+    result.emitStyleChecks spec
     # 1. Check client-side native policy compatibility for -d:simdfonyLoopArray
     if not (fitsPin and validNextAmd64):
       result.withTree CallS, info:

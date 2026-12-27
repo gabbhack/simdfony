@@ -1,9 +1,19 @@
-## Regression test for style-insensitive parameter collisions under ignoreStyle.
-## Ensures generated internal locals (`simdfonyOff`, `simdfonyPack`, `simdfonyVal`,
-## `simdfonyTailVal`, `simdfonyIdx`, `simdfonyActive`, `simdfonyIgnored`) never
-## shadow user parameters like `simdfony_Off` under `{.feature: "ignoreStyle".}`.
+## Regression tests for `{.feature: "ignoreStyle".}` in simdLoop / simdLoopWith:
+## 1. Style-insensitive parameter, span, and loop-index resolution (`gainVal` <-> `gain_val`,
+##    `dstArr` <-> `dst_arr`, `srcArr` <-> `src_arr`, `idxVal` <-> `idx_val`).
+## 2. Generated internal locals (`simdfonyOff`, `simdfonyPack`, `simdfonyVal`, etc.)
+##    never shadow user parameters like `simdfony_Off` under ignoreStyle.
 {.feature: "ignoreStyle".}
 import simdfony/loops, simdfony/execution, std/[assertions, syncio]
+
+func fillStyle*(dstArr: var openArray[float32]; gainVal: float32) {.simdLoopWith(fillStyleWith).} =
+  for i in 0 ..< dst_arr.len:
+    dst_arr[i] = gain_val
+
+func blendStyle*(dstArr: var openArray[float32]; srcArr: openArray[float32];
+                 gainVal: float32) {.simdLoopWith(blendStyleWith).} =
+  for idxVal in 0 ..< dst_arr.len:
+    dst_arr[idx_val] = src_arr[idx_val] * gain_val + dst_arr[idx_val]
 
 func scaleOff*(dst: var openArray[float32]; simdfony_Off: float32) {.simdLoopWith(scaleOffWith).} =
   for i in 0 ..< dst.len:
@@ -28,8 +38,17 @@ var a = [2.0'f32, 2.0, 2.0, 2.0, 2.0]
 scaleOff(a, 2.0'f32)
 for v in a: assert v == 4.0'f32
 
+fillStyle(a, 3.5'f32)
+for v in a: assert v == 3.5'f32
+
+let src = [1.0'f32, 2.0, 3.0, 4.0, 5.0]
+blendStyle(a, src, 2.0'f32)
+for i in 0 ..< 5: assert a[i] == float32(i + 1) * 2.0'f32 + 3.5'f32
+
 for exec in [autoSelect, reference, max128, max256, max512]:
   var b = [2.0'f32, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+  fillStyleWith(exec = exec, b, 2.0'f32)
+  for v in b: assert v == 2.0'f32
   scaleOffWith(exec = exec, b, 2.0'f32)
   for v in b: assert v == 4.0'f32
   scaleOffLitWith(exec = exec, b, 2.0'f32)

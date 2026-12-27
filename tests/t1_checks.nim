@@ -76,6 +76,21 @@ proc runChild(mode: string) =
     # Overlapping AND out-of-range dst -> MUST report invalid-range, NOT span-overlap
     requireWithinRanges(6, 3, 2, 5)
     emitMarkers()
+  of "span-overlap-typed-same-start":
+    # Cross-type uint16 / float32 views at same buffer start -> MUST report span-overlap
+    let u16p = cast[ptr UncheckedArray[uint16]](addr a[0])
+    requireDisjointTyped(a.toOpenArray(0, 2), u16p.toOpenArray(0, 2))
+    emitMarkers()
+  of "span-overlap-typed-partial":
+    # float32[0..2] (bytes 0..12) vs uint16[5..7] (bytes 10..16) -> overlap
+    let u16p = cast[ptr UncheckedArray[uint16]](addr a[0])
+    requireDisjointTyped(a.toOpenArray(0, 2), u16p.toOpenArray(5, 7))
+    emitMarkers()
+  of "order-typed-length-before-overlap":
+    # Cross-type overlapping AND unequal lengths -> MUST report length-mismatch first
+    let u16p = cast[ptr UncheckedArray[uint16]](addr a[0])
+    requireDisjointTyped(a.toOpenArray(0, 3), u16p.toOpenArray(0, 2))
+    emitMarkers()
   else:
     failedAssertImpl("unknown child mode: " & mode)
 
@@ -165,6 +180,23 @@ proc testPureValidators() =
   must(checkDisjoint(buf.toOpenArray(0, 4), buf.toOpenArray(0, 3)) == checkLengthMismatch,
        "mapBlocksInto length-mismatch precedes span-overlap")
 
+  # Cross-type checkDisjointTyped (float32 vs uint16 views)
+  let u16p = cast[ptr UncheckedArray[uint16]](addr buf[0])
+  must(checkDisjointTyped(buf.toOpenArray(0, 2), u16p.toOpenArray(0, 2)) == checkSpanOverlap,
+       "typed same-start f32/u16 rejected")
+  must(checkDisjointTyped(u16p.toOpenArray(0, 2), buf.toOpenArray(0, 2)) == checkSpanOverlap,
+       "typed same-start u16/f32 rejected")
+  must(checkDisjointTyped(buf.toOpenArray(0, 2), u16p.toOpenArray(5, 7)) == checkSpanOverlap,
+       "typed partial overlap f32/u16 rejected")
+  must(checkDisjointTyped(buf.toOpenArray(0, 2), u16p.toOpenArray(6, 8)) == checkOk,
+       "typed adjacent disjoint f32/u16 ok")
+  must(checkDisjointTyped(u16p.toOpenArray(0, 2), buf.toOpenArray(2, 4)) == checkOk,
+       "typed disjoint u16/f32 ok")
+  must(checkDisjointTyped(buf.toOpenArray(0, -1), u16p.toOpenArray(0, -1)) == checkOk,
+       "typed empty same-start ok")
+  must(checkDisjointTyped(buf.toOpenArray(0, 3), u16p.toOpenArray(0, 2)) == checkLengthMismatch,
+       "typed length-mismatch precedes span-overlap")
+
   must(checkScratch(buf.toOpenArray(0, 2), buf.toOpenArray(3, 7)) == checkOk,
        "partitionBlocks disjoint scratch ok")
   must(checkScratch(buf.toOpenArray(4, 7), buf.toOpenArray(0, 5)) == checkSpanOverlap,
@@ -225,7 +257,10 @@ proc testChildFailures() =
     ("invalid-index", "Simdfony: invalid-index"),
     ("order-length-before-overlap", "Simdfony: length-mismatch"),
     ("order-scratch-before-overlap", "Simdfony: scratch-short"),
-    ("order-range-before-overlap", "Simdfony: invalid-range")
+    ("order-range-before-overlap", "Simdfony: invalid-range"),
+    ("span-overlap-typed-same-start", "Simdfony: span-overlap"),
+    ("span-overlap-typed-partial", "Simdfony: span-overlap"),
+    ("order-typed-length-before-overlap", "Simdfony: length-mismatch")
   ]
   for i in 0 ..< cases.len:
     let mode = cases[i][0]
@@ -242,4 +277,4 @@ else:
   testTypes()
   testPureValidators()
   testChildFailures()
-  echo "t1_checks ok (types + pure validators + 15 child-process failure checks)"
+  echo "t1_checks ok (types + pure validators + 18 child-process failure checks)"

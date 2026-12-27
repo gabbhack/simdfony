@@ -8,7 +8,7 @@
 
 #if defined(__SSE2__)
 #include <immintrin.h>
-#elif defined(__aarch64__) && defined(__ARM_NEON)
+#elif defined(__aarch64__) && (defined(__ARM_NEON) || defined(__ARM_NEON__))
 #include <arm_neon.h>
 #elif defined(__wasm_simd128__)
 #include <wasm_simd128.h>
@@ -37,7 +37,7 @@ static inline uint64_t sf_compare(const uint8_t *a, const uint8_t *b, size_t n, 
         __m128i y = _mm_loadu_si128((const __m128i_u *)(b + i));
         __m128i m = _mm_cmpeq_epi8(x, ge ? _mm_max_epu8(x, y) : y);
         bits |= (uint64_t)_mm_movemask_epi8(m) << i;
-#elif defined(__aarch64__) && defined(__ARM_NEON)
+#elif defined(__aarch64__) && (defined(__ARM_NEON) || defined(__ARM_NEON__))
         uint8x16_t x = vld1q_u8(a + i), y = vld1q_u8(b + i);
         uint8x16_t m = ge ? vcgeq_u8(x, y) : vceqq_u8(x, y);
         /* Load in address order on little- and big-endian AArch64. */

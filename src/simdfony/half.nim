@@ -46,18 +46,18 @@ func divHalf*[N: static[int]](a, b: Pack[N, uint16]): Pack[N, uint16] {.inline.}
   operateHalfPack(a, b, halfDiv)
 
 func fromHalfBitsInto*(dst: var openArray[float32]; src: openArray[uint16]) =
-  requireSameLen(dst.len, src.len)
-  if src.len == 0: return
+  requireDisjointTyped(dst, src)
+  if system.len(src) == 0: return
   fromHalfBitsSlice(dst, src)
 
 func toHalfBitsInto*(dst: var openArray[uint16]; src: openArray[float32]) =
-  requireSameLen(dst.len, src.len)
-  if src.len == 0: return
+  requireDisjointTyped(dst, src)
+  if system.len(src) == 0: return
   toHalfBitsSlice(dst, src)
 
 func validateHalfTriple(dst, a, b: openArray[uint16]) {.inline.} =
-  requireSameLen(dst.len, a.len)
-  requireSameLen(dst.len, b.len)
+  requireSameLen(system.len(dst), system.len(a))
+  requireSameLen(system.len(dst), system.len(b))
   requireNoPartialOverlap(dst, a)
   requireNoPartialOverlap(dst, b)
 

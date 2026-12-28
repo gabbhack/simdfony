@@ -1,5 +1,5 @@
-## Block iterators, holeless-prefix active packs/masks, block algorithms,
-## and T3b byte classification & carry mask operations (§4.4, §5.2, §7.4).
+## Iterate over blocks, classify bytes and carry mask state between chunks.
+## Active packs exclude padding in the last block.
 import std/options
 import simdfony/packs
 from simdfony/private/lanes import laneIndices
@@ -9,14 +9,14 @@ import simdfony/private/trusted/[bytes, storage]
 
 type
   ActivePack*[N: static[int], T: Lane] = object
-    ## Type invariant (§5.2): `active == Pack[N, T].firstN(k)` for some `k` in `0..N`,
+    ## Type invariant: `active == Pack[N, T].firstN(k)` for some `k` in `0..N`,
     ## with inactive lanes zeroed. Fields are closed; no constructor accepts an
     ## arbitrary mask as domain.
     value: Pack[N, T]
     active: Mask[N]
 
   ActiveMask*[N: static[int]] = object
-    ## Type invariant (§5.2): `active == firstN(k)` for some `k` in `0..N`,
+    ## Type invariant: `active == firstN(k)` for some `k` in `0..N`,
     ## and `hits subseteq active`. `default` has `k == 0`.
     hits: Mask[N]
     active: Mask[N]
@@ -119,7 +119,7 @@ iterator activePacks*[N: static[int]](
     xs: openArray[char], V: typedesc[Pack[N, byte]]
 ): tuple[offset: int, value: ActivePack[N, byte]] =
   ## Byte view over `openArray[char]` / `string` without allocating or copying
-  ## the whole slice (§7.4).
+  ## the whole slice.
   when sizeof(char) != 1:
     {.error: "Simdfony requires 1-byte char".}
   let span = xs
@@ -181,7 +181,7 @@ iterator trueLanes*[N: static[int]](m: ActiveMask[N]): int =
   for i in m.hits.trueLanes:
     yield i
 
-# --- T3b Byte classification and exact carry mask operations (§7.4) ---
+# Byte classification and carry masks
 
 func inSet*[N: static[int], K: static[int]](
     part: ActivePack[N, byte], keys: array[K, byte]
@@ -272,7 +272,7 @@ template activeExtremum(op: untyped) {.untyped.} =
 activeExtremum(reduceMin)
 activeExtremum(reduceMax)
 
-# --- Block algorithms (§4.4, §5.1, §5.2, §7.7) ---
+# --- Block algorithms ---
 
 iterator positionsOf*[N: static[int], T: Lane](
     xs: openArray[T], V: typedesc[Pack[N, T]], key: T
@@ -367,7 +367,7 @@ template allBlocks*(V, xs, item, predicate: untyped): untyped {.untyped.} =
 func compressStore[N: static[int], T: Lane](
     dst: var openArray[T], offset: int, v: Pack[N, T], keep: Mask[N]
 ): int {.inline.} =
-  # Exact writes (§7.7): subsequent predicate invocations may observe the suffix.
+  # Exact writes: subsequent predicate invocations may observe the suffix.
   if keep.none:
     return 0
   if keep.all:
@@ -401,7 +401,7 @@ iterator partitionPacks[N: static[int], T: Lane](
     hits: var Mask[N],
 ): Pack[N, T] =
   # Validate capacity FIRST (`scratch-short`), then strict disjointness of the
-  # ENTIRE `scratch` (`span-overlap`), BEFORE any callback or write (§5.1).
+  # ENTIRE `scratch` (`span-overlap`), BEFORE any callback or write.
   requireScratch(xs, scratch)
   var rejected = 0
   for part in xs.paddedPacks(V):
@@ -430,7 +430,7 @@ iterator mapIntoPacks[N: static[int], T: Lane](
     mapped: var Pack[N, T],
 ): Pack[N, T] =
   # Validate equal lengths FIRST (`length-mismatch`), then strict disjointness
-  # (`span-overlap`), BEFORE any callback or write (§5.1).
+  # (`span-overlap`), BEFORE any callback or write.
   requireDisjoint(dst, src)
   for part in src.paddedPacks(V):
     yield part.value
@@ -469,7 +469,7 @@ iterator foldItems[N: static[int], T: Lane, U](
 template foldBlocks*(
     V, xs, initial, acc, item, expression: untyped
 ): untyped {.untyped.} =
-  ## One left fold step per nonempty ActivePack, in ascending offset order (§5.2).
+  ## One left fold step per nonempty ActivePack, in ascending offset order.
   block:
     var state = initial
     for part in foldItems(xs, V):

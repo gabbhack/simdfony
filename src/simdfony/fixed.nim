@@ -1,5 +1,5 @@
 ## Narrow structural concepts and five fixed-width kernels for third-party and
-## move-only vector types (§4.2, §4.4). No dynamic ISA dispatch or CPU probing;
+## move-only vector types. No dynamic ISA dispatch or CPU probing;
 ## not re-exported by the root `simdfony` module.
 from simdfony/private/lanes import laneIndices
 import simdfony/private/validation

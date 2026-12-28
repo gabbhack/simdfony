@@ -1,8 +1,7 @@
-## Opt-in compiler-driven vectorization for simple float32 map loops (§8).
+## Opt-in compiler-driven vectorization for simple float32 map loops.
 ##
-## Does NOT re-export root `simdfony` (`execution`, `bytes`, `f32`, `packs`, `blocks`).
-## The plugin process runs ONLY when a routine is annotated with `simdLoop` or
-## `simdLoopWith`.
+## The compiler starts the plugin for routines annotated with `simdLoop` or
+## `simdLoopWith`. Import `simdfony` separately for slice operations.
 import simdfony/execution
 import simdfony/packs
 from simdfony/private/lanes import laneIndices

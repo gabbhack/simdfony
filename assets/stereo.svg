@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 784 204" role="img" aria-labelledby="name">
+  <title id="name">Swap the left and right samples within each of four stereo frames.</title>
+  <rect width="784" height="204" fill="#fffaf0"/>
+  <defs>
+    <path id="lane" d="M-4.5 0c0 52 88 64 88 116h9c0-52-88-64-88-116Z"/>
+    <g id="channel">
+      <use href="#lane" x="-18"/>
+      <use href="#lane" x="-6"/>
+      <use href="#lane" x="6"/>
+      <use href="#lane" x="18"/>
+    </g>
+    <g id="pair" transform="translate(0 44)">
+      <use href="#channel" fill="#861440"/>
+      <path d="M59 0c0 52-88 64-88 116h58c0-52 88-64 88-116Z" fill="#fffaf0"/>
+      <use href="#channel" fill="#321823" transform="translate(88 0) scale(-1 1)"/>
+    </g>
+  </defs>
+  <use href="#pair" x="54"/>
+  <use href="#pair" x="250"/>
+  <use href="#pair" x="446"/>
+  <use href="#pair" x="642"/>
+  <g font-family="monospace" font-size="24" font-weight="bold" text-anchor="middle">
+    <g fill="#861440">
+      <text x="54 54 250 250 446 446 642 642" y="33" dx="-7 7 -7 7 -7 7 -7 7">L0L1L2L3</text>
+      <text x="142 142 338 338 534 534 730 730" y="188" dx="-7 7 -7 7 -7 7 -7 7">L0L1L2L3</text>
+    </g>
+    <g fill="#321823">
+      <text x="142 142 338 338 534 534 730 730" y="33" dx="-7 7 -7 7 -7 7 -7 7">R0R1R2R3</text>
+      <text x="54 54 250 250 446 446 642 642" y="188" dx="-7 7 -7 7 -7 7 -7 7">R0R1R2R3</text>
+    </g>
+  </g>
+</svg>

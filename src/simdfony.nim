@@ -1,4 +1,4 @@
-## Root facade of Simdfony V2: slice operations and execution policy only (§4.2).
-## Does not export Pack, vector operators, concepts, SimdLevel, or plugins.
+## Scan and filter byte slices, mix float32 values and select an execution policy.
+## Import `simdfony/packs` for direct access to lanes and masks.
 import simdfony/[execution, bytes, f32]
 export execution, bytes, f32

@@ -1,4 +1,4 @@
-## T7 zero-allocation verification across all public V2 APIs (§10.1, §10.4).
+## Check that public kernels run without heap allocations.
 ## On C builds: interposes malloc/calloc/realloc and mi_malloc/mi_calloc/mi_realloc
 ## with a mandatory `newSeq` positive control proving the hook observes Nimony heap allocs.
 ## On native builds: executes the identical `{.noinline.}` region so `tools/allocations.sh`
@@ -20,7 +20,7 @@ when not defined(nimNativeBackend):
       let before = allocations()
       body
       if allocations() != before:
-        failedAssertImpl("Simdfony V2: unexpected heap allocation in kernel region")
+        failedAssertImpl("Simdfony: unexpected heap allocation in kernel region")
 
 else:
   template assertNoAlloc(body: untyped) {.untyped.} =

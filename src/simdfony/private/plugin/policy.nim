@@ -25,7 +25,7 @@ const
     else:
       lpAuto
 
-  ## V2 default (§8.2): scalar tail for fixed blocks; padded tail is an opt-in control.
+  ## Fixed blocks use a scalar tail unless padding is requested.
   usePaddedTail* = flagPaddedTail
   useScalarTail* = not usePaddedTail
 

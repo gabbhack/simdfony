@@ -1,8 +1,8 @@
 # Get started
 
-Simdfony works with ordinary strings and arrays in Nimony. Start with a
-slice operation when you need one result, such as the first comma in a row.
-Use a pack when you want to decide what happens at each position.
+Mix two audio tracks, pick eight letters out of sixteen bytes and find
+a comma in a row of text. Each example starts with an ordinary Nimony
+array or string.
 
 ## Install
 
@@ -28,7 +28,41 @@ pnak fetch
 ```
 
 For an existing project, add the same requirement to its manifest and run
-`pnak fetch`. The Pnak installation supplies the import path for you.
+`pnak fetch`. Pnak supplies the import path for you.
+
+## Mix two tracks
+
+Save this as `mix.nim` and run `nimony c -r mix.nim`. The call adds each
+voice sample to the backing track at half gain.
+
+```nim
+import std/syncio
+import simdfony
+
+var mix = [0.25'f32, 0.5, -0.5, 0]
+let voice = [0.5'f32, -1, 0, 0.5]
+axpy(mix, voice, 0.5'f32)
+echo dotOrdered(mix, mix)
+```
+
+This prints `0.5625`, the energy of the mix. On the four-lane
+SSE2 path, `MULPS` scales all four voice samples and `ADDPS` adds them to
+the backing samples.
+
+| Step | Lane 0 | Lane 1 | Lane 2 | Lane 3 |
+| --- | ---: | ---: | ---: | ---: |
+| Voice | 0.5 | −1 | 0 | 0.5 |
+| Scaled voice | 0.25 | −0.5 | 0 | 0.25 |
+| Backing | 0.25 | 0.5 | −0.5 | 0 |
+| Mix | 0.5 | 0 | −0.5 | 0.25 |
+
+Both slices must have the same length and either coincide exactly or be
+disjoint. If you cannot guarantee that, use `tryAxpy`. It returns `false`
+without modifying the destination on failure. [Try a short track](../examples/mix_tracks.nim) or [add an echo](../examples/echo_buffer.nim).
+
+Choose `dotOrdered` for left-to-right float32 rounding, `dotWide` to multiply
+and sum in float64, or `dotFast` when reassociation and fused operations are
+acceptable. [Compare the rounding](../examples/dot_precision.nim).
 
 ## Read two messages
 
@@ -126,36 +160,11 @@ The last block can be short. Its inactive lanes cannot match, even if you
 invert the mask. For quoted fields that cross a chunk boundary, carry quote
 and escape state into the next block as in [text_masks.nim](../examples/text_masks.nim).
 
-## Mix two tracks
-
-In [mix_tracks.nim](../examples/mix_tracks.nim), `axpy(mix, voice, 0.5'f32)`
-adds each voice sample to the backing track at half gain. On the four-lane
-SSE2 path, `MULPS` scales all four voice samples and `ADDPS` adds them to
-the backing samples.
-
-| Step | Lane 0 | Lane 1 | Lane 2 | Lane 3 |
-| --- | ---: | ---: | ---: | ---: |
-| Voice | 0.5 | −1 | 0 | 0.5 |
-| Scaled voice | 0.25 | −0.5 | 0 | 0.25 |
-| Backing | 0.25 | 0.5 | −0.5 | 0 |
-| Mix | 0.5 | 0 | −0.5 | 0.25 |
-
-Both slices must have the same length and either coincide exactly or be
-disjoint. If you cannot guarantee that, use `tryAxpy`. It returns `false`
-without modifying the destination on failure.
-
-For the energy of the mix, compute the dot product of the mix with itself.
-Choose `dotOrdered` for left-to-right float32 rounding, `dotWide` to multiply
-and sum in float64, or `dotFast` when reassociation and fused operations are
-acceptable. [Compare the rounding](../examples/dot_precision.nim) or
-[store four channels as binary16](../examples/half_pixel.nim).
-
 ## Choose a backend
 
 Use `nimony c` or `nimony n` with the pinned compiler on Linux x86-64.
 Use `nimony c` on Linux arm64 because native builds have known compiler
-issues. The [target matrix](https://github.com/gabbhack/simdfony/blob/main/docs/v2-report.md)
-covers the optional SVE and RVV builds and the candidate compiler.
+issues. See [Performance](performance.md) for SVE and RVV builds and measurements.
 
 Plain `import simdfony` exposes byte and float32 slices and execution policies.
 The default policy chooses an implementation for the build, CPU and input

@@ -1,6 +1,4 @@
-## T0 library regression client (§3.1 / §9.2 T0).
-## Tests F32x4.splat(3.25'f32) + store on native arm64 vs C arm64.
-## Works with both V1 (`--path:src`) and V2 (`--path:src -d:simdfonyV2`).
+## Compare F32x4.splat and store on the native and C arm64 backends.
 import std/[syncio, assertions]
 when defined(simdfonyV2):
   import simdfony/packs

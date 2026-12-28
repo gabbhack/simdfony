@@ -1,7 +1,4 @@
-## T0 compiler regression client (§3.3).
-## Tests `d[i] = a[i] * b[i] + c[i]` through `{.simdLoop.}`.
-## Works with both V1 (`--path:src`, simdfony/multiversion) and
-## V2 (`--path:src -d:simdfonyV2`, simdfony/loops).
+## Compile `d[i] = a[i] * b[i] + c[i]` with the loop plugin.
 ## On unmodified NEXT (c50870a1) with `nimony n -d:release` (auto native amd64),
 ## compilation fails in Nifasm with:
 ##   Operation 'cmp' requires compatible types, got (i 64) and (ptr (f 32))

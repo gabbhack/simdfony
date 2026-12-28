@@ -1,27 +1,25 @@
-# Simdfony V2 Public API Reference
+# API reference
 
-Simdfony is a portable, type-checked SIMD library for **Nimony** (Nim 3). It is
-organized into **ten public modules** with one public owner per symbol, zero
-compatibility shims, and zero heap allocations on hot paths.
+Import `simdfony` to scan text, filter buffers and work with float32 slices.
+For direct access to lanes and masks, use `simdfony/packs`. Add
+`simdfony/blocks` to handle the last partial pack automatically.
 
-## 1. Module Surface
+## Modules
 
-| Module | Exports & Scope |
-|---|---|
-| `simdfony` | Root facade: re-exports **only** `simdfony/execution`, `simdfony/bytes`, and `simdfony/f32`. Never invokes a compiler plugin. |
-| `simdfony/execution` | `Execution` policy enum (`autoSelect`, `reference`, `max128`, `max256`, `max512`). Zero imports. |
-| `simdfony/byte_types` | `ByteRun` and `ByteCmp` value types (re-exported by `simdfony/bytes`). |
-| `simdfony/bytes` | Seven byte/char read & scan operations (+ `*With`) and in-place byte filtering (`keepBytes`, `removeByte` + `*With`). |
-| `simdfony/f32` | `float32` slice kernels: `axpy`, `tryAxpy`, `tryAxpyWithin`, `dotFast`, `dotOrdered`, `dotWide` (+ `*With`). |
-| `simdfony/packs` | Fixed logical `Pack[1..64, T]`, canonical `Mask[1..64]`, `GatherPlan[1..64]`, concrete aliases `U8x16..F64x8`. Zero runtime CPU probing. |
-| `simdfony/blocks` | Closed holeless-prefix `ActivePack`/`ActiveMask`, block iterators, block algorithms, and byte classification / carry-mask ops. |
-| `simdfony/half` | IEEE binary16 storage conversions and arithmetic on `uint16` / `Pack[N, uint16]` plus hoisted whole-slice `*Into` passes. |
-| `simdfony/fixed` | Narrow structural concepts and five fixed-width kernels for third-party and move-only vector types. |
-| `simdfony/loops` | Opt-in `{.simdLoop.}` / `{.simdLoopWith(name).}` NIF plugin for simple `float32` map loops. |
+| Import | Use it for |
+| --- | --- |
+| `simdfony` | Byte and float32 slices, plus the execution policies below. |
+| `simdfony/execution` | Selecting a maximum vector width or the scalar implementation. |
+| `simdfony/byte_types` | `ByteRun` and `ByteCmp`, also exported by `simdfony/bytes`. |
+| `simdfony/bytes` | Searching, counting, scanning and filtering bytes. |
+| `simdfony/f32` | Scaled addition and dot products. |
+| `simdfony/packs` | Fixed-size vectors, masks, shuffles and indexed loads. |
+| `simdfony/blocks` | Block iterators, active lanes and predicates. |
+| `simdfony/half` | Binary16 storage, conversion and arithmetic. |
+| `simdfony/fixed` | Kernels for custom vector types. |
+| `simdfony/loops` | Vectorizing a float32 loop with `simdLoop`. |
 
----
-
-## 2. Error & Span Contracts
+## Errors and bounds
 
 Every slice, pack, and block entry point validates lengths, ranges, indices,
 and span relations **before** CPU probing, dispatch, callbacks, or any write —
@@ -42,26 +40,22 @@ including under `-d:noAssertions`.
   `options.none` with zero writes on invalid input.
 - `-d:danger` and global check disabling are not supported.
 
----
-
-## 3. Execution Policy (`simdfony/execution`)
+## Execution policy
 
 ```nim
 type Execution* = enum
-  autoSelect  ## Zero value. Choose automatically; permits SVE/RVV on scalable builds.
-  reference   ## Portable indexed reference without CPU probing or explicit ISA paths.
+  autoSelect  ## Pick a path for the current machine and input.
+  reference   ## Scalar implementation without CPU probing.
   max128      ## Fixed-width paths up to 128 bits only.
   max256      ## Fixed-width paths up to 256 bits only.
-  max512      ## Fixed-width paths up to 512 bits. Never selects SVE/RVV even at VL <= 512.
+  max512      ## Fixed widths up to 512 bits. Excludes SVE and RVV.
 ```
 
-Operations that support explicit policy selection provide two separate names:
-the default `op(...)` (passes `autoSelect`) and `opWith(exec: Execution; ...)`.
-There are no hidden default parameters on public functions.
+Use `op(...)` for automatic selection or `opWith(exec, ...)` to specify a
+policy. The width is an upper bound. A short input can still use a scalar
+loop. See [Performance](performance.md) for target and compiler details.
 
----
-
-## 4. Byte Slice Operations (`simdfony/bytes`, `simdfony/byte_types`)
+## Byte scans and filters
 
 ```nim
 type
@@ -70,25 +64,23 @@ type
     byteEq, byteNe, byteLt, byteLe, byteGt, byteGe
 ```
 
-### 4.1 Read & Scan Operations
+### Read and scan
 
-All seven read operations take a mandatory `first: int` offset (`0 <= first <= x.len`,
-else `invalid-range`), provide both `openArray[byte]` and `openArray[char]`
-overloads (accepting `string` with zero copies or allocations; `sizeof(char) == 1`,
-unsigned `byte(ord(c))`), and have a `*With(exec: Execution; ...)` companion.
-All returned indices are relative to the start of `x`, never `first`.
-Passing an untyped empty `[]` is deliberately ambiguous at compile time; use
-`""`, `default(array[0, byte])`, or a typed empty slice.
+Pass a string, a slice of characters or a slice of bytes as `x`. Scans read
+the bytes directly. All offsets are byte indices from the start of `x`.
+Pass `first` as an `int` in `0..x.len` to avoid `invalid-range`. Keys,
+delimiters and bounds are bytes. For an empty input, use `""` or a typed
+empty array so the compiler can choose the overload.
 
-| Function (`X = openArray[byte]` or `openArray[char]`) | Semantics | Empty Suffix (`first == x.len`) |
+| Call | Result | At the end |
 |---|---|---|
-| `scanUntil2OrBelow(x: X; first: int; a, b, below: byte): ByteRun` | First `i >= first` where `u == a`, `u == b`, or `u < below` (else `x.len`). `nonAscii` is true iff any byte in `[first, stop)` is `>= 128` (excluding the stop byte itself). `below == 0` disables the threshold. | `(x.len, false)` |
-| `findAnyByte[K](x: X; first: int; keys: array[K, byte]): int` | First `i >= first` with `x[i] in keys` (`1 <= K <= 8`, compile-time checked), else `-1`. | `-1` |
-| `skipWhileIn[K](x: X; first: int; keys: array[K, byte]): int` | First `i >= first` with `x[i] notin keys` (`1 <= K <= 8`), else `x.len`. | `x.len` |
-| `skipWhileInRange(x: X; first: int; lo, hi: byte): int` | First `i >= first` outside inclusive `[lo, hi]`, else `x.len`. Rejects `lo > hi` (`invalid-range`) even when `first == x.len`. | `x.len` |
-| `findByte(x: X; first: int; k: byte): int` | First `i >= first` equal to `k`, else `-1`. | `-1` |
-| `countByte(x: X; first: int; k: byte): int` | Count of bytes equal to `k` in `[first, x.len)`. | `0` |
-| `isAscii(x: X; first: int): bool` | `true` iff every byte in `[first, x.len)` is `< 128` (NUL is ASCII). | `true` |
+| `scanUntil2OrBelow(x, first, a, b, below)` | First `i >= first` where `u == a`, `u == b`, or `u < below` (else `x.len`). `nonAscii` is true iff any byte in `[first, stop)` is `>= 128` (excluding the stop byte itself). `below == 0` disables the threshold. | `(x.len, false)` |
+| `findAnyByte(x, first, keys)` | First `i >= first` with `x[i] in keys` (`1 <= keys.len <= 8`, compile-time checked), else `-1`. | `-1` |
+| `skipWhileIn(x, first, keys)` | First `i >= first` with `x[i] notin keys` (`1 <= keys.len <= 8`), else `x.len`. | `x.len` |
+| `skipWhileInRange(x, first, lo, hi)` | First `i >= first` outside inclusive `[lo, hi]`, else `x.len`. Rejects `lo > hi` (`invalid-range`) even when `first == x.len`. | `x.len` |
+| `findByte(x, first, k)` | First `i >= first` equal to `k`, else `-1`. | `-1` |
+| `countByte(x, first, k)` | Count of bytes equal to `k` in `[first, x.len)`. | `0` |
+| `isAscii(x, first)` | `true` iff every byte in `[first, x.len)` is `< 128` (NUL is ASCII). | `true` |
 
 For an explicit execution policy, pass it before the slice. For example,
 `findByteWith(max128, row, 0, byte(','))` limits the search to paths up to
@@ -96,7 +88,11 @@ For an explicit execution policy, pass it before the slice. For example,
 `countByteWith`, `isAsciiWith`, `skipWhileInWith`, `skipWhileInRangeWith`
 and `scanUntil2OrBelowWith`.
 
-### 4.2 In-Place Byte Filtering
+### Filter in place
+
+Use `removeByte` for [one unwanted character](../examples/strip_cr.nim).
+For a compound condition such as [keeping only digits](../examples/keep_digits.nim),
+use `keepBlocks`.
 
 ```nim
 func keepBytes*[op: static[ByteCmp]](x: var openArray[byte]; k: byte): int
@@ -110,13 +106,12 @@ func removeByteWith*(exec: Execution; x: var openArray[byte]; k: byte): int
 - The discarded suffix `x[result ..< x.len]` is unspecified (hardware paths may
   write full 64-byte compressed blocks within `x`). Never writes outside `x`.
 - `removeByte` is a thin wrapper over `keepBytes[byteNe]`.
-- On x86-64 C builds, each instantiated `op` compiles at most one AVX-512 VBMI2
-  body (0 bodies if unused, 1 for one `op` across multiple modules, 6 for all
-  six `op`s).
 
----
+## Float32 slices
 
-## 5. Float32 Slice Kernels (`simdfony/f32`)
+Use `axpy` to [mix two tracks](../examples/mix_tracks.nim). For two ranges
+inside the same array, [tryAxpyWithin](../examples/echo_buffer.nim) checks
+overlap before it writes.
 
 ```nim
 func axpy*(y: var openArray[float32]; x: openArray[float32]; a: float32)
@@ -147,15 +142,13 @@ func dotWide*(x, y: openArray[float32]): float64
 - **`dotWide`:** widens both operands to `float64` before multiplying and
   accumulates in `float64`; empty returns `+0.0'f64`.
 
----
-
-## 6. Fixed Logical Packs & Masks (`simdfony/packs`)
+## Packs and masks
 
 `packs` provides portable value semantics with **zero runtime CPU probing**
 (only compile-time static SIMD macros and compiler auto-vectorization). There
 is no prescribed hardware-register ABI.
 
-### 6.1 Types & Concrete Aliases
+### Types and aliases
 
 - `Lane* = uint8 | int8 | uint16 | int16 | uint32 | int32 | uint64 | int64 | float32 | float64`
   (`char` is deliberately excluded).
@@ -168,14 +161,14 @@ is no prescribed hardware-register ABI.
 - `GatherPlan*[N: static[int]]`: immutable snapshot of `N` non-negative indices
   plus their `maximum` (never `max + 1`). `default(GatherPlan[N])` repeats
   index `0` and requires `xs.len >= 1`.
-- Fixed concrete aliases (variable-width aliases do not exist):
+- Pack aliases:
   - `U8x16`, `U8x32`, `U8x64`, `I8x16`, `I8x32`, `I8x64`
   - `U16x8`, `U16x16`, `U16x32`, `I16x8`, `I16x16`, `I16x32`
   - `U32x4`, `U32x8`, `U32x16`, `I32x4`, `I32x8`, `I32x16`
   - `U64x2`, `U64x4`, `U64x8`, `I64x2`, `I64x4`, `I64x8`
   - `F32x4`, `F32x8`, `F32x16`, `F64x2`, `F64x4`, `F64x8`
 
-### 6.2 Construction, Memory & Checked Bounds
+### Loading and storing
 
 | Operation | Success Precondition (never computes `i + N` / `i + n` before check) | Failure Code |
 |---|---|---|
@@ -198,7 +191,11 @@ Also: `V.lanes`, `v.len`, `V.zero`, `V.splat(k)`, `V.iota`, `items(v)`,
 `pairs(v)` (iterate snapshot in ascending lane order), `select(m, a, b)`,
 `masked(m, a)`.
 
-### 6.3 Masks, Operators, Arithmetic & Reorder
+### Arithmetic and reordering
+
+[Swap color channels](../examples/swap_rb.nim) by changing the order of lanes,
+or [spread hits across a drum pattern](../examples/drum_pattern.nim) by
+inserting zeroes at the positions excluded by a mask.
 
 - **Masks:** `V.firstN(n)` (clamped to `0..N`), `V.fromBitMask(bits)`,
   `m.toBitMask`, `any`, `all`, `none`, `countTrue`, `firstTrue` / `lastTrue`
@@ -225,16 +222,14 @@ Also: `V.lanes`, `v.len`, `V.zero`, `V.splat(k)`, `V.iota`, `items(v)`,
   zero tail, preserves NaN payloads and signed zeros), `expand(a, m)`
   (`expand(compress(v, m), m) == masked(m, v)` bit-for-bit).
 
----
+## Block operations
 
-## 7. Blocks, Active Prefixes & Byte Masks (`simdfony/blocks`)
+### Active lanes
 
-### 7.1 Holeless-Prefix Invariant (`ActivePack`, `ActiveMask`)
-
-`ActivePack[N, T]` and `ActiveMask[N]` have closed private fields enforcing the
-invariant `active == firstN(k)` for some `k in 0..N` (no holes; no constructor
-accepts an arbitrary mask as domain; `default` has `k == 0`; no implicit
-conversion to `Mask[N]`):
+In `ActivePack[N, T]` and `ActiveMask[N]`, only the first `k` lanes hold
+input. For three bytes at the end of a 16-byte pack, `k` is 3. Inverting
+a comparison still considers only those three bytes. A default value has
+no active lanes.
 
 - `part.activeCount` / `m.activeCount`: active prefix length `k`.
 - Comparisons (`eq`, `ne`, `lt`, `le`, `gt`, `ge`) on `(ActivePack, Pack)` or
@@ -247,7 +242,7 @@ conversion to `Mask[N]`):
 - `reduceAdd`, `reduceAddOrdered` (`0` on empty, preserves lone `-0.0`),
   `reduceAddAs`, `reduceMin`, `reduceMax` (`Option[T]`, `none` on empty).
 
-### 7.2 Iterators
+### Iterators
 
 All iterators snapshot the span descriptor once before yielding and yield zero
 blocks for empty input; offsets count elements from the start of the span.
@@ -260,7 +255,11 @@ blocks for empty input; offsets count elements from the start of the span.
 | `xs.paddedPacks(V)` | `(offset: int, value: Pack[N, T], active: Mask[N])` | Explicit access to zero-padded tail and raw `Mask[N]`. |
 | `xs.positionsOf(V, key)` | `int` | Ascending matching indices (`openArray[T]` and `openArray[char]` with `Pack[N, byte]`). |
 
-### 7.3 Byte Classification & Carry-Preserving Mask Operations
+### Byte classes and state across blocks
+
+Use [character ranges](../examples/hex_color.nim) to check individual bytes.
+For [quoted text](../examples/text_masks.nim), pass each block's `carryOut`
+to the next block as `carryIn`, even when chunks end inside a string.
 
 ```nim
 func inSet*[N, K: static[int]](part: ActivePack[N, byte]; keys: array[K, byte]): ActiveMask[N]
@@ -271,7 +270,7 @@ func oddRunFollowers*[N: static[int]](m: ActiveMask[N]; carryIn: bool):
   tuple[bits: ActiveMask[N], carryOut: bool]
 ```
 
-- `inSet`: compile-time checks `1 <= K <= 8`; exact across all active lanes.
+- `inSet`: compile-time checks `1 <= keys.len <= 8`; exact across all active lanes.
 - `inRange`: unsigned `lo <= u <= hi`; rejects `lo > hi` (`invalid-range`) even
   on an empty `ActivePack`.
 - `prefixXor` and `oddRunFollowers`: preserve the input domain `firstN(k)`,
@@ -279,7 +278,7 @@ func oddRunFollowers*[N: static[int]](m: ActiveMask[N]; carryIn: bool):
   preserve `carryIn` unchanged when `k == 0`. Both satisfy exact composition
   across arbitrary chunk splits (`F(A + B, c) == F(A, c) ++ F(B, carryA)`).
 
-### 7.4 Block Algorithms
+### Block algorithms
 
 All require an explicit pack type `V` and preserve callback observability (one
 invocation per visited nonempty block, including the zero-padded tail):
@@ -301,13 +300,11 @@ invocation per visited nonempty block, including the zero-padded tail):
 - `foldBlocks(V, xs, initial, acc, part): expr` — left fold over nonempty
   `ActivePack[N, T]` values in ascending offset order.
 
----
+## Half precision
 
-## 8. IEEE 754 Binary16 (`simdfony/half`)
-
-Raw binary16 bit patterns are stored in `uint16` so they remain compatible with
-`Pack` loads, stores, and shuffles; `+` on `Pack[N, uint16]` remains integer
-addition.
+Each `uint16` stores the bits of one IEEE 754 binary16 value. Load, store and
+shuffle these values with the ordinary pack operations. Use `addHalf` for
+floating-point addition. The `+` operator on a `Pack[N, uint16]` adds integers.
 
 - **Conversions (nearest, ties-to-even; preserves signed zero, subnormals,
   overflow to signed infinity, NaN sign + high payload bits quieted):**
@@ -329,12 +326,10 @@ addition.
   - `toHalfBitsInto(dst: var openArray[uint16]; src: openArray[float32])`
   - `addHalfInto`, `subHalfInto`, `mulHalfInto`, `divHalfInto(dst: var openArray[uint16]; a, b: openArray[uint16])`
 
----
+## Custom vectors
 
-## 9. Fixed-Width Structural Concepts & Kernels (`simdfony/fixed`)
-
-Standalone extension point for custom and move-only (`=copy` deleted) vector
-types. Performs zero CPU probing and is not re-exported by `simdfony`.
+Import `simdfony/fixed` to use your own vector type, including a move-only
+type with a deleted `=copy`. These kernels do not probe the CPU.
 
 - **Narrow concepts (no aggregating aliases):**
   - Masks: `FirstMatchMask` (`firstTrue`), `CountMask` (`countTrue`),
@@ -351,12 +346,11 @@ types. Performs zero CPU probing and is not re-exported by `simdfony`.
   - `dot(V, x, y): float32` (validates `length-mismatch` up front)
 - Optional backend author validation flag: `-d:simdfonyCheckBackend`.
 
----
+## Annotated loops
 
-## 10. Opt-In `simdLoop` Plugin (`simdfony/loops`)
-
-Does not re-export root `simdfony`; the host NIF plugin runs **only** when a
-routine carries `{.simdLoop.}` or `{.simdLoopWith(withName).}`.
+Import `simdfony/loops` and annotate the routine with `{.simdLoop.}` or
+`{.simdLoopWith(withName).}`. Only annotated routines start the compiler
+plugin. See [Fade out a track](../examples/fade_out.nim) for a complete program.
 
 ```nim
 import simdfony/loops
@@ -366,7 +360,7 @@ func blend*(dst: var openArray[float32]; a, b: openArray[float32];
   for i in 0 ..< dst.len:
     dst[i] = a[i] * gain + b[i]
 
-# Exact signature preserved on all builds, including -d:simdfonyScalable:
+# Pass an annotated routine as a callback.
 let cb: proc(dst: var openArray[float32]; a, b: openArray[float32];
              gain: float32) = blend
 ```
@@ -386,19 +380,3 @@ let cb: proc(dst: var openArray[float32]; a, b: openArray[float32];
 - **Upfront checks:** validates equal lengths and non-partial-overlap for **all**
   slice parameters (including unread ones) before dispatch or writing, even
   under `-d:noAssertions`.
-- **Optional build-time experiment flags** (at most one plan and one tail flag;
-  never alter public signatures or validation):
-  - Plans: `-d:simdfonyLoopScalar`, `-d:simdfonyLoopArray`,
-    `-d:simdfonyLoopFixed`, `-d:simdfonyLoopScalable` (requires
-    `-d:simdfonyScalable`).
-  - `-d:simdfonyScalar` rejects `-d:simdfonyScalable` and explicit Array,
-    Fixed or Scalable plans. Scalable builds require C on Linux arm64 or C on
-    riscv64.
-  - Fixed blocks default to a scalar tail on PIN. Select `-d:simdfonyScalarTail`
-    or `-d:simdfonyPaddedTail` for experiments. The Scalar and Array controls
-    accept both flags for the `bench/tails.nim` matrix but have no fixed block tail.
-    On verified native NEXT amd64, a forced Fixed plan defaults to a padded tail
-    for three or more read slices. The opt-in T6b policy always protects those
-    expressions with a padded tail, even with `-d:simdfonyScalarTail`.
-    Native arm64 keeps the PIN expression budget and emits only the single-lane
-    fallback for expressions outside that budget.

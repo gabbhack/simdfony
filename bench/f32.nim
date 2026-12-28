@@ -1,4 +1,4 @@
-## §10.3 float32 benchmark: natural `for` loops vs `simdfony/f32`
+## Compare float32 loops with `simdfony/f32`.
 ## (`axpy`, `axpyWith`, `dotFast`, `dotFastWith`, `dotOrdered`, `dotWide`).
 ##
 ## Features:

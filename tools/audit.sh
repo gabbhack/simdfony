@@ -3,17 +3,17 @@
 # Parses unexpanded .nim input (including inactive `when false:` branches) using
 # tools/audit/audit.nim and inventories all non-.nim/symlink files.
 # Fails if ANY watched token or foreign file appears outside $SRC_DIR/simdfony/private/trusted/.
+# Changes within the trusted inventory require a reviewed baseline update.
 set -euo pipefail
+ORIG_PWD=$PWD
 cd "$(dirname "$0")/.."
+source tools/paths.sh
+v2_set_src "$ORIG_PWD"
 export LC_ALL=C
 
 NIMONY=${NIMONY:-nimony}
 : "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$(command -v "$NIMONY")")")")}"
-SRC_DIR="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
-OUT_ROOT="${V2_AUDIT_OUT:-$PWD/build/v2-gates}"
-mkdir -p "$OUT_ROOT"
-tmp=$(mktemp -d "$OUT_ROOT/audit.XXXXXX")
-trap 'rm -rf -- "$tmp"' EXIT
+v2_temp_dir "${V2_AUDIT_OUT:-$V2_BUILD_ROOT/gates}" audit
 
 "$NIMONY" n --silentMake --path:"$NIMONY_ROOT/src/lib" -d:release \
   --nimcache:"$tmp/cache" -o:"$tmp/audit" tools/audit/audit.nim
@@ -32,17 +32,37 @@ when false:
   let demo = cast[uint32](1'f32)
   let another = addr demo
   copy_Mem(another, another, 0)
+  `copy Mem`(`ad dr` demo, another, 0)
+  {.overflowChecks: off.}
+  template bad() {.plugin: "unknown".}
 NIM
 scan "$tmp/sample.nim" sample | sort >"$tmp/seen"
-printf 'sample addr\nsample cast\nsample copymem\n' | diff -u - "$tmp/seen"
+printf 'sample %s\n' addr addr cast copymem copymem overflowchecks plugin | diff -u - "$tmp/seen"
+
+cat >"$tmp/generator.nim" <<'NIM'
+import plugins
+b.bindSym "compiles"
+b.addTag "cast"
+b.withTree CastX
+b.withTree AddrX
+b.withTree PtrT
+b.withTree UarrayT
+b.withTree EmitS
+b.withTree ImportcP
+b.addTag CastTagId
+NIM
+scan "$tmp/generator.nim" src/simdfony/private/plugin/generator.nim | sort >"$tmp/seen"
+printf 'src/simdfony/private/plugin/generator.nim %s\n' addr cast cast cast emit importc ptr uncheckedarray | diff -u - "$tmp/seen"
 
 inventory() {
-  local src
-  find "$1" ! -type d -print0 | while IFS= read -r -d '' src; do
+  # Use stable labels for every checkout, including alternate roots with spaces.
+  local src label
+  find -H "$1" ! -type d -print0 | while IFS= read -r -d '' src; do
+    label="src/${src#"$1"/}"
     if [[ $src == *.nim && ! -L $src && -f $src ]]; then
-      scan "$src" "$src"
+      scan "$src" "$label"
     else
-      printf '%s foreign\n' "$src"
+      printf '%s foreign\n' "$label"
     fi
   done | sort
 }
@@ -51,9 +71,8 @@ mkdir "$tmp/foreign"
 touch "$tmp/foreign"/sample.{C,cxx,hh,hxx,unknown}
 ln -s sample.hh "$tmp/foreign/alias.nim"
 inventory "$tmp/foreign" >"$tmp/seen"
-printf '%s foreign\n' "$tmp/foreign"/* | diff -u - "$tmp/seen"
+printf 'src/%s foreign\n' alias.nim sample.{C,cxx,hh,hxx,unknown} | diff -u - "$tmp/seen"
 
-[[ -d "$SRC_DIR" ]] || { echo "Missing SRC_DIR: $SRC_DIR" >&2; exit 2; }
 inventory "$SRC_DIR" | uniq -c >"$tmp/current"
 
 if [[ ${1:-} == --list ]]; then
@@ -62,8 +81,9 @@ if [[ ${1:-} == --list ]]; then
 fi
 
 # Strictly forbid any watched token or foreign file outside $SRC_DIR/simdfony/private/trusted/.
-"$tmp/audit" --check-boundary "$SRC_DIR/simdfony/private/trusted/" "$tmp/current"
+"$tmp/audit" --check-boundary "src/simdfony/private/trusted/" "$tmp/current"
+diff -u tools/audit/baseline.txt "$tmp/current"
 
-nim_count=$(find "$SRC_DIR" -type f -name '*.nim' | wc -l)
+nim_count=$(find -H "$SRC_DIR" -type f -name '*.nim' | wc -l)
 trusted_entries=$(wc -l < "$tmp/current")
 echo "V2 audit ok ($SRC_DIR: $nim_count .nim files scanned, $trusted_entries trusted-only inventory lines, 0 violations)"

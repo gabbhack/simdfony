@@ -29,16 +29,19 @@ const
   isArrayPlan* = requestedPlan == lpArray
   isFixedPlan* = requestedPlan == lpFixed
   isScalablePlan* = requestedPlan == lpScalable
+  # plan.chooseMap only selects mapFixed4 on amd64 for native builds.
+  useSingleLaneOnly* = isScalarPlan or flagScalar or
+    (flagNativeBackend and currentArch != archAmd64)
 
   ## Opt-in T6b native amd64 form-validity policy (§3.0, §3.2–3.3, §8).
   ## Strictly gated behind BOTH `-d:simdfonyNextAmd64Policy` AND a verified NEXT
   ## profile (`-d:simdfonyVerifiedNextProfile`, never under `-d:simdfonyProfilePin`).
   ## Strictly scoped to amd64 native backend: never changes PIN default builds,
   ## never applies to C backend, and never applies to arm64.
-  useNextAmd64Policy* = defined(simdfonyNextAmd64Policy) and
-    defined(simdfonyVerifiedNextProfile) and
+  verifiedNextAmd64 = defined(simdfonyVerifiedNextProfile) and
     (not defined(simdfonyProfilePin)) and
     (currentArch == archAmd64) and (currentBackend == backendNative)
+  useNextAmd64Policy* = verifiedNextAmd64 and defined(simdfonyNextAmd64Policy)
 
 when not defined(nimonyPlugin):
   when defined(simdfonyProfilePin) and
@@ -72,13 +75,14 @@ const
   useNativePack1FT* = flagNativeBackend and (isScalarPlan or isFixedPlan or (not useNextAmd64Policy))
   useNativePack1TF* = flagNativeBackend and (isScalarPlan or isFixedPlan or useNextAmd64Policy)
 
-  ## On native backend for 3+ distinct read slices (§3.3), avoid emitting a
-  ## broken 3-slice indexed loop tail under T6b or default `-d:simdfonyLoopFixed`.
+  ## Only verified NEXT amd64 needs the §3.3 workaround for 3+ read slices.
+  ## T6b always protects them. For the forced fixed plan without T6b,
+  ## honor an explicit scalar tail for control runs.
   usePaddedTailNormal* = usePaddedTail
   usePaddedTailNextGuard* =
     usePaddedTail or
     useNextAmd64Policy or
-    (flagNativeBackend and isFixedPlan and (not flagScalarTail))
+    (verifiedNextAmd64 and isFixedPlan and (not flagScalarTail))
 
   wideLoops* = hasMultiX86 and (requestedPlan != lpScalar) and (requestedPlan != lpArray)
   scalableLoops* = flagScalable and (requestedPlan == lpAuto or requestedPlan == lpScalable)

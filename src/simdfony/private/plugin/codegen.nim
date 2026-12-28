@@ -25,7 +25,7 @@ proc buildForwardParams(spec: MapSpec; withExec: bool; execIdent: string;
                         fwdNames: var seq[string]): NifBuilder =
   ## Builds parameter list for public wrappers, renaming any `_` scalar params
   ## to unique non-colliding identifiers so they can be forwarded to kernels.
-  var ignoredBase = freshIdent(spec, "simdfonyIgnored")
+  var ignoredBase = "simdfonyIgnored"
   fwdNames = newSeq[string](spec.params.len)
   result = createTree()
   result.withTree ParamsU, spec.info:
@@ -38,11 +38,8 @@ proc buildForwardParams(spec: MapSpec; withExec: bool; execIdent: string;
     for i in 0 ..< spec.params.len:
       let p = spec.params[i]
       if p.isDiscard:
-        while spec.hasParamStyleInsensitive(ignoredBase) or
-            normalizeIdent(ignoredBase) == normalizeIdent(execIdent):
-          ignoredBase.add "X"
-        let chosen = ignoredBase
-        ignoredBase.add "X"
+        let chosen = freshIdent(spec, ignoredBase)
+        ignoredBase = chosen & "X"
         fwdNames[i] = chosen
         result.withTree ParamU, p.info:
           result.addIdent chosen
@@ -610,16 +607,29 @@ proc emitLoopModule*(spec: MapSpec; fitsPin, validNextAmd64: bool): NifBuilder =
       result.addSubtree f32Name.snapshot()
       result.addSubtree spec.params[0].typ.firstChild
     # 3. Target-side `when` decides which bodies to compile (§8.2 item 4)
+    # Only module-scope plugin expansions get Nimony's forward declaration
+    # pass, including inside a module-level `when`. Probe a fresh type declared
+    # below so a local expansion never reaches the forward kernel references.
+    let scopeMarker = genSym()
     result.withTree WhenS, info:
+      result.withTree ElifU, info:
+        result.withTree CallX, info:
+          result.bindSym "not"
+          result.withTree CallX, info:
+            result.bindSym "compiles"
+            result.addSymUse scopeMarker, info
+        result.withTree StmtsS, info:
+          var err = errorTree("simdLoop: routine must be declared at module scope", spec.name)
+          result.addSubtree err.snapshot()
       # Single indexed body when indexed is the sole valid/useful path on this target.
       result.withTree ElifU, info:
         result.bindUseIndexedOnlyConst fitsPin, validNextAmd64
         result.withTree StmtsS, info:
           result.emitIndexedKernel spec, syms.one
           result.emitPublicEntries spec, syms, fitsPin, validNextAmd64, true
-      # Single scalar body under -d:simdfonyLoopScalar (no wide x86 or scalable).
+      # Single scalar body when dispatch cannot select a wider kernel.
       result.withTree ElifU, info:
-        result.bindSym "isScalarPlan"
+        result.bindSym "useSingleLaneOnly"
         result.withTree StmtsS, info:
           result.emitOneKernelChoice spec, syms.one, fitsPin, validNextAmd64
           result.emitPublicEntries spec, syms, fitsPin, validNextAmd64, true
@@ -640,3 +650,7 @@ proc emitLoopModule*(spec: MapSpec; fitsPin, validNextAmd64: bool): NifBuilder =
               result.withTree StmtsS, info:
                 result.emitScalableKernel spec, syms.scalable
           result.emitPublicEntries spec, syms, fitsPin, validNextAmd64, false
+    result.withTree TypeS, info:
+      result.addSymDef scopeMarker, info
+      result.addEmptyNode3()
+      result.bindSym "float32"

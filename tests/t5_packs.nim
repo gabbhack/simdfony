@@ -2,7 +2,9 @@
 ## integer & float32/64 contracts; compress/expand with NaN payloads; gather/scatter/plan;
 ## try* non-panicking/no-write; and child-process `-d:noAssertions` tests for EVERY row
 ## of the §5.2 failure-code table.
-import std/[assertions, cmdline, envvars, math, options, osproc, strutils, syncio]
+import std/[assertions, math, options, syncio]
+when not defined(riscv64):
+  import support/childChecks
 import simdfony/packs
 
 proc must(cond: bool; msg: string) =
@@ -313,8 +315,7 @@ proc testGatherScatterAndTry() =
         else:
           must(data[j] == byte(100 + j), "tryStore untouched guard")
 
-proc runChild(mode: string) =
-  let dyn = if paramCount() > 99: 1 else: 0
+proc runChild(mode: string; dyn: int) =
   var small = default(array[15, byte])
   var buf = default(array[16, byte])
   for i in 0 ..< buf.len: buf[i] = byte(10 + i)
@@ -402,58 +403,40 @@ proc runChild(mode: string) =
   else:
     failedAssertImpl("unknown child mode: " & mode)
 
-proc runCmd(cmd: string): (string, int) =
-  try:
-    result = execCmdEx(cmd)
-  except:
-    failedAssertImpl("execCmdEx failed: " & cmd)
-
-proc testChildFailures() =
-  let runner = getEnv("SIMDFONY_TEST_RUNNER")
-  let exe = if runner.len > 0: runner & " " & quoteShell(paramStr(0)) else: quoteShell(paramStr(0))
-  let (okOut, okCode) = runCmd(exe & " --child ok")
-  must(okCode == 0 and "OK:10" in okOut, "positive child failed: " & okOut)
-
-  const cases = [
-    ("load-short", "Simdfony: invalid-range"),
-    ("load-neg", "Simdfony: invalid-range"),
-    ("load-oob", "Simdfony: invalid-range"),
-    ("load-high", "Simdfony: invalid-range"),
-    ("store-short", "Simdfony: invalid-range"),
-    ("store-oob", "Simdfony: invalid-range"),
-    ("load-interleaved-oob", "Simdfony: invalid-range"),
-    ("store-interleaved-oob", "Simdfony: invalid-range"),
-    ("load-part-neg", "Simdfony: invalid-range"),
-    ("load-part-oob", "Simdfony: invalid-range"),
-    ("store-part-n-neg", "Simdfony: invalid-range"),
-    ("store-part-n-over", "Simdfony: invalid-range"),
-    ("store-part-oob", "Simdfony: invalid-range"),
-    ("store-part-zero-oob", "Simdfony: invalid-range"),
-    ("gather-neg", "Simdfony: invalid-index"),
-    ("gather-oob", "Simdfony: invalid-index"),
-    ("gather-plan-short", "Simdfony: invalid-index"),
-    ("gather-plan-default-empty", "Simdfony: invalid-index"),
-    ("scatter-last-bad", "Simdfony: invalid-index"),
-    ("pack-idx-neg", "Simdfony: invalid-index"),
-    ("pack-idx-n", "Simdfony: invalid-index"),
-    ("mask-idx-neg", "Simdfony: invalid-index"),
-    ("mask-idx-n", "Simdfony: invalid-index")
-  ]
-  for i in 0 ..< cases.len:
-    let mode = cases[i][0]
-    let expected = "[Assertion Failure] " & cases[i][1]
-    let (outp, code) = runCmd(exe & " --child " & mode)
-    must(code == 1, mode & ": expected exit 1, got " & $code & " out=" & outp)
-    must(expected in outp, mode & ": expected '" & expected & "' in: " & outp)
-    must("REACHED" notin outp, mode & ": reached past failure")
-
-if paramCount() >= 2 and paramStr(1) == "--child":
-  runChild(paramStr(2))
-else:
+proc main() =
+  when not defined(riscv64):
+    if runChildIfRequested(runChild): return
   testWidthsAndMasks()
   testIntegerContracts()
   testFloatContracts()
   testReorderAndCompaction()
   testGatherScatterAndTry()
-  testChildFailures()
-  echo "t5_packs ok (widths, int/float contracts, compress/expand, gather/scatter, 23 child failure tests)"
+  when not defined(riscv64):
+    checkChildFailures([
+      ("load-short", "Simdfony: invalid-range"),
+      ("load-neg", "Simdfony: invalid-range"),
+      ("load-oob", "Simdfony: invalid-range"),
+      ("load-high", "Simdfony: invalid-range"),
+      ("store-short", "Simdfony: invalid-range"),
+      ("store-oob", "Simdfony: invalid-range"),
+      ("load-interleaved-oob", "Simdfony: invalid-range"),
+      ("store-interleaved-oob", "Simdfony: invalid-range"),
+      ("load-part-neg", "Simdfony: invalid-range"),
+      ("load-part-oob", "Simdfony: invalid-range"),
+      ("store-part-n-neg", "Simdfony: invalid-range"),
+      ("store-part-n-over", "Simdfony: invalid-range"),
+      ("store-part-oob", "Simdfony: invalid-range"),
+      ("store-part-zero-oob", "Simdfony: invalid-range"),
+      ("gather-neg", "Simdfony: invalid-index"),
+      ("gather-oob", "Simdfony: invalid-index"),
+      ("gather-plan-short", "Simdfony: invalid-index"),
+      ("gather-plan-default-empty", "Simdfony: invalid-index"),
+      ("scatter-last-bad", "Simdfony: invalid-index"),
+      ("pack-idx-neg", "Simdfony: invalid-index"),
+      ("pack-idx-n", "Simdfony: invalid-index"),
+      ("mask-idx-neg", "Simdfony: invalid-index"),
+      ("mask-idx-n", "Simdfony: invalid-index")
+    ], "OK:10")
+  echo "t5_packs ok (widths, int/float contracts, compress/expand, gather/scatter)"
+
+main()

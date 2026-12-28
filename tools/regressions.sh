@@ -17,9 +17,10 @@ set -euo pipefail
 ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
 source tools/env.sh
+source tools/cases.sh
 
 PROFILES=()
-SIMDFONY_SRC="$(v2_normalize_src_arg "${SRC_DIR:-$SIMDFONY_SRC}" "$ORIG_PWD")"
+CLI_SRC="$SIMDFONY_SRC"
 WITH_ARM_CLIENTS=0
 WITH_TAILS=0
 STRICT=0
@@ -46,10 +47,10 @@ while (( $# > 0 )); do
     --src)
       shift
       [[ $# -gt 0 ]] || { echo "Expected value after --src" >&2; exit 2; }
-      SIMDFONY_SRC="$(v2_normalize_src_arg "$1" "$ORIG_PWD")"
+      CLI_SRC="$1"
       ;;
     --src=*)
-      SIMDFONY_SRC="$(v2_normalize_src_arg "${1#*=}" "$ORIG_PWD")"
+      CLI_SRC="${1#*=}"
       ;;
     --with-arm-clients) WITH_ARM_CLIENTS=1 ;;
     --with-tails) WITH_TAILS=1 ;;
@@ -66,8 +67,7 @@ while (( $# > 0 )); do
   shift
 done
 
-export SRC_DIR="$SIMDFONY_SRC"
-export SIMDFONY_SRC="$SIMDFONY_SRC"
+v2_set_src "$ORIG_PWD" "$CLI_SRC"
 
 if (( ${#PROFILES[@]} == 0 )); then
   PROFILES=(PIN NEXT PATCH-arm64 PATCH-amd64)
@@ -275,7 +275,9 @@ expected_arm64_client_outcome() {
 check_native_arm64() {
   local section="native-arm64"
   if [[ -z $QEMU_ARM || ! -x $QEMU_ARM ]]; then
-    record "$V2_PROFILE" "$section" "qemu-aarch64" "SKIP" "qemu-aarch64 not found"
+    local status=SKIP
+    if (( WITH_ARM_CLIENTS || STRICT )); then status=UNEXPECTED-FAIL; fi
+    record "$V2_PROFILE" "$section" "qemu-aarch64" "$status" "qemu-aarch64 not found"
     return 0
   fi
 
@@ -343,8 +345,6 @@ check_native_arm64() {
     if ! v2_src_uses_v2_layout "$SIMDFONY_SRC"; then
       record "$V2_PROFILE" "$section" "arm64-clients" "SKIP" "clients sweep requires V2 layout (current: $SIMDFONY_SRC)"
     else
-      # shellcheck source=tools/cases.sh
-      source tools/cases.sh
       local t expect
       for t in "${test_cases[@]}"; do
         expect="$(expected_arm64_client_outcome "$V2_PROFILE" "$t")"
@@ -434,6 +434,19 @@ check_mul3_amd64() {
       tests/t0/mul3_simdloop.nim "$v3_runner" "$mul3_expect" -d:release "${V2_V3_FLAGS[@]}" "${loop_defs[@]}"
 
     if v2_src_uses_v2_layout "$SIMDFONY_SRC"; then
+      # Keep the stock policy exercised even when the NEXT release suite opts into T6b.
+      if [[ $V2_PROFILE == NEXT ]]; then
+        local client expected
+        for client in "${loop_cases[@]}"; do
+          expected=pass
+          case "$client" in
+            t6/loops_positive|t6/loops_differential)
+              expected="known-fail:Operation 'cmp' requires compatible types, got (i 64) and (ptr (f 32))" ;;
+          esac
+          run_case "$section" "${client##*/}-stock" n amd64 native release \
+            "tests/$client.nim" "" "$expected" -d:release
+        done
+      fi
       # On V2, -d:simdfonyNextAmd64Policy is strictly forbidden on PIN and requires
       # SHA-verified NEXT (-d:simdfonyVerifiedNextProfile, supplied by V2_PROFILE_DEFINES).
       if [[ $V2_PROFILE != PIN ]]; then

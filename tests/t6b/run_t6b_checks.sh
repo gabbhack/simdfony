@@ -4,43 +4,9 @@
 # Uses tools/env.sh as the single source of truth for NEXT/PIN profile verification.
 set -euo pipefail
 ORIG_PWD="$PWD"
-CLI_SRC=""
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --src)
-      [[ $# -ge 2 ]] || { echo "ERROR: --src requires a directory argument" >&2; exit 2; }
-      CLI_SRC="$2"
-      shift 2
-      ;;
-    --src=*)
-      CLI_SRC="${1#--src=}"
-      shift
-      ;;
-    *)
-      echo "ERROR: unknown argument: $1" >&2
-      exit 2
-      ;;
-  esac
-done
-
 cd "$(dirname "$0")/../.."
-
-SRC_DIR="${CLI_SRC:-${SRC_DIR:-${SIMDFONY_SRC:-src}}}"
-if [[ ! -d $SRC_DIR && -d "$ORIG_PWD/$SRC_DIR" ]]; then
-  SRC_DIR="$ORIG_PWD/$SRC_DIR"
-fi
-[[ -d $SRC_DIR ]] || { echo "ERROR: source directory not found: $SRC_DIR" >&2; exit 1; }
-SIMDFONY_SRC="$SRC_DIR"
-export SRC_DIR SIMDFONY_SRC
-
-# shellcheck source=tools/env.sh
-source "$PWD/tools/env.sh"
-
-v2_load_profile NEXT
-if [[ ${V2_PROFILE_AVAILABLE:-0} != 1 || -z ${V2_NIMONY:-} || ! -x $V2_NIMONY ]]; then
-  echo "ERROR: NEXT nimony not found; set NIMONY_NEXT=/path/to/nimony or bootstrap with tools/bootstrap.sh --profile NEXT" >&2
-  exit 1
-fi
+source tests/t6/common.sh
+init_t6 NEXT "${V2_T6B_CACHE_ROOT:-$V2_BUILD_ROOT/t6b}" "$@"
 if [[ ${V2_NEXT_VERIFIED:-0} != 1 ]]; then
   echo "ERROR: T6b requires a SHA-verified NEXT compiler profile (V2_NEXT_VERIFIED=1); refusing unverified compiler: $V2_NIMONY" >&2
   exit 1
@@ -52,42 +18,6 @@ HOST_V3=0
 if [[ ${V2_FORCE_NO_V3:-0} != 1 ]] && v2_host_supports_v3; then
   HOST_V3=1
 fi
-CACHE_ROOT="${V2_T6B_CACHE_ROOT:-$PWD/build/v2-loops-t6b}"
-mkdir -p "$CACHE_ROOT/xdg-next" "$CACHE_ROOT/xdg-pin"
-
-v2_t6b_src_fingerprint() {
-  local root
-  root="$(realpath "$1")"
-  {
-    printf 'src-root:%s\n' "$root"
-    printf 'nimony-bin:%s\n' "$(realpath "$NEXT_NIMONY")"
-    (
-      cd "$root"
-      find . -type f \( -name '*.nim' -o -name '*.h' \) | LC_ALL=C sort | \
-        while IFS= read -r rel; do
-          [[ -n $rel ]] || continue
-          sha256sum -- "$rel"
-        done
-    )
-  } | sha256sum | cut -d' ' -f1
-}
-
-SRC_FINGERPRINT="$(v2_t6b_src_fingerprint "$SRC_DIR")"
-FINGERPRINT_FILE="$CACHE_ROOT/.src-fingerprint"
-if [[ ! -f $FINGERPRINT_FILE || "$(cat "$FINGERPRINT_FILE" 2>/dev/null || true)" != "$SRC_FINGERPRINT" ]]; then
-  find "$CACHE_ROOT" -mindepth 1 -maxdepth 1 -name '*.cache' -exec rm -rf -- {} +
-  find "$CACHE_ROOT" -mindepth 1 -maxdepth 1 -type f -exec rm -f -- {} +
-  rm -rf -- "$CACHE_ROOT/pin-t6"
-  printf '%s\n' "$SRC_FINGERPRINT" > "$FINGERPRINT_FILE"
-fi
-
-run_next() {
-  XDG_CACHE_HOME="$CACHE_ROOT/xdg-next" "$NEXT_NIMONY" "$@"
-}
-
-CHECKT6="$CACHE_ROOT/checkt6"
-run_next n --silentMake -d:release --nimcache:"$CHECKT6.cache" -o:"$CHECKT6" tools/audit/checkt6.nim
-
 run_client() {
   local label=$1 exe=$2 out
   if ! out=$("$exe"); then
@@ -98,7 +28,7 @@ run_client() {
 }
 
 echo "=== 0. Verify Bare -d:simdfonyNextAmd64Policy Rejected Without Verified Profile ==="
-if run_next check --fullCheck --path:"$SRC_DIR" --silentMake \
+if "$NEXT_NIMONY" check --fullCheck --path:"$SRC_DIR" --silentMake \
     --nimcache:"$CACHE_ROOT/reject-bare-nextpol.cache" \
     -d:simdfonyNextAmd64Policy tests/t6b/t6b_next_policy.nim >"$CACHE_ROOT/reject-bare-nextpol.log" 2>&1 || \
    ! grep -Fq "simdLoop: simdfonyNextAmd64Policy requires a verified NEXT compiler profile" "$CACHE_ROOT/reject-bare-nextpol.log"; then
@@ -112,22 +42,27 @@ echo "=== 1. NEXT check --fullCheck (baseline & T6b policy) ==="
 for mode in default nextpol; do
   flags=()
   if [[ $mode == nextpol ]]; then flags=("${NEXT_POL_FLAGS[@]}"); fi
-  for f in tests/t6b/t6b_next_policy.nim tests/t6/loops_positive.nim tests/t6/loops_bindings.nim tests/t6/loops_differential.nim tests/t6/loops_ignorestyle.nim; do
-    run_next check --fullCheck --path:"$SRC_DIR" --silentMake \
-      --nimcache:"$CACHE_ROOT/fullcheck-$mode.cache" "${flags[@]}" "$f"
+  for client in t6b/t6b_next_policy "${loop_cases[@]}"; do
+    "$NEXT_NIMONY" check --fullCheck --path:"$SRC_DIR" --silentMake \
+      --nimcache:"$CACHE_ROOT/fullcheck-$mode.cache" "${flags[@]}" "tests/$client.nim"
   done
-  echo "PASS [NEXT check --fullCheck] $mode (5/5 files)"
+  echo "PASS [NEXT check --fullCheck] $mode (policy and all T6 clients)"
 done
+tools/test.sh --profile "$V2_PROFILE" --reject
 
 echo "=== 2. NEXT T6b Policy Execution (amd64 baseline & V3, both tails, plus C) ==="
 for target in base v3; do
   tflags=()
   if [[ $target == v3 ]]; then tflags=(--cpu:amd64 --cpuExtension:x86v3); fi
-  for tail in Scalar Padded; do
+  for tail in Auto Scalar Padded; do
+    flags=()
+    if [[ $tail != Auto ]]; then flags=(-d:simdfonyLoopFixed "-d:simdfony${tail}Tail"); fi
     exe="$CACHE_ROOT/next-n-$target-$tail"
-    run_next n -d:release "${NEXT_POL_FLAGS[@]}" -d:"simdfony${tail}Tail" \
+    "$NEXT_NIMONY" n -d:release "${NEXT_POL_FLAGS[@]}" "${flags[@]}" \
       --path:"$SRC_DIR" --silentMake --nimcache:"$exe.cache" "${tflags[@]}" \
       -o:"$exe" tests/t6b/t6b_next_policy.nim
+    tree=$(grep -lE '^\(stmts@,[^,]*,tests/t6b/t6b_next_policy.nim' "$exe.cache"/*.s.nif)
+    "$CHECKT6" t6b-amd64 "$tree" "$tail"
     if [[ $target == v3 && $HOST_V3 -eq 0 ]]; then
       echo "SKIP [NEXT n v3 $tail] compiled ok; host CPU lacks x86-64-v3"
     else
@@ -138,7 +73,7 @@ done
 
 # Also verify C backend with T6b flags is unaffected
 exe="$CACHE_ROOT/next-c-base"
-run_next c -d:release "${NEXT_POL_FLAGS[@]}" --path:"$SRC_DIR" --silentMake \
+"$NEXT_NIMONY" c -d:release "${NEXT_POL_FLAGS[@]}" --path:"$SRC_DIR" --silentMake \
   --nimcache:"$exe.cache" -o:"$exe" tests/t6b/t6b_next_policy.nim
 run_client "NEXT c base" "$exe"
 
@@ -148,7 +83,7 @@ import simdfony/loops
 func mul3(dst: var openArray[float32]; a, b, c: openArray[float32]) {.simdLoop.} =
   for i in 0 ..< dst.len: dst[i] = a[i] * b[i] + c[i]
 NIM
-if run_next n -d:release "${NEXT_POL_FLAGS[@]}" -d:simdfonyLoopArray --path:"$SRC_DIR" \
+if "$NEXT_NIMONY" n -d:release "${NEXT_POL_FLAGS[@]}" -d:simdfonyLoopArray --path:"$SRC_DIR" \
     --silentMake --nimcache:"$CACHE_ROOT/reject-3slice.cache" -o:"$CACHE_ROOT/reject-3slice" \
     "$CACHE_ROOT/reject_t6b_3slice.nim" >"$CACHE_ROOT/reject-3slice.log" 2>&1 || \
    ! grep -Fq "simdLoop: expression form not supported by native array policy" "$CACHE_ROOT/reject-3slice.log"; then
@@ -158,19 +93,24 @@ if run_next n -d:release "${NEXT_POL_FLAGS[@]}" -d:simdfonyLoopArray --path:"$SR
 fi
 echo "PASS [NEXT T6b reject] 3-slice form rejected under -d:simdfonyLoopArray"
 
-echo "=== 3. NIF Plan Verification on NEXT amd64 (T6b) AND Arm64 Isolation Check ==="
-amd64_tree=$(grep -lE '^\(stmts@,[^,]*,tests/t6b/t6b_next_policy.nim' "$CACHE_ROOT/next-n-base-Scalar.cache"/*.s.nif)
-"$CHECKT6" t6b-amd64 "$amd64_tree"
-
+echo "=== 3. Arm64 Isolation Check ==="
 # Arm64 isolation check: even WITH verified NEXT policy flags, arm64 MUST keep PIN budget!
-run_next check --fullCheck --cpu:arm64 --define:nimNativeBackend "${NEXT_POL_FLAGS[@]}" \
+"$NEXT_NIMONY" check --fullCheck --cpu:arm64 --define:nimNativeBackend "${NEXT_POL_FLAGS[@]}" \
   --path:"$SRC_DIR" --silentMake --nimcache:"$CACHE_ROOT/arm64-iso.cache" tests/t6b/t6b_next_policy.nim
 arm_tree=$(grep -lE '^\(stmts@,[^,]*,tests/t6b/t6b_next_policy.nim' "$CACHE_ROOT/arm64-iso.cache"/*.s.nif)
 "$CHECKT6" t6b-arm64 "$arm_tree"
 
+if [[ -x $QEMU_ARM ]]; then
+  exe="$CACHE_ROOT/arm64-policy"
+  "$NEXT_NIMONY" n -d:release --cpu:arm64 "${NEXT_POL_FLAGS[@]}" --path:"$SRC_DIR" \
+    --silentMake --nimcache:"$exe.cache" -o:"$exe" tests/t6b/t6b_next_policy.nim
+  "$QEMU_ARM" "$exe"
+  echo "PASS [NEXT arm64] T6b flags keep the native arm64 policy"
+fi
+
 echo "=== 4. Seeded Differential Tests on NEXT T6b (seeds 20261224, 42, 17 × baseline & V3) ==="
 gen_exe="$CACHE_ROOT/loopexprs"
-run_next n -d:release --silentMake --nimcache:"$gen_exe.cache" -o:"$gen_exe" tools/audit/loopexprs.nim
+"$NEXT_NIMONY" n -d:release --silentMake --nimcache:"$gen_exe.cache" -o:"$gen_exe" tools/audit/loopexprs.nim
 
 for seed in 20261224 42 17; do
   client="$CACHE_ROOT/diff-$seed.nim"
@@ -206,7 +146,7 @@ NIM
     tflags=()
     if [[ $target == v3 ]]; then tflags=(--cpu:amd64 --cpuExtension:x86v3); fi
     exe="$CACHE_ROOT/diff-$seed-$target"
-    run_next n -d:release "${NEXT_POL_FLAGS[@]}" --path:"$SRC_DIR" --silentMake \
+    "$NEXT_NIMONY" n -d:release "${NEXT_POL_FLAGS[@]}" --path:"$SRC_DIR" --silentMake \
       --nimcache:"$exe.cache" "${tflags[@]}" -o:"$exe" "$client"
     if [[ $target == v3 && $HOST_V3 -eq 0 ]]; then
       echo "SKIP [NEXT diff seed=$seed v3] compiled ok; host CPU lacks x86-64-v3"
@@ -224,7 +164,7 @@ for policy in pinpol nextpol; do
     tflags=()
     if [[ $target == v3 ]]; then tflags=(--cpu:amd64 --cpuExtension:x86v3); fi
     exe="$CACHE_ROOT/probe-$policy-$target"
-    run_next n -d:release --path:"$SRC_DIR" --silentMake --nimcache:"$exe.cache" \
+    "$NEXT_NIMONY" n -d:release --path:"$SRC_DIR" --silentMake --nimcache:"$exe.cache" \
       "${pflags[@]}" "${tflags[@]}" -o:"$exe" bench/t6b_probe.nim
     objdump -d -Mintel --no-show-raw-insn "$exe" > "$exe.s"
   done
@@ -262,7 +202,7 @@ fi
 if (( has_pin_cand )); then
   v2_load_profile PIN
   if [[ ${V2_PROFILE_AVAILABLE:-0} == 1 && -n ${V2_NIMONY:-} && -x $V2_NIMONY ]]; then
-    NIMONY_PIN="$V2_NIMONY" SRC_DIR="$SRC_DIR" SIMDFONY_SRC="$SRC_DIR" V2_T6_CACHE_ROOT="$CACHE_ROOT/pin-t6" \
+    NIMONY_PIN="$V2_NIMONY" V2_T6_CACHE_ROOT="${V2_T6_CACHE_ROOT:-$CACHE_ROOT/pin-t6}" \
       bash tests/t6/run_t6_checks.sh --src "$SRC_DIR" | grep -E '^(===|PASS \[flag-reject\]|PASS \[pin-control\]|PASS \[pin-plans\]|PASS \[audit\]|=== ALL)'
   else
     echo "SKIP [PIN regression] PIN profile unavailable in NEXT-only environment"

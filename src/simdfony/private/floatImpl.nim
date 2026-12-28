@@ -54,10 +54,12 @@ func axpyImpl*(exec: Execution; y: var openArray[float32]; x: openArray[float32]
         axpyPlain(y, x, a)
     of f32Block8:
       when hasMultiX86:
-        if featFma in cpu:
-          axpyAvx2Fma(y, x, a)
-        else:
-          axpyAvx2(y, x, a)
+        axpyAvx2(y, x, a)
+      else:
+        axpyPlain(y, x, a)
+    of f32Block8Fma:
+      when hasMultiX86:
+        axpyAvx2Fma(y, x, a)
       else:
         axpyPlain(y, x, a)
     of f32Block16:
@@ -99,10 +101,12 @@ func dotFastImpl*(exec: Execution; x, y: openArray[float32]): float32 {.inline.}
         dotPlain(x, y)
     of f32Block8:
       when hasMultiX86:
-        if featFma in cpu:
-          dotAvx2Fma(x, y)
-        else:
-          dotAvx2(x, y)
+        dotAvx2(x, y)
+      else:
+        dotPlain(x, y)
+    of f32Block8Fma:
+      when hasMultiX86:
+        dotAvx2Fma(x, y)
       else:
         dotPlain(x, y)
     of f32Block16:

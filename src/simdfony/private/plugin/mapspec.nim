@@ -49,7 +49,6 @@ type
     exported*: NifCursor
     paramsCursor*: NifCursor
     params*: seq[MapParam]
-    indexVar*: NifCursor
     indexName*: NifCursor
     info*: LineInfo
     bodyInfo*: LineInfo
@@ -190,8 +189,8 @@ proc isFloat32OpenArray(spec: var MapSpec; typ: NifCursor; errMsg: string): bool
 proc parseFail(msg: string; at: NifCursor): MapParseResult =
   MapParseResult(ok: false, errMsg: msg, errAt: at)
 
-proc onlyStatementStrict(body: NifCursor; expected: NimonyStmt;
-                         missingMsg, wrongMsg, extraMsg: string;
+proc onlyStatementStrict(body: NifCursor; expected: set[NimonyStmt];
+                         missingMsg, extraMsg: string;
                          stmtOut: var NifCursor;
                          errMsg: var string; errAt: var NifCursor): bool =
   if body.stmtKind != StmtsS:
@@ -205,8 +204,8 @@ proc onlyStatementStrict(body: NifCursor; expected: NimonyStmt;
       errMsg = extraMsg
       errAt = node
       return false
-    if node.stmtKind != expected:
-      errMsg = wrongMsg
+    if node.stmtKind notin expected:
+      errMsg = missingMsg
       errAt = node
       return false
     stmtOut = node
@@ -359,14 +358,14 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
   if arg.stmtKind != StmtsS:
     return parseFail("expected a routine block", arg)
 
-  var c = arg.firstChild
-  if not c.hasMore or c.stmtKind notin {FuncS, ProcS}:
-    return parseFail("expected one func or proc", arg)
+  var c = default(NifCursor)
+  var errMsg = ""
+  var errAt = default(NifCursor)
+  if not onlyStatementStrict(arg, {FuncS, ProcS},
+      "expected one func or proc", "expected one func or proc", c, errMsg, errAt):
+    return parseFail(errMsg, errAt)
   spec.routineKind = c.stmtKind
   let r = asRoutine(c)
-  skip c
-  if c.hasMore:
-    return parseFail("expected one func or proc", c)
 
   # Nimony lowers {.simdLoop.} leaving empty (pragmas) or DotToken.
   let emptyPragmas = r.pragmas.kind == DotToken or
@@ -457,10 +456,8 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
   let dstName = spec.params[0].name.identText
 
   var loopNode = default(NifCursor)
-  var errMsg = ""
-  var errAt = default(NifCursor)
-  if not onlyStatementStrict(r.body, ForS,
-      "expected one for loop", "expected one for loop", "expected only one for loop",
+  if not onlyStatementStrict(r.body, {ForS},
+      "expected one for loop", "expected only one for loop",
       loopNode, errMsg, errAt):
     return parseFail(errMsg, errAt)
 
@@ -478,8 +475,10 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
   if loop.vars.otherKind != UnpackflatU or not loop.vars.arity(1) or
       loop.vars.firstChild.stmtKind != LetS:
     return parseFail("expected one loop index", loop.vars)
-  spec.indexVar = loop.vars
-  spec.indexName = asLocal(loop.vars.firstChild).name
+  let index = asLocal(loop.vars.firstChild)
+  if index.pragmas.kind != DotToken:
+    return parseFail("loop index pragmas are not supported", index.pragmas)
+  spec.indexName = index.name
   if spec.indexName.kind != Ident or spec.indexName.named("_"):
     return parseFail("expected a named loop index", spec.indexName)
   let idxName = spec.indexName.identText
@@ -490,8 +489,8 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
       "loop index cannot shadow a parameter", spec.indexName.info)
 
   var asgnNode = default(NifCursor)
-  if not onlyStatementStrict(loop.body, AsgnS,
-      "expected one assignment", "expected one assignment", "expected only one assignment",
+  if not onlyStatementStrict(loop.body, {AsgnS},
+      "expected one assignment", "expected only one assignment",
       asgnNode, errMsg, errAt):
     return parseFail(errMsg, errAt)
 

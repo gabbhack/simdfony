@@ -54,6 +54,11 @@ func fourInputsReadsDst*(dst: var openArray[float32];
                          a, b, c: openArray[float32]) {.simdLoopWith(fourInputsReadsDstWith).} =
   for i in 0 ..< dst.len: dst[i] = dst[i] + a[i] * b[i] - c[i]
 
+# Keep literal broadcasts out of fixture setup on native arm64 (§3.1).
+# The simdLoop expressions themselves still exercise literals and three inputs.
+proc fillFixture(dst: var openArray[float32]; value: float32) {.noinline.} =
+  for i in 0 ..< dst.len: dst[i] = value
+
 proc runChecks() =
   var a, b, c, d, dst = default(array[260, float32])
   for i in 0 ..< a.len:
@@ -64,7 +69,7 @@ proc runChecks() =
 
   for exec in [autoSelect, reference, max128, max256, max512]:
     for n in [0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 129, 257]:
-      for i in 0 ..< dst.len: dst[i] = -99'f32
+      fillFixture(dst, -99'f32)
       var ds = dst.toOpenArray(1, n)
       let sa = a.toOpenArray(1, n)
       let sb = b.toOpenArray(1, n)
@@ -81,7 +86,7 @@ proc runChecks() =
       sixWith(exec, ds, 1'f32, 2'f32, 3'f32, 4'f32, 5'f32, 6'f32)
       for i in 0 ..< n: assert ds[i] == 30.75'f32
 
-      for i in 0 ..< n: ds[i] = 21'f32
+      fillFixture(ds, 21'f32)
       hornerWith(exec, ds, 1'f32, 2'f32, 3'f32, 4'f32, 5'f32)
       for i in 0 ..< n: assert ds[i] == 214415'f32
 

@@ -370,7 +370,8 @@ let cb: proc(dst: var openArray[float32]; a, b: openArray[float32];
   unused scalars) and/or named `openArray[float32]` read-only inputs. Body is a
   single `for i in 0 ..< dst.len: dst[i] = expr` using `dst[i]`, `input[i]`,
   scalar params, `f32` literals, parentheses, unary `-`, and binary `+ - * /`.
-  Syntax violations fail at compile time with exact position and reason.
+  Documentation comments are allowed before the routine in a `simdLoop:` block.
+  A loop index cannot carry pragmas. Syntax errors identify the source position.
 - **Explicit policy companion:** `{.simdLoopWith(blendWith).}` generates two
   distinct public names: `blend(...)` and `blendWith(exec: Execution; ...)`.
 - **Upfront checks:** validates equal lengths and non-partial-overlap for **all**
@@ -381,4 +382,14 @@ let cb: proc(dst: var openArray[float32]; a, b: openArray[float32];
   - Plans: `-d:simdfonyLoopScalar`, `-d:simdfonyLoopArray`,
     `-d:simdfonyLoopFixed`, `-d:simdfonyLoopScalable` (requires
     `-d:simdfonyScalable`).
-  - Tails: `-d:simdfonyScalarTail` (default) or `-d:simdfonyPaddedTail` (opt-in).
+  - `-d:simdfonyScalar` rejects `-d:simdfonyScalable` and explicit Array,
+    Fixed or Scalable plans. Scalable builds require C on Linux arm64 or C on
+    riscv64.
+  - Fixed blocks default to a scalar tail on PIN. Select `-d:simdfonyScalarTail`
+    or `-d:simdfonyPaddedTail` for experiments. The Scalar and Array controls
+    accept both flags for the `bench/tails.nim` matrix but have no fixed block tail.
+    On verified native NEXT amd64, a forced Fixed plan defaults to a padded tail
+    for three or more read slices. The opt-in T6b policy always protects those
+    expressions with a padded tail, even with `-d:simdfonyScalarTail`.
+    Native arm64 keeps the PIN expression budget and emits only the single-lane
+    fallback for expressions outside that budget.

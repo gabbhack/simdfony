@@ -7,6 +7,8 @@ import std/[assertions, syncio]
 import simdfony/[execution, f32]
 import simdfony/private/[facts, plan]
 import simdfony/private/trusted/bits
+when flagNativeBackend and not flagScalar and currentArch == archAmd64:
+  import simdfony/private/trusted/f32ops
 
 proc must(cond: bool; msg: string) =
   if not cond: failedAssertImpl(msg)
@@ -350,6 +352,17 @@ proc testLengthsAndOffsets() =
         for i in lo + n ..< yBuf.len:
           must(yBuf[i] == sentinel, "axpy right sentinel corrupted")
 
+      # Exercise the native four-lane controls independently of plan selection.
+      when flagNativeBackend and not flagScalar and currentArch == archAmd64:
+        must(dotNative4(xs, ysRead) == float32(expectedDot), "dotNative4 len=" & $n & " off=" & $off)
+        fillF32(yBuf, sentinel)
+        for i in 0 ..< n: yBuf[lo + i] = yInit[lo + i]
+        axpyNative4(yBuf.toOpenArray(lo, hi), xs, alpha)
+        must(yBuf[lo - 1] == sentinel and yBuf[lo + n] == sentinel, "axpyNative4 sentinel")
+        for i in 0 ..< n:
+          must(yBuf[lo + i] == oracleAxpyElem(ysRead[i], xs[i], alpha),
+               "axpyNative4 len=" & $n & " off=" & $off & " i=" & $i)
+
       # axpyWith identical spans (y == x) across all modes
       if n <= 68 or n == 257 or n == 521 or n == 1025:
         for exec in allExecs:
@@ -533,8 +546,8 @@ proc testTracePlanChecks() =
     must(traceF32(t, buildX86C, cpuAvx512Bw, autoSelect, 16, f32OpAxpy) == f32Block16, "trace 512 axpy")
     must(t.probeCalls == 1 and t.lastFamily == planF32 and t.lastPathId == ord(f32Block16),
          "1 probe for 512 axpy")
-    must(traceF32(t, buildX86C, cpuAvx512Bw, max256, 64, f32OpDotFast) == f32Block8, "trace max256 dot")
-    must(t.probeCalls == 2 and t.lastPathId == ord(f32Block8), "2nd probe for max256 dot")
+    must(traceF32(t, buildX86C, cpuAvx512Bw, max256, 64, f32OpDotFast) == f32Block8Fma, "trace max256 dot")
+    must(t.probeCalls == 2 and t.lastPathId == ord(f32Block8Fma), "2nd probe for max256 dot")
     must(traceF32(t, buildArmSve, cpuArmSve, autoSelect, 4, f32OpDotFast) == f32Sve, "trace SVE dot")
     must(t.probeCalls == 3 and t.lastPathId == ord(f32Sve), "3rd probe for SVE dot")
 

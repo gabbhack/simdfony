@@ -12,8 +12,7 @@
 ##   (0 on len<64, reference, max128, max256; 1 on autoSelect/max512 with len>=64),
 ##   BW-without-VBMI2 rejection (0 hardware calls), and exact `len div 64` block count when VBMI2 present.
 import std/[assertions, syncio]
-import simdfony/[execution, byteTypes]
-import simdfony/private/trusted/filter
+import simdfony/[execution, byteTypes, bytes]
 
 when defined(simdfonyFilterModel):
   {.compile: "filter_elf/model_state.c".}
@@ -39,12 +38,12 @@ func oracleKeep(op: ByteCmp; value, key: byte): bool {.noinline.} =
 
 proc runKeep(op: ByteCmp; exec: Execution; xs: var openArray[byte]; key: byte): int =
   case op
-  of byteEq: keepBytesImpl[byteEq](exec, xs, key)
-  of byteNe: keepBytesImpl[byteNe](exec, xs, key)
-  of byteLt: keepBytesImpl[byteLt](exec, xs, key)
-  of byteLe: keepBytesImpl[byteLe](exec, xs, key)
-  of byteGt: keepBytesImpl[byteGt](exec, xs, key)
-  of byteGe: keepBytesImpl[byteGe](exec, xs, key)
+  of byteEq: keepBytesWith[byteEq](exec, xs, key)
+  of byteNe: keepBytesWith[byteNe](exec, xs, key)
+  of byteLt: keepBytesWith[byteLt](exec, xs, key)
+  of byteLe: keepBytesWith[byteLe](exec, xs, key)
+  of byteGt: keepBytesWith[byteGt](exec, xs, key)
+  of byteGe: keepBytesWith[byteGe](exec, xs, key)
 
 proc verifyCase(input: openArray[byte]; offset: int; key: byte; exec: Execution) =
   var storage = default(array[642, byte])
@@ -133,8 +132,8 @@ proc testHostileOverloads() =
   for exec in [autoSelect, reference]:
     var data = default(array[130, byte])
     for i in 0 ..< 130: data[i] = byte(i)
-    let n = keepBytesImpl[byteGe](exec, data, 100'u8)
-    must(n == 30, "hostile overloads broke keepBytesImpl")
+    let n = keepBytesWith[byteGe](exec, data, 100'u8)
+    must(n == 30, "hostile overloads broke keepBytesWith")
     for i in 0 ..< 30:
       must(system.`==`(data[i], byte(100 + i)), "hostile overloads corrupted filtered bytes")
 

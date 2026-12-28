@@ -2,9 +2,21 @@
 
 ## V2 Verification & Quality Gates
 
-All V2 verification scripts live under `tools/` and enforce strict SHA
-verification against `nimony.rev` (PIN `e5cbbd77`) and `nimony.next.rev`
-(NEXT `c50870a1`) with isolated caches under `build/`.
+`tools/ci.sh` verifies compiler revisions against `nimony.rev` (PIN `e5cbbd77`)
+and `nimony.next.rev` (NEXT `c50870a1`). The two profiles use separate caches.
+Individual scripts such as `tools/api.sh` use the selected `NIMONY` executable.
+
+Scripts read `SRC_DIR` first and fall back to `SIMDFONY_SRC`. Commands that
+accept `--src` give it priority over both variables. Relative paths start in
+the caller's working directory. With no override, scripts use the repository's
+`src/`. Set `V2_BUILD_ROOT` to change the default output
+root (`build/v2-ci/`). T6a and T6b create a fresh temporary directory inside
+`V2_T6_CACHE_ROOT` and `V2_T6B_CACHE_ROOT` respectively, defaulting to `t6/`
+and `t6b/` under the build root. The API, audit, import, allocation, compatibility
+and mutation scripts also create private subdirectories. Each run removes only
+its own directory, including on failure.
+On Linux, build and T6 cache directories with spaces use a temporary
+`/proc` path to keep Nimony's build tool from splitting compiler arguments.
 
 ```sh
 # Bootstrap PIN and/or NEXT toolchains into repo-local .tools/{pin,next}/
@@ -23,38 +35,55 @@ tools/ci.sh --profile PIN v2-debug
 # Mandatory NEXT PR CI groups (require verified NEXT toolchain)
 tools/ci.sh --profile NEXT next-gates
 tools/ci.sh --profile NEXT next-release
+tools/ci.sh --profile NEXT v2-sanitize v2-cross
+
+# Nightly checks run both profiles with debug, --opt:none and native arm64
+tools/ci.sh --profile both v2-debug arm64-native
 
 # Combined PIN + NEXT CI groups (require both PIN and NEXT installed)
 tools/ci.sh --profile both v2-check v2-release v2-x86
 ```
 
-Individual quality gates:
+Both PR profiles run the common audit, imports, API, allocation, example and
+benchmark smoke checks. The release jobs exercise every client in `tools/cases.sh`.
+For native amd64 release, NEXT explicitly opts into T6b. `tools/regressions.sh`
+also builds the six loop clients with the stock NEXT policy and checks the exact
+`cmp` diagnostic for `loops_positive` and `loops_differential`. The native arm64
+sweep keeps the minimal compiler reproducers separate from the client tests.
+
+For `max128`, both the runtime trace and QEMU check that the 128-bit kernels
+run without a CPU probe or a call to a wider kernel. Baseline also forbids
+YMM instructions. A static V3 compiler can use YMM for an ordinary loop
+inside a kernel, as allowed by [§6.2](architecture-v2.ru.md).
+
+### Individual quality gates
 
 | Script | What It Verifies |
 |---|---|
 | `tools/audit.sh` | Unexpanded NIF scan (`tools/audit/audit.nim`) confirming zero unsafe tokens or foreign files outside `src/simdfony/private/trusted/`, matching `tools/audit/baseline.txt`. |
 | `tools/imports.sh` | All 10 public V2 modules individually + all 90 ordered pairs, zero root symbol leaks, and zero plugin artifacts on plain `import simdfony`. |
-| `tools/api.sh` | Identical public API across baseline, `-d:simdfonyScalar`, static V3 (`PIN` & `NEXT`), and `-d:simdfonyScalable`; zero private re-exports and zero `func` → `proc` weakenings. |
-| `tools/allocations.sh` | Zero heap allocations on C (GCC & Clang × Scalar/Padded tails with mandatory `newSeq` positive control) and native `objdump -d` disassembly. |
-| `tools/predicates.sh` | 0/1/6/1/0 hardware VBMI2 filter bodies in default release ELFs (GCC & Clang, no `--gc-sections`), plus `-d:simdfonyFilterModel` probe/block verification and QEMU execution. |
-| `tools/codegen.sh` | Resolved hot-loop ISA checks (`PIN` & `NEXT`), baseline SSE2 without forbidden AVX/POPCNT/SSE4.1, Conroe QEMU, `dotOrdered` anti-FMA, and static V3 checks. |
-| `tools/scalable.sh` | Cross-compiled Arm64 SVE (`off`, `16B`..`256B`) and RISC-V RVV (`128b`..`1024b`), `autoSelect` vs `max512` ceiling enforcement, and Arm64 baseline ASIMDHP half checks (`cortex-a53` vs `max`). |
+| `tools/api.sh` | Identical public API across baseline, `-d:simdfonyScalar`, static V3 (`PIN` & `NEXT`), and `-d:simdfonyScalable`. The committed `func` overload signatures also protect against removals and purity changes. |
+| `tools/allocations.sh` | Zero heap allocations on C (GCC & Clang × Scalar/Padded tails with mandatory `newSeq` positive control) and native transitive `objdump -d` scan including `half` and `fixed`. The scan rejects unresolved indirect transfers outside recognized compiler patterns. |
+| `tools/predicates.sh` | 0/1/6/1/0 hardware VBMI2 filter bodies via the public `simdfony/bytes` API in default release ELFs (GCC & Clang, no `--gc-sections`), plus `-d:simdfonyFilterModel` probe/block verification and QEMU execution. |
+| `tools/codegen.sh` | Resolved hot-loop ISA checks (`PIN` & `NEXT`), baseline SSE2 without forbidden AVX/POPCNT/SSE4.1, QEMU including Conroe and Haswell without POPCNT or FMA, `dotOrdered` anti-FMA, and static V3 checks. |
+| `tools/scalable.sh` | Cross-compiled Arm64 SVE (`off`, `16B`..`256B`) and RISC-V RVV (`128b`..`1024b`), RVV `vcompress.vm` in `t5_packs`, `autoSelect` vs `max512` ceiling enforcement, and Arm64 baseline ASIMDHP half checks (`cortex-a53` vs `max`). |
 | `tools/regressions.sh` | Separate per-profile (`PIN`, `NEXT`, `PATCH-arm64`, `PATCH-amd64`) tracking of upstream compiler regressions (`arm32literal`, `arm32openarray`, `arm32splat`, `mul3_plain`, `mul3_simdloop`, `bench/tails.nim`) with exact per-client/per-diagnostic `KNOWN-FAIL` matching. |
 | `tools/compat.sh` | Strict C11 `-Wall -Wextra -Werror` compilation of all 10 trusted C headers across Clang 15, AArch64 GCC 12 (FP16 `.8h` + scalable vs fixed SVE rejection), freestanding AArch64, and host GCC/Clang/Zig (`--if-available`). |
 | `tools/mutations.sh` | Curated §10.2 mutation suite (15 mutants across all 14 categories, with `#8a`/`#8b` covering portable scalar and AVX-512 VBMI2 `byteGe`) on disposable copies under `build/` (see below). |
-| `tests/t6/run_t6_checks.sh` | Full T6a `simdLoop` suite: positive, bindings, `ignoreStyle`, 16-expr differential, 41 compile-time rejects, 8 flag/budget/PIN policy safety rejects (+ PIN constant control), `-d:noAssertions` failures, NIF plan matrix, and QEMU SVE/RVV. |
-| `tests/t6b/run_t6b_checks.sh` | Opt-in NEXT amd64 T6b policy verification: `check --fullCheck`, 3-slice padded guard, Arm64 isolation, 3-seed differential, disassembly, and §11.3 paired benchmark. |
+| `tests/t6/run_t6_checks.sh` | T6a covers positive examples, bindings, `ignoreStyle` and differential checks for 16 expressions. It verifies 44 loop rejections, 5 configuration conflicts, 8 PIN flag and budget errors, the PIN constant control, failures with `-d:noAssertions`, NIF plan widths on amd64 and arm64, and SVE/RVV execution under QEMU. |
+| `tests/t6b/run_t6b_checks.sh` | T6b runs `check --fullCheck` on six loop clients and the policy probe, plus the same 44 loop and 5 configuration rejections. It checks forced Fixed tails, arm64 isolation, three differential seeds, disassembly and the §11.3 paired benchmark. |
 
 ---
 
 ## Mutation Checks (`tools/mutations.sh`)
 
-Run `tools/mutations.sh` on Linux amd64 with the pinned toolchain, GCC, Clang,
-and QEMU. The script copies `src/`, `tests/`, `tools/`, and `bench/` into
-disposable directories under `build/` (the live repository tree is never
-mutated). It first verifies that **every** unmodified control test passes; then
-each mutant gets an isolated copy and cache. A no-op edit, a surviving mutant,
-or a failure without the expected diagnostic fails the run.
+Run `tools/mutations.sh` on Linux amd64 with the pinned toolchain, GCC and
+binutils. The script copies the selected library sources, `tests/` and `tools/`
+into disposable directories under `$V2_BUILD_ROOT/mutations/`. It rejects symlinks
+inside a copy before making edits, so a link cannot redirect a write to the original.
+It runs the unmodified controls before giving each mutant an isolated copy and
+cache. A no-op edit, a surviving mutant, or a failure without the expected
+diagnostic fails the run.
 
 | # | Mutant | Target | Expected Detector |
 |---:|---|---|---|
@@ -78,9 +107,8 @@ or a failure without the expected diagnostic fails the run.
 
 ## V2 Benchmarks
 
-All V2 benchmarks use deterministic fixed-seed inputs, verify every output
-element and guard sentinel outside the timer, and support `--smoke` for fast CI
-checks or full 9-trial median/IQR sweeps:
+The four C benchmarks verify outputs outside the timer. CI uses `--smoke`.
+The T6b policy probe has its own paired runner in `tests/t6b/run_t6b_checks.sh`.
 
 ```sh
 # Byte scans (T3a: early-hit 0..16B latency, K=1..8 runtime sets, full buffers)

@@ -17,3 +17,13 @@ test_cases=(
 if [[ $(uname -s) == Linux ]]; then
   test_cases+=(guard)
 fi
+
+loop_cases=(
+  t6/loops_positive
+  t6/loops_bindings
+  t6/loops_differential
+  t6/loops_plans
+  t6/loops_noplugin
+  t6/loops_ignorestyle
+)
+test_cases+=("${loop_cases[@]}")

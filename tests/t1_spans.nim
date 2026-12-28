@@ -1,6 +1,6 @@
 ## T1 tests for `src/simdfony/private/trusted/spans.nim` (§5.1, §10.1, §11.5).
 ## Uses explicit `failedAssertImpl` checks so every test remains active under `-d:noAssertions`.
-import std/[assertions, syncio]
+import std/[assertions, syncio, volatile]
 import simdfony/private/trusted/spans
 
 proc must(cond: bool; msg: string) =
@@ -69,9 +69,21 @@ proc testSpecificCases() =
   must(relate(b1, b2) == disjoint, "distinct buffers must be disjoint")
   must(relate(b1, b1) == identical, "same buffer must be identical")
 
+proc runtimeAddress(value: uint): uint {.noinline.} =
+  var address = value
+  volatileLoad(addr address)
+
 proc testPureDistanceMath() =
   # Overflow-safe unsigned address arithmetic tests without computing end addresses.
   const hi = high(uint)
+
+  # Exercise unsigned ordering across the sign bit without folding the addresses.
+  let lo = runtimeAddress(uint(high(int)) - 7'u)
+  let upper = runtimeAddress(uint(high(int)) + 1'u)
+  must(relateAddresses(lo, upper, 2, 1, 4'u) == disjoint, "adjacent across sign bit")
+  must(relateAddresses(upper, lo, 1, 2, 4'u) == disjoint, "adjacent reversed across sign bit")
+  must(relateByteRanges(lo, upper, 3, 1, 4'u, 2'u) == overlap, "overlap across sign bit")
+  must(relateByteRanges(upper, lo, 1, 3, 2'u, 4'u) == overlap, "overlap reversed across sign bit")
 
   # Empty spans at any address (even identical) -> disjoint
   must(relateAddresses(0'u, 0'u, 0, 0, 4'u) == disjoint, "empty 0,0")

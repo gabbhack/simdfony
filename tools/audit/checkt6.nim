@@ -263,81 +263,6 @@ func widthsMatch(a: seq[int]; b: openArray[int]): bool =
     if a[i] != b[i]: return false
   true
 
-proc cmdMatrix(treePath, backend, plan, tail: string) =
-  let lines = splitLinesSimple(readAll(treePath))
-  let funcs = parseFuncs(lines)
-  let packWidths = parsePackWidths(lines)
-
-  let inBudget = ["affine", "blend", "tripleMinus"]
-  for kname in inBudget:
-    var found = false
-    let targets = wrapperTargets(funcs, kname & ".", found)
-    if targets.len < 1:
-      fail(backend & "/" & plan & "/" & tail & ": missing targets for " & kname)
-    var widths: seq[int] = @[]
-    for t in targets:
-      widths.add(kernelInfo(funcs, packWidths, t).width)
-    if plan == "Array" or (backend == "n" and plan == "Auto"):
-      if targets.len != 1:
-        fail(backend & "/" & plan & "/" & tail & ": " & kname & " expected 1 body, got " & $targets.len)
-      let ki = kernelInfo(funcs, packWidths, targets[0])
-      if not (ki.width == -1 and ki.hasLanes and not ki.hasFull):
-        fail(backend & "/" & plan & "/" & tail & ": " & kname & " expected indexed body")
-    elif plan == "Scalar":
-      let expectedOk =
-        if backend == "n": widthsMatch(widths, [1])
-        else: widthsMatch(widths, [-1])
-      if not (targets.len == 1 and expectedOk):
-        fail(backend & "/" & plan & "/" & tail & ": " & kname & " widths=" & formatWidths(widths))
-    else:
-      if backend == "c":
-        if not widthsMatch(widths, [-1, 4, 8, 16]):
-          fail(backend & "/" & plan & "/" & tail & ": " & kname & " widths=" & formatWidths(widths))
-      else:
-        if not widthsMatch(widths, [1, 4]):
-          fail(backend & "/" & plan & "/" & tail & ": " & kname & " widths=" & formatWidths(widths))
-      for idx in 1 ..< targets.len:
-        let t = targets[idx]
-        let ki = kernelInfo(funcs, packWidths, t)
-        if not ki.hasFull:
-          fail(backend & "/" & plan & "/" & tail & ": " & kname & " fixed body " & t & " missing hasFullBlock")
-        if tail == "Padded":
-          if not (ki.hasPartStore and not ki.hasLanes):
-            fail(backend & "/" & plan & "/" & tail & ": " & kname & " expected padded tail")
-        else:
-          if not (ki.hasLanes and not ki.hasPartStore):
-            fail(backend & "/" & plan & "/" & tail & ": " & kname & " expected scalar tail")
-
-  if not (backend == "n" and plan == "Array"):
-    let outBudget = ["constant", "offset", "six", "horner"]
-    for kname in outBudget:
-      var found = false
-      let targets = wrapperTargets(funcs, kname & ".", found)
-      var widths: seq[int] = @[]
-      for t in targets:
-        widths.add(kernelInfo(funcs, packWidths, t).width)
-      if plan == "Array":
-        if not (targets.len == 1 and widthsMatch(widths, [-1])):
-          fail(backend & "/" & plan & "/" & tail & ": " & kname & " widths=" & formatWidths(widths))
-      elif plan == "Scalar":
-        let expectedOk =
-          if backend == "n": widthsMatch(widths, [1])
-          else: widthsMatch(widths, [-1])
-        if not (targets.len == 1 and expectedOk):
-          fail(backend & "/" & plan & "/" & tail & ": " & kname & " widths=" & formatWidths(widths))
-      else:
-        if backend == "c":
-          if not widthsMatch(widths, [-1, 4, 8, 16]):
-            fail(backend & "/" & plan & "/" & tail & ": " & kname & " widths=" & formatWidths(widths))
-        else:
-          if not widthsMatch(widths, [1, 4]):
-            fail(backend & "/" & plan & "/" & tail & ": " & kname & " widths=" & formatWidths(widths))
-        if kname == "constant":
-          for t in targets:
-            let ki = kernelInfo(funcs, packWidths, t)
-            if ki.hasLoad:
-              fail(backend & "/" & plan & "/" & tail & ": constant should NOT load dst!")
-
 func padRight(s: string; width: int): string =
   result = s
   while result.len < width:
@@ -350,53 +275,73 @@ func padLeft(s: string; width: int): string =
     result[i] = ' '
   result.add(s)
 
-proc cmdPinParity(treePath, backend: string) =
+proc cmdMatrix(treePath, backend, plan, tail: string) =
   let lines = splitLinesSimple(readAll(treePath))
   let funcs = parseFuncs(lines)
   let packWidths = parsePackWidths(lines)
+  let native = backend == "n" or backend == "n-arm64"
+  let fixed =
+    case backend
+    of "n": @[1, 4]
+    of "c": @[-1, 4, 8, 16]
+    of "n-arm64": @[1]
+    of "c-arm64": @[-1, 4]
+    else:
+      fail("unknown backend: " & backend)
+      @[]
   let names = ["affine", "blend", "tripleMinus", "constant", "offset", "six", "horner"]
   for idx in 0 ..< names.len:
+    let inBudget = idx < 3
+    if not inBudget and native and plan == "Array": continue
     let kname = names[idx]
+    let label = backend & "/" & plan & "/" & tail & ": " & kname
     var found = false
     let targets = wrapperTargets(funcs, kname & ".", found)
-    if not found:
-      fail("missing " & kname)
+    if not found or targets.len == 0: fail(label & " missing targets")
     var widths: seq[int] = @[]
     for t in targets:
       widths.add(kernelInfo(funcs, packWidths, t).width)
-    let got =
-      if targets.len == 1:
-        let ki = kernelInfo(funcs, packWidths, targets[0])
-        if ki.width == -1 and ki.hasLanes and not ki.hasFull: "indexed"
-        else: "fixed"
-      else:
-        "fixed"
-    let want =
-      if backend == "n" and idx < 3: "indexed"
-      elif backend == "n" or backend == "c": "fixed"
-      else:
-        fail("unknown backend: " & backend)
-        ""
-    if got != want:
-      fail("[" & backend & "] plan mismatch on " & kname & ": want=" & want & ", got=" & got)
-    if want == "indexed":
-      if not widthsMatch(widths, [-1]):
-        fail("[" & backend & "] " & kname & ": expected indexed width [None], got " & formatWidths(widths))
-    elif backend == "n":
-      if not widthsMatch(widths, [1, 4]):
-        fail("[" & backend & "] " & kname & ": expected native Pack widths [1, 4], got " & formatWidths(widths))
+    let indexed = plan == "Array" or (native and plan == "Auto" and inBudget)
+    if indexed:
+      let ki = kernelInfo(funcs, packWidths, targets[0])
+      if not (widthsMatch(widths, [-1]) and ki.hasLanes and not ki.hasFull):
+        fail(label & " expected one indexed body")
+    elif plan == "Scalar":
+      if not widthsMatch(widths, [fixed[0]]):
+        fail(label & " expected scalar body, got " & formatWidths(widths))
     else:
-      if not widthsMatch(widths, [-1, 4, 8, 16]):
-        fail("[" & backend & "] " & kname & ": expected C Pack widths [None, 4, 8, 16], got " & formatWidths(widths))
-    echo "  plan [" & backend & "] " & padRight(kname, 12) & ": " & got
+      if not widthsMatch(widths, fixed):
+        fail(label & " expected widths " & formatWidths(fixed) & ", got " & formatWidths(widths))
+      for i in 0 ..< targets.len:
+        let ki = kernelInfo(funcs, packWidths, targets[i])
+        if kname == "constant" and ki.hasLoad: fail(label & " should not load dst")
+        if i == 0 or tail.len == 0: continue
+        if not ki.hasFull: fail(label & " missing hasFullBlock")
+        if tail == "Padded":
+          if not ki.hasPartStore or ki.hasLanes: fail(label & " expected padded tail")
+        elif not ki.hasLanes or ki.hasPartStore:
+          fail(label & " expected scalar tail")
+    if tail.len == 0:
+      let kind = if indexed: "indexed" else: "fixed"
+      echo "  plan [" & backend & "] " & padRight(kname, 12) & ": " & kind
 
-proc cmdT6bAmd64(treePath: string) =
+proc cmdT6bAmd64(treePath, plan: string) =
+  if plan != "Auto" and plan != "Scalar" and plan != "Padded":
+    fail("expected Auto, Scalar or Padded")
   let lines = splitLinesSimple(readAll(treePath))
   let funcs = parseFuncs(lines)
   let packWidths = parsePackWidths(lines)
 
+  var fixedNames = @[
+    "triplePlus", "tripleMinus", "triplePerm1", "triplePerm2",
+    "readsDstTwoInputs", "fourInputs", "fourInputsReadsDst"
+  ]
+  let guarded = fixedNames.len
   let indexedNames = ["constant", "offset", "six", "horner", "blend"]
   for k in indexedNames:
+    if plan != "Auto":
+      fixedNames.add(k)
+      continue
     var found = false
     let ts = wrapperTargets(funcs, k & "With.", found)
     if not found: fail("missing " & k & "With")
@@ -408,11 +353,7 @@ proc cmdT6bAmd64(treePath: string) =
     if not (ki.hasLanes and not ki.hasFull):
       fail("T6b amd64 " & k & ": not indexed!")
 
-  let fixedNames = [
-    "triplePlus", "tripleMinus", "triplePerm1", "triplePerm2",
-    "readsDstTwoInputs", "fourInputs", "fourInputsReadsDst"
-  ]
-  for k in fixedNames:
+  for i, k in fixedNames:
     var found = false
     let ts = wrapperTargets(funcs, k & "With.", found)
     if not found: fail("missing " & k & "With")
@@ -424,14 +365,17 @@ proc cmdT6bAmd64(treePath: string) =
       widths.add(ki.width)
       if not ki.hasFull:
         fail("T6b amd64 " & k & " (" & t & "): missing hasFullBlock")
-      if ki.hasLanes:
+      if ki.width == 4:
+        # Three or more reads require the padded workaround, even with ScalarTail.
+        let padded = i < guarded or plan == "Padded"
+        if ki.hasPartStore != padded or ki.hasLanes == padded:
+          fail("T6b amd64 " & k & ": wrong Pack[4] tail for " & plan)
+      elif ki.hasLanes:
         fail("T6b amd64 " & k & " (" & t & "): forbidden laneIndices emitted!")
     if not widthsMatch(widths, [1, 4]):
       fail("T6b amd64 " & k & ": expected Pack widths [1, 4], got " & formatWidths(widths))
-    if not kernelInfo(funcs, packWidths, ts[1]).hasPartStore:
-      fail("T6b amd64 " & k & ": Pack[4] missing padded tail!")
 
-  echo "PASS [NIF T6b amd64] 5/5 (0..2 slices) = single indexed; 7/7 (3+ slices) = Pack[1]+Pack[4] padded, 0 indexed"
+  echo "PASS [NIF T6b amd64] " & plan & " policy and tails verified"
 
 proc cmdT6bArm64(treePath: string) =
   let lines = splitLinesSimple(readAll(treePath))
@@ -442,16 +386,11 @@ proc cmdT6bArm64(treePath: string) =
     var found = false
     let ts = wrapperTargets(funcs, k & "With.", found)
     if not found: fail("missing " & k & "With")
-    if ts.len != 2:
-      fail("Arm64 isolation FAILED on " & k & ": expected 2 fixed bodies (Pack[1], Pack[4]), got " & $ts.len)
-    var widths: seq[int] = @[]
-    for t in ts:
-      let ki = kernelInfo(funcs, packWidths, t)
-      widths.add(ki.width)
-      if not ki.hasFull:
-        fail("Arm64 isolation FAILED on " & k & " (" & t & "): missing hasFullBlock")
-    if not widthsMatch(widths, [1, 4]):
-      fail("Arm64 isolation FAILED on " & k & ": expected Pack widths [1, 4], got " & formatWidths(widths))
+    if ts.len != 1:
+      fail("Arm64 isolation FAILED on " & k & ": expected only Pack[1], got " & $ts.len & " bodies")
+    let ki = kernelInfo(funcs, packWidths, ts[0])
+    if ki.width != 1 or not ki.hasFull:
+      fail("Arm64 isolation FAILED on " & k & ": expected Pack[1] blocks")
   echo "PASS [NIF arm64 isolation] arm64 ignores -d:simdfonyNextAmd64Policy (keeps safe PIN policy)"
 
 func parseObjdumpHeader(line: string; sym: var string): bool =
@@ -688,14 +627,14 @@ proc main() =
   let cmd = paramStr(1)
   case cmd
   of "matrix":
-    if paramCount() != 5: fail("usage: checkt6 matrix <tree> <backend> <plan> <tail>")
+    if paramCount() != 5: fail("usage: checkt6 matrix <tree> n|c|n-arm64|c-arm64 <plan> <tail>")
     cmdMatrix(paramStr(2), paramStr(3), paramStr(4), paramStr(5))
   of "pin-parity":
-    if paramCount() != 3: fail("usage: checkt6 pin-parity <tree> <backend>")
-    cmdPinParity(paramStr(2), paramStr(3))
+    if paramCount() != 3: fail("usage: checkt6 pin-parity <tree> n|c|n-arm64|c-arm64")
+    cmdMatrix(paramStr(2), paramStr(3), "Auto", "")
   of "t6b-amd64":
-    if paramCount() != 2: fail("usage: checkt6 t6b-amd64 <tree>")
-    cmdT6bAmd64(paramStr(2))
+    if paramCount() != 3: fail("usage: checkt6 t6b-amd64 <tree> Auto|Scalar|Padded")
+    cmdT6bAmd64(paramStr(2), paramStr(3))
   of "t6b-arm64":
     if paramCount() != 2: fail("usage: checkt6 t6b-arm64 <tree>")
     cmdT6bArm64(paramStr(2))

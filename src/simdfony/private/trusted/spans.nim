@@ -7,7 +7,8 @@ type SpanRelation* = enum
   identical
   overlap
 
-func relateByteRanges*(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint): SpanRelation {.inline.} =
+func relateRanges(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint;
+                  sameElementSize: bool): SpanRelation {.inline.} =
   ## Pure overflow-safe byte-range distance comparison following architecture §5.1:
   ## 1. Any empty span is disjoint (including two empty spans at the same address).
   ## 2. Equal start addresses are identical iff element sizes AND lengths match, otherwise overlap.
@@ -16,7 +17,7 @@ func relateByteRanges*(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint): SpanR
   if system.`<=`(lenA, 0) or system.`<=`(lenB, 0):
     return disjoint
   if system.`==`(pa, pb):
-    if system.`==`(sizeA, sizeB) and system.`==`(lenA, lenB): return identical
+    if sameElementSize and system.`==`(lenA, lenB): return identical
     return overlap
   if system.`<`(pa, pb):
     if system.`<=`(uint(lenA), (pb - pa) div sizeA): return disjoint
@@ -25,9 +26,12 @@ func relateByteRanges*(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint): SpanR
     if system.`<=`(uint(lenB), (pa - pb) div sizeB): return disjoint
     return overlap
 
+func relateByteRanges*(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint): SpanRelation {.inline.} =
+  relateRanges(pa, pb, lenA, lenB, sizeA, sizeB, system.`==`(sizeA, sizeB))
+
 func relateAddresses*(pa, pb: uint; lenA, lenB: int; elemSize: uint): SpanRelation {.inline.} =
   ## Pure overflow-safe address distance comparison for equal element sizes.
-  relateByteRanges(pa, pb, lenA, lenB, elemSize, elemSize)
+  relateRanges(pa, pb, lenA, lenB, elemSize, elemSize, true)
 
 func relateRaw*[A, B](a: openArray[A]; b: openArray[B]): SpanRelation {.inline.} =
   ## Determines whether two contiguous spans of possibly different non-zero-sized types
@@ -37,7 +41,7 @@ func relateRaw*[A, B](a: openArray[A]; b: openArray[B]): SpanRelation {.inline.}
     {.error: "Simdfony: relateRaw requires non-zero element sizes".}
   let lenA = system.len(a)
   let lenB = system.len(b)
-  if system.`==`(lenA, 0) or system.`==`(lenB, 0):
+  if system.`<=`(lenA, 0) or system.`<=`(lenB, 0):
     return disjoint
   relateByteRanges(cast[uint](addr a[0]), cast[uint](addr b[0]),
                    lenA, lenB, uint(sizeof(A)), uint(sizeof(B)))

@@ -3,12 +3,13 @@
 import nifreader
 import std/[algorithm, cmdline, syncio, strutils]
 
-func symbol(s: string): string =
-  # Strip local disambiguators and module IDs but retain concrete generic
-  # instantiation keys (e.g. openArray[byte] versus openArray[float32]).
+func symbol(s, owner: string): string =
+  # Ignore local disambiguators and the implicit owner of this declaration.
+  # Both foreign module IDs and concrete generic keys distinguish overloads.
   let parts = s.split('.')
   result = parts[0]
-  if parts.len >= 4: result.add "." & parts[2]
+  for i in 2 ..< parts.len:
+    if parts[i] != owner and parts[i].len > 0: result.add "." & parts[i]
 
 proc read(r: var Reader; t: ExpandedToken): string =
   case t.tk
@@ -20,7 +21,7 @@ proc read(r: var Reader; t: ExpandedToken): string =
       if child.tk == ParRi: break
       result.add " " & read(r, child)
     result.add ")"
-  of Symbol, SymbolDef: result = symbol(r.decodeStr(t))
+  of Symbol, SymbolDef: result = symbol(r.decodeStr(t), r.thisModule)
   of DotToken: result = "."
   of StrLit: result = "\"" & r.decodeStr(t).replace("\n", "\\n") & "\""
   of UnknownToken, EofToken: quit("malformed signature", 2)

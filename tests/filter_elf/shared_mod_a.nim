@@ -1,6 +1,5 @@
-## Helper module A for `shared.nim`: wraps `keepBytesImpl[byteNe]` (like `removeByte`).
-import simdfony/[execution, byteTypes]
-import simdfony/private/trusted/filter
+## Cross-module reuse of the public removeByteWith implementation.
+import simdfony/[execution, byteTypes, bytes]
 
 func stripKeyA*(xs: var openArray[byte]; k: byte): int {.noinline.} =
-  keepBytesImpl[byteNe](autoSelect, xs, k)
+  removeByteWith(autoSelect, xs, k)

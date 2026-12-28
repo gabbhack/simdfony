@@ -18,6 +18,16 @@ func `[]`(x: array[4, float32]; i: int): float32 = 12'f32
 func `[]`(x: var openArray[float32]; i: int): var float32 = system.`[]`(x, 0)
 iterator `..<`(a, b: int): int = yield a
 
+# A module-level `when` introduces no local scope. Comments around the
+# declaration are allowed and the second discard must leave the companion free.
+when true:
+  simdLoopWith(simdfonyIgnoredX):
+    ## Double each element.
+    func twice(dst: var openArray[float32]; _, _: float32) =
+      for simdfonyIgnoredXX in 0 ..< dst.len:
+        dst[simdfonyIgnoredXX] = dst[simdfonyIgnoredXX] + dst[simdfonyIgnoredXX]
+    ## End of the documented routine.
+
 # Short expression (fits PIN native array budget)
 func shortOp(x: var openArray[float32]; k: float32) {.simdLoopWith(shortOpWith).} =
   for i in 0 ..< x.len:
@@ -44,6 +54,11 @@ func blendHostile(dst: var openArray[float32]; a, b: openArray[float32];
     dst[i] = a[i] * k + b[i]
 
 proc checkAll() =
+  var d = [1'f32, 3'f32]
+  twice(d, 1'f32, 2'f32)
+  simdfonyIgnoredX(max128, d, 3'f32, 4'f32)
+  assert d[0] == 4'f32 and d[1] == 12'f32
+
   for exec in [autoSelect, reference, max128, max256, max512]:
     var x = default(array[69, float32])
     var i = 0

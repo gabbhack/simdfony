@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 source tools/env.sh
 
 PROFILE="${V2_PROFILE:-PIN}"
-SIMDFONY_SRC="$(v2_normalize_src_arg "${SRC_DIR:-$SIMDFONY_SRC}" "$ORIG_PWD")"
+CLI_SRC="$SIMDFONY_SRC"
 REJECT_ONLY=0
 CHECK_ONLY=0
 SUITE_NAME=""
@@ -23,8 +23,8 @@ while (( $# > 0 )); do
   case "$1" in
     --profile) shift; PROFILE="$1" ;;
     --profile=*) PROFILE="${1#*=}" ;;
-    --src) shift; SIMDFONY_SRC="$(v2_normalize_src_arg "$1" "$ORIG_PWD")" ;;
-    --src=*) SIMDFONY_SRC="$(v2_normalize_src_arg "${1#*=}" "$ORIG_PWD")" ;;
+    --src) shift; CLI_SRC="${1:?--src requires a directory}" ;;
+    --src=*) CLI_SRC="${1#*=}" ;;
     --reject) REJECT_ONLY=1 ;;
     --check-only) CHECK_ONLY=1 ;;
     --cases) shift; CASES_CSV="$1" ;;
@@ -48,8 +48,7 @@ while (( $# > 0 )); do
   shift
 done
 
-export SRC_DIR="$SIMDFONY_SRC"
-export SIMDFONY_SRC="$SIMDFONY_SRC"
+v2_set_src "$ORIG_PWD" "$CLI_SRC"
 
 v2_load_profile "$PROFILE"
 if (( ! V2_PROFILE_AVAILABLE )); then
@@ -58,7 +57,9 @@ if (( ! V2_PROFILE_AVAILABLE )); then
 fi
 v2_prepare_cc_wrappers
 
-# Discover V2 test files under tests/ (excluding tests/t0/ and tests/reject/).
+# Share the runnable clients with the native arm64 sweep.
+source tools/cases.sh
+source tests/t6/rejects.sh
 discover_v2_cases() {
   V2_CASES=()
   if [[ -n $CASES_CSV ]]; then
@@ -66,12 +67,8 @@ discover_v2_cases() {
     read -r -a V2_CASES <<<"$CASES_CSV"
     return 0
   fi
-  if [[ -d tests ]]; then
-    local f
-    while IFS= read -r f; do
-      V2_CASES+=("$f")
-    done < <(find tests -maxdepth 1 -name '*.nim' ! -name 'reject_*.nim' -type f | LC_ALL=C sort)
-  fi
+  local t
+  for t in "${test_cases[@]}"; do V2_CASES+=("tests/$t.nim"); done
 }
 
 # Negative diagnostic checks under tests/reject/*.nim.
@@ -82,17 +79,10 @@ discover_v2_cases() {
 #                         late-pass rejects are verified via real `n` and `c` builds.
 #   `# BACKENDS: n c`     backends to compile under `# MODE: build` (default: `n c`).
 run_reject() {
-  if [[ ! -d tests/reject ]]; then
-    echo "[$V2_PROFILE] reject: no tests/reject directory yet (skipped)"
-    return 0
-  fi
+  check_loop_rejects
   local -a files=()
   mapfile -t files < <(find tests/reject -name '*.nim' -type f | LC_ALL=C sort)
-  if (( ${#files[@]} == 0 )); then
-    echo "[$V2_PROFILE] reject: no tests/reject/*.nim files yet (skipped)"
-    return 0
-  fi
-
+  (( ${#files[@]} )) || { echo "Missing reject tests" >&2; return 1; }
   local f expect mode backends_raw base failed=0
   for f in "${files[@]}"; do
     expect="$(head -n 10 "$f" | sed -n 's/^#[[:space:]]*EXPECT:[[:space:]]*//p' | head -n 1 || true)"
@@ -279,6 +269,8 @@ fi
 
 # Default: reject + release native/gcc/clang on selected profile.
 run_reject
-run_suite native-release n -d:release
+native_flags=()
+if [[ $V2_PROFILE == NEXT ]]; then native_flags=(-d:simdfonyNextAmd64Policy); fi
+run_suite native-release n -d:release "${native_flags[@]}"
 run_suite gcc-release c -d:release "--cc:$GCC"
 run_suite clang-release c -d:release "--cc:$CLANG"

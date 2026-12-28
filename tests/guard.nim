@@ -1,36 +1,47 @@
 ## T7 PROT_NONE guard-page & sentinel-bounds verification (§10.1, §10.4).
 ## Places an unreadable/unwritable PROT_NONE page immediately after input and output
 ## buffers (plus sentinel bytes before the slice start) across:
-## - All 7 byte read scans + With forms on BOTH `openArray[byte]` AND `openArray[char]`
-##   across lengths 0..256, multiple `first` offsets, and all 5 Execution policies
+## - All 7 byte read scans on BOTH `openArray[byte]` AND `openArray[char]`
+##   across lengths 0..257 and larger boundaries, multiple offsets, and all 5 Execution policies
 ## - `keepBytes` / `keepBytesWith` / `removeByte` (empty, full, alternating, mixed masks)
 ## - `axpy`, `axpyWith`, `tryAxpy`, `tryAxpyWithin`, `dotFast`, `dotFastWith`,
 ##   `dotOrdered`, `dotWide`, and `{.simdLoop.}`
+## - All five `fixed` kernels, half conversions and arithmetic
 ## - `packs` & `blocks` (`activePacks` on byte/char, `paddedPacks`, `inSet`, `inRange`,
 ##   `prefixXor`, `oddRunFollowers`, `loadPart`/`storePart`, `tryLoad`/`tryStore`/`tryGather`,
 ##   `mapBlocks`, `mapBlocksInto`, `keepBlocks`, `partitionBlocks`).
 import std/[assertions, options, syncio]
 import simdfony
-import simdfony/[packs, blocks, loops]
+import simdfony/[packs, blocks, fixed, half, loops]
+
+const
+  maxLength = 1025
+  guardBytes = (maxLength + 1) * sizeof(float32) # include a left sentinel
+  floatCapacity = guardBytes div sizeof(float32)
+  halfCapacity = guardBytes div sizeof(uint16)
+
+iterator guardLengths(): int =
+  for n in 0 .. 257: yield n
+  for n in [511, 512, 513, 521, 1023, 1024, maxLength]: yield n
 
 when defined(nimNativeBackend):
   import std/posix/posix
   const page = 65536
   const mapFixed = 0x10.cint
-  proc allocGuard(): ptr UncheckedArray[byte] =
+  proc allocGuard(bytes: csize_t): ptr UncheckedArray[byte] =
     let flags = MAP_PRIVATE or MAP_ANONYMOUS
     let p = mmap(nil, csize_t(2 * page), 0, flags, -1, 0)
     if mmapFailed(p): failedAssertImpl("guard reservation failed")
     let data = mmap(p, csize_t(page), PROT_READ or PROT_WRITE, flags or mapFixed, -1, 0)
     if data != p: failedAssertImpl("guard mapping failed")
-    cast[ptr UncheckedArray[byte]](cast[int](p) + page - 256)
-  proc freeGuard(p: ptr UncheckedArray[byte]) =
-    let start = cast[pointer](cast[int](p) + 256 - page)
+    cast[ptr UncheckedArray[byte]](cast[int](p) + page - int(bytes))
+  proc freeGuard(p: ptr UncheckedArray[byte]; bytes: csize_t) =
+    let start = cast[pointer](cast[int](p) + int(bytes) - page)
     if munmap(start, csize_t(2 * page)) != 0: failedAssertImpl("guard unmap failed")
 else:
   {.compile: "guard.c".}
-  proc allocGuard(): ptr UncheckedArray[byte] {.importc: "sf_guard_alloc".}
-  proc freeGuard(p: ptr UncheckedArray[byte]) {.importc: "sf_guard_free".}
+  proc allocGuard(bytes: csize_t): ptr UncheckedArray[byte] {.importc: "sf_guard_alloc".}
+  proc freeGuard(p: ptr UncheckedArray[byte]; bytes: csize_t) {.importc: "sf_guard_free".}
 
 proc must(cond: bool; msg: string) =
   if not cond: failedAssertImpl(msg)
@@ -45,14 +56,17 @@ proc testByteScansAndFiltersGuard(p, q: ptr UncheckedArray[byte]) =
   const keys4 = [0x20'u8, 0x09'u8, 0x0A'u8, 0x0D'u8]
   const keys8 = [0x20'u8, 0x09'u8, 0x0A'u8, 0x0D'u8, 0x2C'u8, 0x5D'u8, 0x7B'u8, 0x7D'u8]
 
-  for n in 0 .. 256:
-    let base = 256 - n
-    # Place non-ASCII sentinel immediately before the slice when space allows
-    if base > 0: p[base - 1] = sentinelBefore
-    for i in base ..< 256: p[i] = byte('a') # 0x61, ASCII, not in keys/control/delims
+  for n in guardLengths():
+    let base = guardBytes - n
+    p[base - 1] = sentinelBefore
+    for i in base ..< guardBytes: p[i] = byte('a')
 
-    var xb = p.toOpenArray(base, 255)
-    let xc = cptr.toOpenArray(base, 255)
+    var xb = p.toOpenArray(base, guardBytes - 1)
+    let xc = cptr.toOpenArray(base, guardBytes - 1)
+
+    must(U8x16.findByte(xb, 0x22'u8) == -1, "guard fixed findByte")
+    must(U8x16.countByte(xb, byte('a')) == n, "guard fixed countByte")
+    must(U8x16.isAscii(xb), "guard fixed isAscii")
 
     # Check multiple `first` offsets right up to `n`, all Execution modes, byte AND char
     for first in [0, 1, 7, 16, 31, 63, 64, n - 1, n]:
@@ -82,6 +96,14 @@ proc testByteScansAndFiltersGuard(p, q: ptr UncheckedArray[byte]) =
       seenB += part.inRange(0x61'u8, 0x61'u8).countTrue
     must(seenB == n, "guard activePacks byte")
 
+    var padded = 0
+    for offset, pack, active in xb.paddedPacks(U8x64):
+      must(offset == padded and active.countTrue == min(64, n - offset), "guard paddedPacks domain")
+      for i in 0 ..< 64:
+        must(pack[i] == (if offset + i < n: byte('a') else: 0'u8), "guard paddedPacks value")
+      padded += active.countTrue
+    must(padded == n, "guard paddedPacks count")
+
     var seenC = 0
     var carry = false
     for _, part in xc.activePacks(U8x64):
@@ -100,23 +122,27 @@ proc testByteScansAndFiltersGuard(p, q: ptr UncheckedArray[byte]) =
     xb.storePart(0, part.value, part.count)
 
     # mapBlocksInto and partitionBlocks with output/scratch ending at second guard page `q`
-    var scratch = q.toOpenArray(base, 255)
-    if base > 0: q[base - 1] = sentinelBefore
+    var scratch = q.toOpenArray(base, guardBytes - 1)
+    q[base - 1] = sentinelBefore
     mapBlocksInto(U8x16, scratch, xb, v): v + U8x16.splat(1'u8)
     for i in 0 ..< n: must(scratch[i] == byte('b'), "guard mapBlocksInto")
-    if base > 0: must(q[base - 1] == sentinelBefore, "guard mapBlocksInto left sentinel")
+    must(q[base - 1] == sentinelBefore, "guard mapBlocksInto left sentinel")
+    mapBlocks(U8x16, scratch, v): v + U8x16.splat(1'u8)
+    for i in 0 ..< n: must(scratch[i] == byte('c'), "guard mapBlocks")
 
     # keepBytes / removeByte right up to guard page (all-kept, all-dropped, alternating, mixed)
+    must(keepBytes[byteGe](xb, byte('a')) == n, "guard keepBytes all")
+    must(removeByte(xb, byte('a')) == 0, "guard removeByte all")
     for exec in [autoSelect, reference, max128, max256, max512]:
       for i in 0 ..< n: xb[i] = byte(i and 1)
       let kept = removeByteWith(exec, xb, 0'u8)
       must(kept == n div 2, "guard removeByteWith alternating")
       for i in 0 ..< kept: must(xb[i] == 1'u8, "guard removeByteWith prefix")
 
-      for i in 0 ..< n: xb[i] = byte((i and 1) * 128 + (i shr 1))
+      for i in 0 ..< n: xb[i] = byte((i and 1) * 128 + ((i shr 1) and 127))
       let highN = keepBytesWith[byteGe](exec, xb, 128'u8)
       must(highN == n div 2, "guard keepBytesWith[byteGe] mixed")
-      for i in 0 ..< highN: must(xb[i] == byte(128 + i), "guard keepBytesWith prefix")
+      for i in 0 ..< highN: must(xb[i] == byte(128 + (i and 127)), "guard keepBytesWith prefix")
 
     # keepBlocks and partitionBlocks right up to both guard pages
     for i in 0 ..< n: xb[i] = byte(i and 1)
@@ -126,30 +152,37 @@ proc testByteScansAndFiltersGuard(p, q: ptr UncheckedArray[byte]) =
     let pb = partitionBlocks(U8x16, xb, scratch, v): v.eq(U8x16.splat(1'u8))
     must(pb == n div 2, "guard partitionBlocks")
 
-    if base > 0:
-      must(p[base - 1] == sentinelBefore, "guard left sentinel modified on input page")
-      must(q[base - 1] == sentinelBefore, "guard left sentinel modified on output page")
+    must(p[base - 1] == sentinelBefore, "guard left sentinel modified on input page")
+    must(q[base - 1] == sentinelBefore, "guard left sentinel modified on output page")
+
+# A parameterized fill avoids the PIN native backend's float32 literal splat bug.
+proc fillF32(dst: var openArray[float32]; value: float32) {.noinline.} =
+  for i in 0 ..< dst.len: dst[i] = value
 
 proc testFloat32Guard(p, q: ptr UncheckedArray[byte]) =
-  let src = cast[ptr UncheckedArray[float32]](p)
-  let dst = cast[ptr UncheckedArray[float32]](q)
+  var src = cast[ptr UncheckedArray[float32]](p).toOpenArray(0, floatCapacity - 1)
+  var dst = cast[ptr UncheckedArray[float32]](q).toOpenArray(0, floatCapacity - 1)
 
-  for n in 0 .. 64:
-    let base = 64 - n
-    for i in 0 ..< 64:
-      src[i] = 2'f32
-      dst[i] = 3'f32
-    let x = src.toOpenArray(base, 63)
-    var y = dst.toOpenArray(base, 63)
+  for n in guardLengths():
+    let base = floatCapacity - n
+    fillF32(src, 2'f32)
+    fillF32(dst, 3'f32)
+    let x = src.toOpenArray(base, floatCapacity - 1)
+    var y = dst.toOpenArray(base, floatCapacity - 1)
 
     for exec in [autoSelect, reference, max128, max256, max512]:
       must(dotFastWith(exec, x, y) == float32(n * 6), "guard dotFastWith")
     must(dotFast(x, y) == float32(n * 6), "guard dotFast")
     must(dotOrdered(x, y) == float32(n * 6), "guard dotOrdered")
     must(dotWide(x, y) == float64(n * 6), "guard dotWide")
+    must(F32x4.dot(x, y) == float32(n * 6), "guard fixed dot")
+    F32x4.axpy(y, x, 2'f32)
+    for i in 0 ..< n: must(y[i] == 7'f32, "guard fixed axpy")
+    axpy(y, x, -2'f32)
+    for i in 0 ..< n: must(y[i] == 3'f32, "guard axpy")
 
     for exec in [autoSelect, reference, max128, max256, max512]:
-      for i in 0 ..< n: y[i] = 3'f32
+      fillF32(y, 3'f32)
       axpyWith(exec, y, x, -1'f32)
       for i in 0 ..< n: must(y[i] == 1'f32, "guard axpyWith")
 
@@ -160,18 +193,58 @@ proc testFloat32Guard(p, q: ptr UncheckedArray[byte]) =
 
     # simdLoop right up to both guard pages
     blendGuard(y, x, y, 2'f32)
-    for i in 0 ..< 64:
+    for i in 0 ..< floatCapacity:
       must(src[i] == 2'f32, "guard src modified")
       if i < base: must(dst[i] == 3'f32, "guard dst sentinel before slice modified")
       else: must(dst[i] == 14'f32, "guard blendGuard result")
 
+proc testHalfGuard(p, q, r: ptr UncheckedArray[byte]) =
+  let a = cast[ptr UncheckedArray[uint16]](p)
+  let b = cast[ptr UncheckedArray[uint16]](q)
+  let outBits = cast[ptr UncheckedArray[uint16]](r)
+  let floats = cast[ptr UncheckedArray[float32]](q)
+  for n in guardLengths():
+    let h = halfCapacity - n
+    let f = floatCapacity - n
+    a[h - 1] = 0xDEAD'u16
+    outBits[h - 1] = 0xCAFE'u16
+    floats[f - 1] = -99'f32
+    for i in h ..< halfCapacity: a[i] = 0x4200'u16 # 3.0
+    let x = a.toOpenArray(h, halfCapacity - 1)
+    var dst = outBits.toOpenArray(h, halfCapacity - 1)
+    var values = floats.toOpenArray(f, floatCapacity - 1)
+    fromHalfBitsInto(values, x)
+    for i in 0 ..< n: must(values[i] == 3'f32, "guard fromHalfBitsInto")
+    must(floats[f - 1] == -99'f32, "guard fromHalfBitsInto sentinel")
+    toHalfBitsInto(dst, values)
+    for i in 0 ..< n: must(dst[i] == 0x4200'u16, "guard toHalfBitsInto")
+
+    # Reuse the float page for the second half input.
+    b[h - 1] = 0xBEEF'u16
+    for i in h ..< halfCapacity: b[i] = 0x4000'u16 # 2.0
+    let y = b.toOpenArray(h, halfCapacity - 1)
+    addHalfInto(dst, x, y)
+    for i in 0 ..< n: must(dst[i] == 0x4500'u16, "guard addHalfInto")
+    subHalfInto(dst, x, y)
+    for i in 0 ..< n: must(dst[i] == 0x3C00'u16, "guard subHalfInto")
+    mulHalfInto(dst, x, y)
+    for i in 0 ..< n: must(dst[i] == 0x4600'u16, "guard mulHalfInto")
+    divHalfInto(dst, x, y)
+    for i in 0 ..< n: must(dst[i] == 0x3E00'u16, "guard divHalfInto")
+    must(a[h - 1] == 0xDEAD'u16 and b[h - 1] == 0xBEEF'u16 and
+         outBits[h - 1] == 0xCAFE'u16, "guard half left sentinel")
+
 proc main() =
-  let p = allocGuard()
-  let q = allocGuard()
+  const bytes = csize_t(guardBytes)
+  let p = allocGuard(bytes)
+  let q = allocGuard(bytes)
+  let r = allocGuard(bytes)
   testByteScansAndFiltersGuard(p, q)
   testFloat32Guard(p, q)
-  freeGuard(q)
-  freeGuard(p)
-  echo "t7_guard ok (PROT_NONE guard pages + sentinels across bytes, filter, f32, packs, blocks, loops)"
+  testHalfGuard(p, q, r)
+  freeGuard(r, bytes)
+  freeGuard(q, bytes)
+  freeGuard(p, bytes)
+  echo "t7_guard ok (PROT_NONE + sentinels across bytes, filter, f32, packs, blocks, loops, fixed, half)"
 
 main()

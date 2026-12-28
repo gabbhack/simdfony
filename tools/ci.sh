@@ -117,7 +117,7 @@ run_v2_gates_for() (
   # Both T6 runners invoke the shared --reject suite.
   tools/test.sh --profile "$p" --check-only || rc=$?
   tools/allocations.sh || rc=$?
-  for ex in examples/text_scan.nim examples/text_masks.nim; do
+  for ex in examples/*.nim; do
     for b in n c; do
       v2_artifact_paths "$b" amd64 native example-release "$(basename "$ex" .nim)"
       rm -rf "$V2_CACHE" "$V2_EXE"

@@ -90,6 +90,12 @@ Passing an untyped empty `[]` is deliberately ambiguous at compile time; use
 | `countByte(x: X; first: int; k: byte): int` | Count of bytes equal to `k` in `[first, x.len)`. | `0` |
 | `isAscii(x: X; first: int): bool` | `true` iff every byte in `[first, x.len)` is `< 128` (NUL is ASCII). | `true` |
 
+For an explicit execution policy, pass it before the slice. For example,
+`findByteWith(max128, row, 0, byte(','))` limits the search to paths up to
+128 bits wide. The other six entry points are `findAnyByteWith`,
+`countByteWith`, `isAsciiWith`, `skipWhileInWith`, `skipWhileInRangeWith`
+and `scanUntil2OrBelowWith`.
+
 ### 4.2 In-Place Byte Filtering
 
 ```nim
@@ -182,6 +188,7 @@ is no prescribed hardware-register ABI.
 | `v[i]`, `m[i]` | `0 <= i < N` | `invalid-index` |
 
 Non-panicking counterparts:
+
 - `V.tryLoad(xs, i): Option[Pack[N, T]]`, `xs.tryStore(i, v): bool`
 - `V.tryGather(xs, indices): Option[Pack[N, T]]`, `xs.tryGather(plan): Option[Pack[N, T]]`
 - `prepareGather(indices): Option[GatherPlan[N]]` (checks non-negativity only)

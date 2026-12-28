@@ -1,18 +1,20 @@
 # Build the manual
 
-From the repository root, use Python 3 and the same Markdown version as
+From the repository root, use Python 3 and the same dependencies as
 [the Pages workflow](../.github/workflows/pages.yml).
 
 ```sh
 python3 -m venv build/docs-env
-build/docs-env/bin/pip install Markdown==3.10.2
+build/docs-env/bin/pip install Markdown==3.10.2 Pygments==2.21.0
 build/docs-env/bin/python site/build.py
 python3 -m http.server 8000 --bind 127.0.0.1 --directory build/site
 ```
 
 Open [the local site](http://127.0.0.1:8000/). Edit the
-[guide](../docs/guide.md) and [API reference](../docs/api.md) as Markdown.
-The examples page displays the programs from [examples](../examples/).
+[guide](../docs/guide.md), [API reference](../docs/api.md) and
+[performance notes](../docs/performance.md) as Markdown.
+The examples page follows the [example index](../examples/README.md).
+Add each program to the index. Pygments highlights the code at build time.
 The home page fills in the input and mask in [compress_mask.nim](../examples/compress_mask.nim)
 when a reader downloads the program.
 

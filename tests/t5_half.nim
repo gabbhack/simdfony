@@ -125,7 +125,7 @@ proc testSlices() =
   for i in 0 ..< 37:
     must(sameHalf(hOut[i], divHalf(hSrc[i], hB[i])), "divHalfInto")
 
-  # Exact aliasing (`identical`) is valid for add/sub/mul/divHalfInto
+  # Exact aliasing (`spanIdentical`) is valid for add/sub/mul/divHalfInto
   var aliased = hSrc
   addHalfInto(aliased, aliased, hB)
   for i in 0 ..< 37:

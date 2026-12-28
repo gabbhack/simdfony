@@ -3,9 +3,9 @@
 ## Policy (which relations are permitted for an operation) belongs in `private/validation`.
 
 type SpanRelation* = enum
-  disjoint
-  identical
-  overlap
+  spanDisjoint
+  spanIdentical
+  spanOverlap
 
 func relateRanges(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint;
                   sameElementSize: bool): SpanRelation {.inline.} =
@@ -15,16 +15,16 @@ func relateRanges(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint;
   ## 3. Earlier span starts before later span; adjacent spans are disjoint.
   ##    Never computes end addresses or multiplies length by element size.
   if system.`<=`(lenA, 0) or system.`<=`(lenB, 0):
-    return disjoint
+    return spanDisjoint
   if system.`==`(pa, pb):
-    if sameElementSize and system.`==`(lenA, lenB): return identical
-    return overlap
+    if sameElementSize and system.`==`(lenA, lenB): return spanIdentical
+    return spanOverlap
   if system.`<`(pa, pb):
-    if system.`<=`(uint(lenA), (pb - pa) div sizeA): return disjoint
-    return overlap
+    if system.`<=`(uint(lenA), (pb - pa) div sizeA): return spanDisjoint
+    return spanOverlap
   else:
-    if system.`<=`(uint(lenB), (pa - pb) div sizeB): return disjoint
-    return overlap
+    if system.`<=`(uint(lenB), (pa - pb) div sizeB): return spanDisjoint
+    return spanOverlap
 
 func relateByteRanges*(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint): SpanRelation {.inline.} =
   relateRanges(pa, pb, lenA, lenB, sizeA, sizeB, system.`==`(sizeA, sizeB))
@@ -42,7 +42,7 @@ func relateRaw*[A, B](a: openArray[A]; b: openArray[B]): SpanRelation {.inline.}
   let lenA = system.len(a)
   let lenB = system.len(b)
   if system.`<=`(lenA, 0) or system.`<=`(lenB, 0):
-    return disjoint
+    return spanDisjoint
   relateByteRanges(cast[uint](addr a[0]), cast[uint](addr b[0]),
                    lenA, lenB, uint(sizeof(A)), uint(sizeof(B)))
 

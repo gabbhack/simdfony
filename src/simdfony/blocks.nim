@@ -265,17 +265,17 @@ template mapBlocks*[N: static[int]; T: Lane](t: typedesc[Pack[N, T]];
 func emptyMask[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]): Mask[N] {.inline.} =
   default(Mask[N])
 
-type BlockQuery = enum findFirst, countMatches, firstMiss
+type BlockQuery = enum queryFindFirst, queryCountMatches, queryFirstMiss
 
 iterator queryPacks[N: static[int]; T: Lane](V: typedesc[Pack[N, T]]; xs: openArray[T];
     query: BlockQuery; answer: var int; hits: var Mask[N]): Pack[N, T] =
-  answer = if query == countMatches: 0 else: -1
+  answer = if query == queryCountMatches: 0 else: -1
   for offset, value, active in xs.paddedPacks(V):
     yield value
-    if query == countMatches:
+    if query == queryCountMatches:
       inc answer, (hits and active).countTrue
     else:
-      let selected = if query == firstMiss: not hits else: hits
+      let selected = if query == queryFirstMiss: not hits else: hits
       let first = (selected and active).firstTrue
       if system.`<=`(0, first):
         answer = offset + first
@@ -291,16 +291,16 @@ template runBlockQuery(V, xs, item, predicate, kind: untyped): untyped {.untyped
     answer
 
 template findBlocks*(V, xs, item, predicate: untyped): untyped {.untyped.} =
-  runBlockQuery(V, xs, item, predicate, findFirst)
+  runBlockQuery(V, xs, item, predicate, queryFindFirst)
 
 template countBlocks*(V, xs, item, predicate: untyped): untyped {.untyped.} =
-  runBlockQuery(V, xs, item, predicate, countMatches)
+  runBlockQuery(V, xs, item, predicate, queryCountMatches)
 
 template anyBlocks*(V, xs, item, predicate: untyped): untyped {.untyped.} =
-  system.`<=`(0, runBlockQuery(V, xs, item, predicate, findFirst))
+  system.`<=`(0, runBlockQuery(V, xs, item, predicate, queryFindFirst))
 
 template allBlocks*(V, xs, item, predicate: untyped): untyped {.untyped.} =
-  system.`<`(runBlockQuery(V, xs, item, predicate, firstMiss), 0)
+  system.`<`(runBlockQuery(V, xs, item, predicate, queryFirstMiss), 0)
 
 func compressStore[N: static[int]; T: Lane](dst: var openArray[T]; offset: int;
     v: Pack[N, T]; keep: Mask[N]): int {.inline.} =

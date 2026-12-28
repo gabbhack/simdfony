@@ -40,39 +40,46 @@ func isHexDigit(c: char): bool {.inline.} =
   (c >= '0' and c <= '9') or (c >= 'a' and c <= 'f') or (c >= 'A' and c <= 'F')
 
 func isWordChar(c: char): bool {.inline.} =
-  (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_'
+  (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or
+    c == '_'
 
-func skipWs(s: string; pos: int): int =
+func skipWs(s: string, pos: int): int =
   result = pos
   while result < s.len and isWs(s[result]):
     inc result
 
-func skipNonWs(s: string; pos: int): int =
+func skipNonWs(s: string, pos: int): int =
   result = pos
   while result < s.len and not isWs(s[result]):
     inc result
 
-func startsAt(s: string; pos: int; prefix: string): bool =
-  if pos + prefix.len > s.len: return false
+func startsAt(s: string, pos: int, prefix: string): bool =
+  if pos + prefix.len > s.len:
+    return false
   for i in 0 ..< prefix.len:
-    if s[pos + i] != prefix[i]: return false
+    if s[pos + i] != prefix[i]:
+      return false
   true
 
-func countChar(s: string; c: char): int =
+func countChar(s: string, c: char): int =
   result = 0
   for i in 0 ..< s.len:
-    if s[i] == c: inc result
+    if s[i] == c:
+      inc result
 
-func findFrom(s, sub: string; start: int): int =
-  if sub.len == 0: return start
-  if start < 0 or start + sub.len > s.len: return -1
+func findFrom(s, sub: string, start: int): int =
+  if sub.len == 0:
+    return start
+  if start < 0 or start + sub.len > s.len:
+    return -1
   for i in start .. s.len - sub.len:
     var matched = true
     for j in 0 ..< sub.len:
       if s[i + j] != sub[j]:
         matched = false
         break
-    if matched: return i
+    if matched:
+      return i
   -1
 
 func beforeAt(s: string): string =
@@ -81,7 +88,7 @@ func beforeAt(s: string): string =
       return s[0 ..< i]
   s
 
-func readTok(s: string; pos: var int; stopCloseParen = false): string =
+func readTok(s: string, pos: var int, stopCloseParen = false): string =
   let start = pos
   while pos < s.len and not isWs(s[pos]) and (not stopCloseParen or s[pos] != ')'):
     inc pos
@@ -104,12 +111,14 @@ func splitLinesSimple(text: string): seq[string] =
     if start < text.len:
       result.add(text[start ..< stop])
 
-func parsePosInt(s: string; ok: var bool): int =
+func parsePosInt(s: string, ok: var bool): int =
   ok = false
-  if s.len == 0: return 0
+  if s.len == 0:
+    return 0
   var val = 0
   for i in 0 ..< s.len:
-    if not isDigit(s[i]): return 0
+    if not isDigit(s[i]):
+      return 0
     val = val * 10 + (ord(s[i]) - ord('0'))
   ok = true
   val
@@ -146,7 +155,7 @@ func parseFuncs(lines: seq[string]): seq[FuncEntry] =
           continue
     inc i
 
-func findFuncBody(funcs: seq[FuncEntry]; name: string): string =
+func findFuncBody(funcs: seq[FuncEntry], name: string): string =
   for i in 0 ..< funcs.len:
     if funcs[i].name == name:
       return funcs[i].body
@@ -187,20 +196,23 @@ func parsePackWidths(lines: seq[string]): seq[PackWidth] =
               result.add(PackWidth(name: curPack, width: w))
             curPack = ""
 
-func lookupPackWidth(packWidths: seq[PackWidth]; name: string): int =
+func lookupPackWidth(packWidths: seq[PackWidth], name: string): int =
   for i in 0 ..< packWidths.len:
     if packWidths[i].name == name:
       return packWidths[i].width
   -1
 
-func kernelInfo(funcs: seq[FuncEntry]; packWidths: seq[PackWidth]; fnName: string): KernelInfo =
+func kernelInfo(
+    funcs: seq[FuncEntry], packWidths: seq[PackWidth], fnName: string
+): KernelInfo =
   let body = findFuncBody(funcs, fnName)
   result = default(KernelInfo)
   result.width = -1
   var pos = 0
   while true:
     let idx = findFrom(body, "(type", pos)
-    if idx < 0: break
+    if idx < 0:
+      break
     var p = skipNonWs(body, idx)
     p = skipWs(body, p)
     let t1 = readTok(body, p)
@@ -223,7 +235,9 @@ func kernelInfo(funcs: seq[FuncEntry]; packWidths: seq[PackWidth]; fnName: strin
   result.hasPartStore = body.contains("partBlockStore.")
   result.hasLoad = body.contains("fullBlockLoad.") or body.contains("partBlockLoad.")
 
-func wrapperTargets(funcs: seq[FuncEntry]; prefix: string; found: var bool): seq[string] =
+func wrapperTargets(
+    funcs: seq[FuncEntry], prefix: string, found: var bool
+): seq[string] =
   result = @[]
   found = false
   for i in 0 ..< funcs.len:
@@ -233,7 +247,8 @@ func wrapperTargets(funcs: seq[FuncEntry]; prefix: string; found: var bool): seq
       var pos = 0
       while true:
         let idx = findFrom(body, "(call", pos)
-        if idx < 0: break
+        if idx < 0:
+          break
         var p = skipNonWs(body, idx)
         p = skipWs(body, p)
         let callee = readTok(body, p, stopCloseParen = true)
@@ -252,24 +267,30 @@ func wrapperTargets(funcs: seq[FuncEntry]; prefix: string; found: var bool): seq
 func formatWidths(ws: seq[int]): string =
   result = "["
   for i in 0 ..< ws.len:
-    if i > 0: result.add(", ")
-    if ws[i] < 0: result.add("None")
-    else: result.add($ws[i])
+    if i > 0:
+      result.add(", ")
+    if ws[i] < 0:
+      result.add("None")
+    else:
+      result.add($ws[i])
   result.add("]")
 
-func widthsMatch(a: seq[int]; b: openArray[int]): bool =
-  if a.len != b.len: return false
+func widthsMatch(a: seq[int], b: openArray[int]): bool =
+  if a.len != b.len:
+    return false
   for i in 0 ..< a.len:
-    if a[i] != b[i]: return false
+    if a[i] != b[i]:
+      return false
   true
 
-func padRight(s: string; width: int): string =
+func padRight(s: string, width: int): string =
   result = s
   while result.len < width:
     result.add(' ')
 
-func padLeft(s: string; width: int): string =
-  if s.len >= width: return s
+func padLeft(s: string, width: int): string =
+  if s.len >= width:
+    return s
   result = newString(width - s.len)
   for i in 0 ..< result.len:
     result[i] = ' '
@@ -282,27 +303,35 @@ proc cmdMatrix(treePath, backend, plan, tail: string) =
   let native = backend == "n" or backend == "n-arm64"
   let fixed =
     case backend
-    of "n": @[1, 4]
-    of "c": @[-1, 4, 8, 16]
-    of "n-arm64": @[1]
-    of "c-arm64": @[-1, 4]
-    of "c-riscv64": @[-1]
+    of "n":
+      @[1, 4]
+    of "c":
+      @[-1, 4, 8, 16]
+    of "n-arm64":
+      @[1]
+    of "c-arm64":
+      @[-1, 4]
+    of "c-riscv64":
+      @[-1]
     else:
       fail("unknown backend: " & backend)
       @[]
   let names = ["affine", "blend", "tripleMinus", "constant", "offset", "six", "horner"]
   for idx in 0 ..< names.len:
     let inBudget = idx < 3
-    if not inBudget and native and plan == "Array": continue
+    if not inBudget and native and plan == "Array":
+      continue
     let kname = names[idx]
     let label = backend & "/" & plan & "/" & tail & ": " & kname
     var found = false
     let targets = wrapperTargets(funcs, kname & ".", found)
-    if not found or targets.len == 0: fail(label & " missing targets")
+    if not found or targets.len == 0:
+      fail(label & " missing targets")
     var widths: seq[int] = @[]
     for t in targets:
       widths.add(kernelInfo(funcs, packWidths, t).width)
-    let indexed = backend == "c-riscv64" or plan == "Array" or
+    let indexed =
+      backend == "c-riscv64" or plan == "Array" or
       (native and plan == "Auto" and inBudget)
     if indexed:
       let ki = kernelInfo(funcs, packWidths, targets[0])
@@ -313,14 +342,21 @@ proc cmdMatrix(treePath, backend, plan, tail: string) =
         fail(label & " expected scalar body, got " & formatWidths(widths))
     else:
       if not widthsMatch(widths, fixed):
-        fail(label & " expected widths " & formatWidths(fixed) & ", got " & formatWidths(widths))
+        fail(
+          label & " expected widths " & formatWidths(fixed) & ", got " &
+            formatWidths(widths)
+        )
       for i in 0 ..< targets.len:
         let ki = kernelInfo(funcs, packWidths, targets[i])
-        if kname == "constant" and ki.hasLoad: fail(label & " should not load dst")
-        if i == 0 or tail.len == 0: continue
-        if not ki.hasFull: fail(label & " missing hasFullBlock")
+        if kname == "constant" and ki.hasLoad:
+          fail(label & " should not load dst")
+        if i == 0 or tail.len == 0:
+          continue
+        if not ki.hasFull:
+          fail(label & " missing hasFullBlock")
         if tail == "Padded":
-          if not ki.hasPartStore or ki.hasLanes: fail(label & " expected padded tail")
+          if not ki.hasPartStore or ki.hasLanes:
+            fail(label & " expected padded tail")
         elif not ki.hasLanes or ki.hasPartStore:
           fail(label & " expected scalar tail")
     if tail.len == 0:
@@ -335,8 +371,8 @@ proc cmdT6bAmd64(treePath, plan: string) =
   let packWidths = parsePackWidths(lines)
 
   var fixedNames = @[
-    "triplePlus", "tripleMinus", "triplePerm1", "triplePerm2",
-    "readsDstTwoInputs", "fourInputs", "fourInputsReadsDst"
+    "triplePlus", "tripleMinus", "triplePerm1", "triplePerm2", "readsDstTwoInputs",
+    "fourInputs", "fourInputsReadsDst",
   ]
   let guarded = fixedNames.len
   let indexedNames = ["constant", "offset", "six", "horner", "blend"]
@@ -346,21 +382,28 @@ proc cmdT6bAmd64(treePath, plan: string) =
       continue
     var found = false
     let ts = wrapperTargets(funcs, k & "With.", found)
-    if not found: fail("missing " & k & "With")
+    if not found:
+      fail("missing " & k & "With")
     if ts.len != 1:
       fail("T6b amd64 " & k & ": expected 1 indexed body, got " & $ts.len)
     let ki = kernelInfo(funcs, packWidths, ts[0])
     if ki.width != -1:
-      fail("T6b amd64 " & k & ": expected indexed body (no Pack), got Pack[" & $ki.width & "]")
+      fail(
+        "T6b amd64 " & k & ": expected indexed body (no Pack), got Pack[" & $ki.width &
+          "]"
+      )
     if not (ki.hasLanes and not ki.hasFull):
       fail("T6b amd64 " & k & ": not indexed!")
 
   for i, k in fixedNames:
     var found = false
     let ts = wrapperTargets(funcs, k & "With.", found)
-    if not found: fail("missing " & k & "With")
+    if not found:
+      fail("missing " & k & "With")
     if ts.len != 2:
-      fail("T6b amd64 " & k & ": expected 2 fixed bodies (Pack[1], Pack[4]), got " & $ts.len)
+      fail(
+        "T6b amd64 " & k & ": expected 2 fixed bodies (Pack[1], Pack[4]), got " & $ts.len
+      )
     var widths: seq[int] = @[]
     for t in ts:
       let ki = kernelInfo(funcs, packWidths, t)
@@ -375,7 +418,9 @@ proc cmdT6bAmd64(treePath, plan: string) =
       elif ki.hasLanes:
         fail("T6b amd64 " & k & " (" & t & "): forbidden laneIndices emitted!")
     if not widthsMatch(widths, [1, 4]):
-      fail("T6b amd64 " & k & ": expected Pack widths [1, 4], got " & formatWidths(widths))
+      fail(
+        "T6b amd64 " & k & ": expected Pack widths [1, 4], got " & formatWidths(widths)
+      )
 
   echo "PASS [NIF T6b amd64] " & plan & " policy and tails verified"
 
@@ -387,44 +432,57 @@ proc cmdT6bArm64(treePath: string) =
   for k in names:
     var found = false
     let ts = wrapperTargets(funcs, k & "With.", found)
-    if not found: fail("missing " & k & "With")
+    if not found:
+      fail("missing " & k & "With")
     if ts.len != 1:
-      fail("Arm64 isolation FAILED on " & k & ": expected only Pack[1], got " & $ts.len & " bodies")
+      fail(
+        "Arm64 isolation FAILED on " & k & ": expected only Pack[1], got " & $ts.len &
+          " bodies"
+      )
     let ki = kernelInfo(funcs, packWidths, ts[0])
     if ki.width != 1 or not ki.hasFull:
       fail("Arm64 isolation FAILED on " & k & ": expected Pack[1] blocks")
   echo "PASS [NIF arm64 isolation] arm64 ignores -d:simdfonyNextAmd64Policy (keeps safe PIN policy)"
 
-func parseObjdumpHeader(line: string; sym: var string): bool =
+func parseObjdumpHeader(line: string, sym: var string): bool =
   sym = ""
-  if line.len < 5: return false
+  if line.len < 5:
+    return false
   var p = 0
   while p < line.len and isHexDigit(line[p]):
     inc p
-  if p == 0 or p + 2 >= line.len: return false
-  if line[p] != ' ' or line[p + 1] != '<': return false
+  if p == 0 or p + 2 >= line.len:
+    return false
+  if line[p] != ' ' or line[p + 1] != '<':
+    return false
   let symStart = p + 2
   let closeIdx = findFrom(line, ">:", symStart)
-  if closeIdx <= symStart: return false
+  if closeIdx <= symStart:
+    return false
   sym = line[symStart ..< closeIdx]
   true
 
 func isTmpKernelSym(sym: string): bool =
-  if sym.len < 6: return false
-  if not (sym.startsWith("tmp.") or sym.startsWith("tmp_")): return false
+  if sym.len < 6:
+    return false
+  if not (sym.startsWith("tmp.") or sym.startsWith("tmp_")):
+    return false
   var p = 4
   let dStart = p
   while p < sym.len and isDigit(sym[p]):
     inc p
-  if p == dStart or p >= sym.len: return false
-  if sym[p] != '.' and sym[p] != '_': return false
+  if p == dStart or p >= sym.len:
+    return false
+  if sym[p] != '.' and sym[p] != '_':
+    return false
   p + 1 < sym.len
 
 func hasWord(text, word: string): bool =
   var pos = 0
   while true:
     let idx = findFrom(text, word, pos)
-    if idx < 0: return false
+    if idx < 0:
+      return false
     let leftOk = idx == 0 or not isWordChar(text[idx - 1])
     let after = idx + word.len
     let rightOk = after >= text.len or not isWordChar(text[after])
@@ -432,7 +490,7 @@ func hasWord(text, word: string): bool =
       return true
     pos = idx + 1
 
-proc checkDisasmOne(label, path: string; expectOps: openArray[string]) =
+proc checkDisasmOne(label, path: string, expectOps: openArray[string]) =
   let lines = splitLinesSimple(readAll(path))
   var funcs: seq[string] = @[]
   var inTmp = false
@@ -465,10 +523,12 @@ proc checkDisasmOne(label, path: string; expectOps: openArray[string]) =
     fail(label & ": missing expected SIMD ops in tmp.*: " & missing.join(", "))
   var opsDisp = "("
   for i in 0 ..< expectOps.len:
-    if i > 0: opsDisp.add(", ")
+    if i > 0:
+      opsDisp.add(", ")
     opsDisp.add("'" & expectOps[i] & "'")
   opsDisp.add(")")
-  echo "PASS [disasm NEXT " & label & "] verified " & opsDisp & " in " & $funcs.len & " tmp.* kernels"
+  echo "PASS [disasm NEXT " & label & "] verified " & opsDisp & " in " & $funcs.len &
+    " tmp.* kernels"
 
 proc cmdT6bDisasm(basePath, v3Path: string) =
   checkDisasmOne("base", basePath, ["mulps", "addps"])
@@ -506,12 +566,14 @@ func fmt2(x: float64): string =
   result = if neg: "-" else: ""
   result.add($whole)
   result.add('.')
-  if frac < 10: result.add('0')
+  if frac < 10:
+    result.add('0')
   result.add($frac)
 
-func parseF64(s: string; ok: var bool): float64 =
+func parseF64(s: string, ok: var bool): float64 =
   ok = false
-  if s.len == 0: return 0.0
+  if s.len == 0:
+    return 0.0
   var p = 0
   var neg = false
   if s[p] == '-':
@@ -533,7 +595,8 @@ func parseF64(s: string; ok: var bool): float64 =
       place *= 0.1
       hasDigits = true
       inc p
-  if not hasDigits: return 0.0
+  if not hasDigits:
+    return 0.0
   if p < s.len and (s[p] == 'e' or s[p] == 'E'):
     inc p
     var expNeg = false
@@ -548,23 +611,32 @@ func parseF64(s: string; ok: var bool): float64 =
       expVal = expVal * 10 + (ord(s[p]) - ord('0'))
       hasExp = true
       inc p
-    if not hasExp: return 0.0
+    if not hasExp:
+      return 0.0
     var scale = 1.0
     for _ in 0 ..< expVal:
       scale *= 10.0
-    if expNeg: val /= scale
-    else: val *= scale
-  if p != s.len: return 0.0
+    if expNeg:
+      val /= scale
+    else:
+      val *= scale
+  if p != s.len:
+    return 0.0
   ok = true
-  if neg: -val else: val
+  if neg:
+    -val
+  else:
+    val
 
 proc readRunMedians(path: string): array[3, float64] =
   result = default(array[3, float64])
-  var buckets: array[3, seq[float64]] = [newSeq[float64](0), newSeq[float64](0), newSeq[float64](0)]
+  var buckets: array[3, seq[float64]] =
+    [newSeq[float64](0), newSeq[float64](0), newSeq[float64](0)]
   let lines = splitLinesSimple(readAll(path))
   for line in lines:
     let trimmed = line.strip()
-    if trimmed.len == 0: continue
+    if trimmed.len == 0:
+      continue
     let comma = trimmed.find(',')
     if comma < 0:
       fail("malformed benchmark CSV line in " & path & ": " & trimmed)
@@ -585,14 +657,11 @@ proc cmdT6bBench(root, hostV3Str: string) =
   let hostV3 = parsePosInt(hostV3Str, ok)
   if not ok:
     fail("invalid host_v3 value: " & hostV3Str)
-  let names = [
-    "plain (control)",
-    "simdLoop lit (x*k+3.25)",
-    "simdLoop six (x+a+b+c+d+e+f)"
-  ]
+  let names =
+    ["plain (control)", "simdLoop lit (x*k+3.25)", "simdLoop six (x+a+b+c+d+e+f)"]
   echo padRight("Target", 8) & " " & padRight("Loop", 30) & " " &
-       padLeft("PIN-pol ns", 11) & " " & padLeft("T6b-pol ns", 11) & " " &
-       padLeft("Ratio med [min; max]", 24)
+    padLeft("PIN-pol ns", 11) & " " & padLeft("T6b-pol ns", 11) & " " &
+    padLeft("Ratio med [min; max]", 24)
   var targets = @["base"]
   if hostV3 != 0:
     targets.add("v3")
@@ -600,8 +669,10 @@ proc cmdT6bBench(root, hostV3Str: string) =
     var pinRuns = default(array[10, array[3, float64]])
     var t6bRuns = default(array[10, array[3, float64]])
     for r in 1 .. 10:
-      pinRuns[r - 1] = readRunMedians(root & "/run-" & $r & "-pinpol-" & target & ".csv")
-      t6bRuns[r - 1] = readRunMedians(root & "/run-" & $r & "-nextpol-" & target & ".csv")
+      pinRuns[r - 1] =
+        readRunMedians(root & "/run-" & $r & "-pinpol-" & target & ".csv")
+      t6bRuns[r - 1] =
+        readRunMedians(root & "/run-" & $r & "-nextpol-" & target & ".csv")
     for i in 0 .. 2:
       var pSeries: seq[float64] = @[]
       var tSeries: seq[float64] = @[]
@@ -616,35 +687,45 @@ proc cmdT6bBench(root, hostV3Str: string) =
       var rMin = ratios[0]
       var rMax = ratios[0]
       for k in 1 ..< ratios.len:
-        if ratios[k] < rMin: rMin = ratios[k]
-        if ratios[k] > rMax: rMax = ratios[k]
+        if ratios[k] < rMin:
+          rMin = ratios[k]
+        if ratios[k] > rMax:
+          rMax = ratios[k]
       echo padRight(target, 8) & " " & padRight(names[i], 30) & " " &
-           padLeft(fmt2(pMed), 11) & " " & padLeft(fmt2(tMed), 11) & " " &
-           padLeft(fmt2(rMed), 7) & "x [" & padLeft(fmt2(rMin), 5) & "; " &
-           padLeft(fmt2(rMax), 6) & "]"
+        padLeft(fmt2(pMed), 11) & " " & padLeft(fmt2(tMed), 11) & " " &
+        padLeft(fmt2(rMed), 7) & "x [" & padLeft(fmt2(rMin), 5) & "; " &
+        padLeft(fmt2(rMax), 6) & "]"
 
 proc main() =
   if paramCount() < 1:
-    fail("usage: checkt6 <matrix|pin-parity|t6b-amd64|t6b-arm64|t6b-disasm|t6b-bench> ...")
+    fail(
+      "usage: checkt6 <matrix|pin-parity|t6b-amd64|t6b-arm64|t6b-disasm|t6b-bench> ..."
+    )
   let cmd = paramStr(1)
   case cmd
   of "matrix":
-    if paramCount() != 5: fail("usage: checkt6 matrix <tree> n|c|n-arm64|c-arm64|c-riscv64 <plan> <tail>")
+    if paramCount() != 5:
+      fail("usage: checkt6 matrix <tree> n|c|n-arm64|c-arm64|c-riscv64 <plan> <tail>")
     cmdMatrix(paramStr(2), paramStr(3), paramStr(4), paramStr(5))
   of "pin-parity":
-    if paramCount() != 3: fail("usage: checkt6 pin-parity <tree> n|c|n-arm64|c-arm64|c-riscv64")
+    if paramCount() != 3:
+      fail("usage: checkt6 pin-parity <tree> n|c|n-arm64|c-arm64|c-riscv64")
     cmdMatrix(paramStr(2), paramStr(3), "Auto", "")
   of "t6b-amd64":
-    if paramCount() != 3: fail("usage: checkt6 t6b-amd64 <tree> Auto|Scalar|Padded")
+    if paramCount() != 3:
+      fail("usage: checkt6 t6b-amd64 <tree> Auto|Scalar|Padded")
     cmdT6bAmd64(paramStr(2), paramStr(3))
   of "t6b-arm64":
-    if paramCount() != 2: fail("usage: checkt6 t6b-arm64 <tree>")
+    if paramCount() != 2:
+      fail("usage: checkt6 t6b-arm64 <tree>")
     cmdT6bArm64(paramStr(2))
   of "t6b-disasm":
-    if paramCount() != 3: fail("usage: checkt6 t6b-disasm <base.s> <v3.s>")
+    if paramCount() != 3:
+      fail("usage: checkt6 t6b-disasm <base.s> <v3.s>")
     cmdT6bDisasm(paramStr(2), paramStr(3))
   of "t6b-bench":
-    if paramCount() != 3: fail("usage: checkt6 t6b-bench <cache_root> <host_v3>")
+    if paramCount() != 3:
+      fail("usage: checkt6 t6b-bench <cache_root> <host_v3>")
     cmdT6bBench(paramStr(2), paramStr(3))
   else:
     fail("unknown subcommand: " & cmd)

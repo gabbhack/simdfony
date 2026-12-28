@@ -20,19 +20,20 @@ const
   AlphaVal = 0.5'f32
   Lengths = [0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 257, 1024, 4096, 65536]
 
-proc must(cond: bool; msg: string) =
-  if not cond: failedAssertImpl(msg)
+proc must(cond: bool, msg: string) =
+  if not cond:
+    failedAssertImpl(msg)
 
 proc nextRng(state: var uint64): uint64 {.inline.} =
   state = state * 6364136223846793005'u64 + 1442695040888963407'u64
   state
 
 # Parameterized fill avoids PIN e5cbbd77 Shoggoth float32-literal splat bug in setup.
-proc fillF32(dst: var openArray[float32]; val: float32) {.noinline.} =
+proc fillF32(dst: var openArray[float32], val: float32) {.noinline.} =
   for i in 0 ..< dst.len:
     dst[i] = val
 
-proc copyF32(dst: var openArray[float32]; src: openArray[float32]) {.noinline.} =
+proc copyF32(dst: var openArray[float32], src: openArray[float32]) {.noinline.} =
   for i in 0 ..< dst.len:
     dst[i] = src[i]
 
@@ -49,22 +50,32 @@ proc summarize(samples: var seq[int64]): tuple[med, iqr: float64] =
   sortInts(samples)
   let n = samples.len
   let med =
-    if (n and 1) == 1: float64(samples[n div 2])
-    else: 0.5 * float64(samples[n div 2 - 1] + samples[n div 2])
+    if (n and 1) == 1:
+      float64(samples[n div 2])
+    else:
+      0.5 * float64(samples[n div 2 - 1] + samples[n div 2])
   let q1 = float64(samples[n div 4])
   let q3 = float64(samples[(3 * n) div 4])
   (med: med, iqr: q3 - q1)
 
-proc reportRow(op, variant: string; n, rounds, bytesPerCall: int; samples: var seq[int64]) =
+proc reportRow(
+    op, variant: string, n, rounds, bytesPerCall: int, samples: var seq[int64]
+) =
   let (medTotal, iqrTotal) = summarize(samples)
   let nsPerCall = medTotal / float64(rounds)
   let iqrNs = iqrTotal / float64(rounds)
-  let gbps = if nsPerCall > 0.0 and bytesPerCall > 0: float64(bytesPerCall) / nsPerCall else: 0.0
+  let gbps =
+    if nsPerCall > 0.0 and bytesPerCall > 0:
+      float64(bytesPerCall) / nsPerCall
+    else:
+      0.0
   echo op, ",", variant, ",", n, ",", rounds, ",", nsPerCall, ",", iqrNs, ",", gbps
 
 # --- Natural `for` loop controls (all noinline for fair apples-to-apples call boundary) ---
 
-func plainAxpy(y: var openArray[float32]; x: openArray[float32]; a: float32) {.noinline.} =
+func plainAxpy(
+    y: var openArray[float32], x: openArray[float32], a: float32
+) {.noinline.} =
   for i in 0 ..< y.len:
     y[i] = y[i] + a * x[i]
 
@@ -81,13 +92,19 @@ func plainDotWide(x, y: openArray[float32]): float64 {.noinline.} =
   s
 
 # Non-inlined call wrappers prevent LICM from hoisting read-only dot calls out of the timed loop.
-func callAxpyAuto(y: var openArray[float32]; x: openArray[float32]; a: float32) {.noinline.} =
+func callAxpyAuto(
+    y: var openArray[float32], x: openArray[float32], a: float32
+) {.noinline.} =
   axpy(y, x, a)
 
-func callAxpyMax128(y: var openArray[float32]; x: openArray[float32]; a: float32) {.noinline.} =
+func callAxpyMax128(
+    y: var openArray[float32], x: openArray[float32], a: float32
+) {.noinline.} =
   axpyWith(max128, y, x, a)
 
-func callAxpyRef(y: var openArray[float32]; x: openArray[float32]; a: float32) {.noinline.} =
+func callAxpyRef(
+    y: var openArray[float32], x: openArray[float32], a: float32
+) {.noinline.} =
   axpyWith(reference, y, x, a)
 
 func callDotFast(x, y: openArray[float32]): float32 {.noinline.} =
@@ -105,16 +122,21 @@ func callDotOrdered(x, y: openArray[float32]): float32 {.noinline.} =
 func callDotWide(x, y: openArray[float32]): float64 {.noinline.} =
   dotWide(x, y)
 
-proc roundsFor(n: int; smoke: bool): int =
+proc roundsFor(n: int, smoke: bool): int =
   let targetElems = if smoke: 262_144 else: 2_097_152
   let minRounds = if smoke: 4 else: 16
   let maxRounds = if smoke: 4096 else: 16384
   let r = targetElems div max(1, n)
-  if r < minRounds: minRounds
-  elif r > maxRounds: maxRounds
-  else: r
+  if r < minRounds:
+    minRounds
+  elif r > maxRounds:
+    maxRounds
+  else:
+    r
 
-proc verifyAxpyResult(yBuf, yInit, xBuf: openArray[float32]; n, rounds: int; label: string) =
+proc verifyAxpyResult(
+    yBuf, yInit, xBuf: openArray[float32], n, rounds: int, label: string
+) =
   for i in 0 ..< GuardPad:
     must(yBuf[i] == SentinelVal, label & ": left guard corrupted")
   let mult = float32(rounds) * AlphaVal
@@ -124,7 +146,7 @@ proc verifyAxpyResult(yBuf, yInit, xBuf: openArray[float32]; n, rounds: int; lab
   for i in GuardPad + n ..< GuardPad + n + GuardPad:
     must(yBuf[i] == SentinelVal, label & ": right guard corrupted")
 
-proc benchAxpyLen(n, trials: int; smoke: bool; xBuf, yInit, yWork: var seq[float32]) =
+proc benchAxpyLen(n, trials: int, smoke: bool, xBuf, yInit, yWork: var seq[float32]) =
   const variants = ["plain_for", "axpy_auto", "axpy_max128", "axpy_reference"]
   let rounds = roundsFor(n, smoke)
   var samples = newSeq[seq[int64]](variants.len)
@@ -138,8 +160,10 @@ proc benchAxpyLen(n, trials: int; smoke: bool; xBuf, yInit, yWork: var seq[float
   for trial in 0 .. trials: # trial 0 is warmup
     for step in 0 ..< variants.len:
       let vid = (trial + step) mod variants.len
-      copyF32(yWork.toOpenArray(0, GuardPad + n + GuardPad - 1),
-              yInit.toOpenArray(0, GuardPad + n + GuardPad - 1))
+      copyF32(
+        yWork.toOpenArray(0, GuardPad + n + GuardPad - 1),
+        yInit.toOpenArray(0, GuardPad + n + GuardPad - 1),
+      )
 
       let t0 = ticks(getMonoTime())
       case vid
@@ -166,10 +190,10 @@ proc benchAxpyLen(n, trials: int; smoke: bool; xBuf, yInit, yWork: var seq[float
   for v in 0 ..< variants.len:
     reportRow("axpy", variants[v], n, rounds, bytesPerCall, samples[v])
 
-proc benchDotLen(n, trials: int; smoke: bool; xBuf, yInit: openArray[float32]) =
+proc benchDotLen(n, trials: int, smoke: bool, xBuf, yInit: openArray[float32]) =
   const variants = [
-    "plain_for", "dotFast_auto", "dotFast_max128", "dotFast_reference",
-    "dotOrdered", "plain_wide", "dotWide"
+    "plain_for", "dotFast_auto", "dotFast_max128", "dotFast_reference", "dotOrdered",
+    "plain_wide", "dotWide",
   ]
   let rounds = roundsFor(n, smoke)
   var samples = newSeq[seq[int64]](variants.len)
@@ -217,13 +241,22 @@ proc benchDotLen(n, trials: int; smoke: bool; xBuf, yInit: openArray[float32]) =
           total = total + callDotWide(xs, ys)
       let elapsed = ticks(getMonoTime()) - t0
 
-      must(total == expectedTotal,
-           variants[vid] & ": dot mismatch at n=" & $n & " got=" & $total & " want=" & $expectedTotal)
+      must(
+        total == expectedTotal,
+        variants[vid] & ": dot mismatch at n=" & $n & " got=" & $total & " want=" &
+          $expectedTotal,
+      )
       # Verify guard sentinels remain untouched
       for i in 0 ..< GuardPad:
-        must(xBuf[i] == SentinelVal and yInit[i] == SentinelVal, variants[vid] & ": left sentinel")
+        must(
+          xBuf[i] == SentinelVal and yInit[i] == SentinelVal,
+          variants[vid] & ": left sentinel",
+        )
       for i in lo + n ..< lo + n + GuardPad:
-        must(xBuf[i] == SentinelVal and yInit[i] == SentinelVal, variants[vid] & ": right sentinel")
+        must(
+          xBuf[i] == SentinelVal and yInit[i] == SentinelVal,
+          variants[vid] & ": right sentinel",
+        )
       if trial > 0:
         samples[vid].add elapsed
 

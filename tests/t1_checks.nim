@@ -1,15 +1,16 @@
-## T1 tests for `src/simdfony/private/validation.nim`, `execution.nim`, and `byteTypes.nim`
+## T1 tests for `src/simdfony/private/validation.nim`, `execution.nim`, and `byte_types.nim`
 ## (§4.3, §5.1, §5.2, §10.1, §11.5).
 ##
 ## Run without args: executes all pure `check*` / `try*` tests AND spawns itself as
 ## child processes to verify exit code 1 + `[Assertion Failure] Simdfony: <code>`
 ## before any probe or callback even when compiled with `-d:noAssertions`.
 import std/[assertions, cmdline, envvars, osproc, strutils, syncio]
-import simdfony/[execution, byteTypes]
+import simdfony/[execution, byte_types]
 import simdfony/private/validation
 
-proc must(cond: bool; msg: string) =
-  if not cond: failedAssertImpl(msg)
+proc must(cond: bool, msg: string) =
+  if not cond:
+    failedAssertImpl(msg)
 
 proc emitMarkers() =
   echo "PROBE_REACHED"
@@ -21,7 +22,9 @@ proc runChild(mode: string) =
   let dynLen = 10 + (if paramCount() > 99: 1 else: 0) # runtime non-constant value
   case mode
   of "ok":
-    requireDisjointOrIdentical(a.toOpenArray(0, dynLen - 1), b.toOpenArray(0, dynLen - 1))
+    requireDisjointOrIdentical(
+      a.toOpenArray(0, dynLen - 1), b.toOpenArray(0, dynLen - 1)
+    )
     emitMarkers()
   of "length-mismatch":
     requireSameLen(dynLen, dynLen - 1)
@@ -107,13 +110,18 @@ proc testPureValidators() =
   must(checkRange(10, 0, 10) == checkOk, "full range ok")
   must(checkRange(10, 10, 0) == checkOk, "start==len with count==0 ok")
   must(checkRange(0, 0, 0) == checkOk, "empty buffer start=0 count=0 ok")
-  must(checkRange(10, 11, 0) == checkInvalidRange, "start>len even with count==0 invalid")
+  must(
+    checkRange(10, 11, 0) == checkInvalidRange, "start>len even with count==0 invalid"
+  )
   must(checkRange(10, -1, 0) == checkInvalidRange, "start<0 invalid")
   must(checkRange(10, 0, -1) == checkInvalidRange, "count<0 invalid")
   must(checkRange(10, 0, 11) == checkInvalidRange, "count>len invalid")
   must(checkRange(-1, 0, 0) == checkInvalidRange, "negative len invalid")
   must(checkRange(10, high(int), 1) == checkInvalidRange, "start=high(int) invalid")
-  must(checkRange(10, high(int) - 1, 4) == checkInvalidRange, "start+count overflow invalid")
+  must(
+    checkRange(10, high(int) - 1, 4) == checkInvalidRange,
+    "start+count overflow invalid",
+  )
   must(checkRange(10, low(int), 1) == checkInvalidRange, "start=low(int) invalid")
   must(checkRange(10, 0, high(int)) == checkInvalidRange, "count=high(int) invalid")
   must(checkRange(10, 0, low(int)) == checkInvalidRange, "count=low(int) invalid")
@@ -162,47 +170,86 @@ proc testPureValidators() =
 
   # Span checks & priority order (shape/range BEFORE overlap)
   var buf = [1'f32, 2, 3, 4, 5, 6, 7, 8]
-  must(checkDisjointOrIdentical(buf.toOpenArray(0, 3), buf.toOpenArray(0, 3)) == checkOk,
-       "identical allowed for axpy/simdLoop")
-  must(checkDisjointOrIdentical(buf.toOpenArray(0, 3), buf.toOpenArray(4, 7)) == checkOk,
-       "adjacent disjoint allowed")
-  must(checkDisjointOrIdentical(buf.toOpenArray(1, 5), buf.toOpenArray(0, 4)) == checkSpanOverlap,
-       "partial overlap rejected")
-  must(checkDisjointOrIdentical(buf.toOpenArray(0, 5), buf.toOpenArray(1, 4)) == checkLengthMismatch,
-       "length-mismatch must precede span-overlap")
+  must(
+    checkDisjointOrIdentical(buf.toOpenArray(0, 3), buf.toOpenArray(0, 3)) == checkOk,
+    "identical allowed for axpy/simdLoop",
+  )
+  must(
+    checkDisjointOrIdentical(buf.toOpenArray(0, 3), buf.toOpenArray(4, 7)) == checkOk,
+    "adjacent disjoint allowed",
+  )
+  must(
+    checkDisjointOrIdentical(buf.toOpenArray(1, 5), buf.toOpenArray(0, 4)) ==
+      checkSpanOverlap,
+    "partial overlap rejected",
+  )
+  must(
+    checkDisjointOrIdentical(buf.toOpenArray(0, 5), buf.toOpenArray(1, 4)) ==
+      checkLengthMismatch,
+    "length-mismatch must precede span-overlap",
+  )
 
-  must(checkDisjoint(buf.toOpenArray(0, 3), buf.toOpenArray(4, 7)) == checkOk,
-       "mapBlocksInto disjoint ok")
-  must(checkDisjoint(buf.toOpenArray(0, 3), buf.toOpenArray(0, 3)) == checkSpanOverlap,
-       "mapBlocksInto identical rejected")
-  must(checkDisjoint(buf.toOpenArray(0, -1), buf.toOpenArray(0, -1)) == checkOk,
-       "empty spans disjoint ok")
-  must(checkDisjoint(buf.toOpenArray(0, 4), buf.toOpenArray(0, 3)) == checkLengthMismatch,
-       "mapBlocksInto length-mismatch precedes span-overlap")
+  must(
+    checkDisjoint(buf.toOpenArray(0, 3), buf.toOpenArray(4, 7)) == checkOk,
+    "mapBlocksInto disjoint ok",
+  )
+  must(
+    checkDisjoint(buf.toOpenArray(0, 3), buf.toOpenArray(0, 3)) == checkSpanOverlap,
+    "mapBlocksInto identical rejected",
+  )
+  must(
+    checkDisjoint(buf.toOpenArray(0, -1), buf.toOpenArray(0, -1)) == checkOk,
+    "empty spans disjoint ok",
+  )
+  must(
+    checkDisjoint(buf.toOpenArray(0, 4), buf.toOpenArray(0, 3)) == checkLengthMismatch,
+    "mapBlocksInto length-mismatch precedes span-overlap",
+  )
 
   # Cross-type checkDisjointTyped (float32 vs uint16 views)
   let u16p = cast[ptr UncheckedArray[uint16]](addr buf[0])
-  must(checkDisjointTyped(buf.toOpenArray(0, 2), u16p.toOpenArray(0, 2)) == checkSpanOverlap,
-       "typed same-start f32/u16 rejected")
-  must(checkDisjointTyped(u16p.toOpenArray(0, 2), buf.toOpenArray(0, 2)) == checkSpanOverlap,
-       "typed same-start u16/f32 rejected")
-  must(checkDisjointTyped(buf.toOpenArray(0, 2), u16p.toOpenArray(5, 7)) == checkSpanOverlap,
-       "typed partial overlap f32/u16 rejected")
-  must(checkDisjointTyped(buf.toOpenArray(0, 2), u16p.toOpenArray(6, 8)) == checkOk,
-       "typed adjacent disjoint f32/u16 ok")
-  must(checkDisjointTyped(u16p.toOpenArray(0, 2), buf.toOpenArray(2, 4)) == checkOk,
-       "typed disjoint u16/f32 ok")
-  must(checkDisjointTyped(buf.toOpenArray(0, -1), u16p.toOpenArray(0, -1)) == checkOk,
-       "typed empty same-start ok")
-  must(checkDisjointTyped(buf.toOpenArray(0, 3), u16p.toOpenArray(0, 2)) == checkLengthMismatch,
-       "typed length-mismatch precedes span-overlap")
+  must(
+    checkDisjointTyped(buf.toOpenArray(0, 2), u16p.toOpenArray(0, 2)) == checkSpanOverlap,
+    "typed same-start f32/u16 rejected",
+  )
+  must(
+    checkDisjointTyped(u16p.toOpenArray(0, 2), buf.toOpenArray(0, 2)) == checkSpanOverlap,
+    "typed same-start u16/f32 rejected",
+  )
+  must(
+    checkDisjointTyped(buf.toOpenArray(0, 2), u16p.toOpenArray(5, 7)) == checkSpanOverlap,
+    "typed partial overlap f32/u16 rejected",
+  )
+  must(
+    checkDisjointTyped(buf.toOpenArray(0, 2), u16p.toOpenArray(6, 8)) == checkOk,
+    "typed adjacent disjoint f32/u16 ok",
+  )
+  must(
+    checkDisjointTyped(u16p.toOpenArray(0, 2), buf.toOpenArray(2, 4)) == checkOk,
+    "typed disjoint u16/f32 ok",
+  )
+  must(
+    checkDisjointTyped(buf.toOpenArray(0, -1), u16p.toOpenArray(0, -1)) == checkOk,
+    "typed empty same-start ok",
+  )
+  must(
+    checkDisjointTyped(buf.toOpenArray(0, 3), u16p.toOpenArray(0, 2)) ==
+      checkLengthMismatch,
+    "typed length-mismatch precedes span-overlap",
+  )
 
-  must(checkScratch(buf.toOpenArray(0, 2), buf.toOpenArray(3, 7)) == checkOk,
-       "partitionBlocks disjoint scratch ok")
-  must(checkScratch(buf.toOpenArray(4, 7), buf.toOpenArray(0, 5)) == checkSpanOverlap,
-       "partitionBlocks overlap in scratch suffix rejected")
-  must(checkScratch(buf.toOpenArray(0, 5), buf.toOpenArray(1, 4)) == checkScratchShort,
-       "partitionBlocks scratch-short precedes span-overlap")
+  must(
+    checkScratch(buf.toOpenArray(0, 2), buf.toOpenArray(3, 7)) == checkOk,
+    "partitionBlocks disjoint scratch ok",
+  )
+  must(
+    checkScratch(buf.toOpenArray(4, 7), buf.toOpenArray(0, 5)) == checkSpanOverlap,
+    "partitionBlocks overlap in scratch suffix rejected",
+  )
+  must(
+    checkScratch(buf.toOpenArray(0, 5), buf.toOpenArray(1, 4)) == checkScratchShort,
+    "partitionBlocks scratch-short precedes span-overlap",
+  )
 
   # checkWithinRanges
   must(checkWithinRanges(6, 1, 0, 5) == checkSpanOverlap, "A2 within overlap")
@@ -211,18 +258,31 @@ proc testPureValidators() =
   must(checkWithinRanges(6, 0, 3, 3) == checkOk, "within adjacent ok")
   must(checkWithinRanges(6, 3, 0, 3) == checkOk, "within adjacent reversed ok")
   must(checkWithinRanges(6, 6, 6, 0) == checkOk, "within n=0 at end ok")
-  must(checkWithinRanges(6, 7, 0, 0) == checkInvalidRange, "within dst>len with n=0 invalid")
-  must(checkWithinRanges(6, 0, 7, 0) == checkInvalidRange, "within src>len with n=0 invalid")
-  must(checkWithinRanges(6, 3, 2, 5) == checkInvalidRange, "within range precedes overlap")
+  must(
+    checkWithinRanges(6, 7, 0, 0) == checkInvalidRange,
+    "within dst>len with n=0 invalid",
+  )
+  must(
+    checkWithinRanges(6, 0, 7, 0) == checkInvalidRange,
+    "within src>len with n=0 invalid",
+  )
+  must(
+    checkWithinRanges(6, 3, 2, 5) == checkInvalidRange, "within range precedes overlap"
+  )
 
   # Simulated `try*` non-mutating pattern: verify buffer untouched on failure
   var dst = [10'f32, 20, 30, 40, 50, 60]
   let saved = dst
-  proc fakeTryAxpyWithin(b: var openArray[float32]; d, s, n: int): bool =
-    if not isOk(checkWithinRanges(b.len, d, s, n)): return false
-    for i in 0 ..< n: b[d + i] = b[d + i] + b[s + i]
+  proc fakeTryAxpyWithin(b: var openArray[float32], d, s, n: int): bool =
+    if not isOk(checkWithinRanges(b.len, d, s, n)):
+      return false
+    for i in 0 ..< n:
+      b[d + i] = b[d + i] + b[s + i]
     true
-  must(not fakeTryAxpyWithin(dst, 1, 0, 5), "tryAxpyWithin must return false on overlap")
+
+  must(
+    not fakeTryAxpyWithin(dst, 1, 0, 5), "tryAxpyWithin must return false on overlap"
+  )
   must(dst == saved, "try* must not modify buffer on error")
 
 proc runCmd(cmd: string): (string, int) =
@@ -233,13 +293,19 @@ proc runCmd(cmd: string): (string, int) =
 
 proc testChildFailures() =
   let runner = getEnv("SIMDFONY_TEST_RUNNER")
-  let exe = if runner.len > 0: runner & " " & quoteShell(paramStr(0)) else: quoteShell(paramStr(0))
+  let exe =
+    if runner.len > 0:
+      runner & " " & quoteShell(paramStr(0))
+    else:
+      quoteShell(paramStr(0))
 
   # Positive control: markers MUST appear and exit code == 0
   let (okOut, okCode) = runCmd(exe & " --child ok")
   must(okCode == 0, "positive control failed with exit " & $okCode & ": " & okOut)
-  must("PROBE_REACHED" in okOut and "CALLBACK_REACHED" in okOut,
-       "positive control missing markers: " & okOut)
+  must(
+    "PROBE_REACHED" in okOut and "CALLBACK_REACHED" in okOut,
+    "positive control missing markers: " & okOut,
+  )
 
   # Negative cases: exit == 1, exact error text, ZERO markers reached
   const cases = [
@@ -260,16 +326,21 @@ proc testChildFailures() =
     ("order-range-before-overlap", "Simdfony: invalid-range"),
     ("span-overlap-typed-same-start", "Simdfony: span-overlap"),
     ("span-overlap-typed-partial", "Simdfony: span-overlap"),
-    ("order-typed-length-before-overlap", "Simdfony: length-mismatch")
+    ("order-typed-length-before-overlap", "Simdfony: length-mismatch"),
   ]
   for i in 0 ..< cases.len:
     let mode = cases[i][0]
     let expected = "[Assertion Failure] " & cases[i][1]
     let (outp, code) = runCmd(exe & " --child " & mode)
-    must(code == 1, "mode " & mode & ": expected exit 1, got " & $code & " output=" & outp)
+    must(
+      code == 1, "mode " & mode & ": expected exit 1, got " & $code & " output=" & outp
+    )
     must(expected in outp, "mode " & mode & ": expected '" & expected & "' in: " & outp)
     must("PROBE_REACHED" notin outp, "mode " & mode & ": probe reached despite failure")
-    must("CALLBACK_REACHED" notin outp, "mode " & mode & ": callback reached despite failure")
+    must(
+      "CALLBACK_REACHED" notin outp,
+      "mode " & mode & ": callback reached despite failure",
+    )
 
 if paramCount() >= 2 and paramStr(1) == "--child":
   runChild(paramStr(2))

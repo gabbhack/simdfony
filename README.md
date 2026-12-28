@@ -44,21 +44,24 @@ block-mask classification):
 
 ```sh
 mkdir -p build
-nimony c --path:src -d:release -o:./build/textScan examples/textScan.nim
-./build/textScan
-nimony n --path:src -d:release -o:./build/textScan-n examples/textScan.nim
-./build/textScan-n
+nimony c --path:src -d:release -o:./build/text_scan examples/text_scan.nim
+./build/text_scan
+nimony n --path:src -d:release -o:./build/text_scan-n examples/text_scan.nim
+./build/text_scan-n
 ```
 
 Plain `import simdfony` never builds or invokes a compiler plugin.
 
 ## Module Layout
 
+Direct imports of the byte types now use `import simdfony/byte_types`.
+`import simdfony` and `import simdfony/bytes` still expose both types.
+
 | Module | Exports & Responsibility |
 |---|---|
 | `simdfony` | Re-exports **only** `simdfony/execution`, `simdfony/bytes`, and `simdfony/f32`. |
 | `simdfony/execution` | `Execution = enum autoSelect, reference, max128, max256, max512` (zero imports). |
-| `simdfony/byteTypes` | `ByteRun = tuple[stop: int, nonAscii: bool]` and `ByteCmp = enum byteEq, byteNe, byteLt, byteLe, byteGt, byteGe`. |
+| `simdfony/byte_types` | `ByteRun = tuple[stop: int, nonAscii: bool]` and `ByteCmp = enum byteEq, byteNe, byteLt, byteLe, byteGt, byteGe`. |
 | `simdfony/bytes` | Seven read/scan operations + `*With` on `openArray[byte]` and `openArray[char]` (mandatory `first: int`), plus `keepBytes[op]` and `removeByte` (+ `*With`). |
 | `simdfony/f32` | `axpy`, `axpyWith`, `tryAxpy`, `tryAxpyWithin`, `dotFast`, `dotFastWith`, `dotOrdered`, `dotWide`. |
 | `simdfony/packs` | `Lane` (10 arithmetic types, no `char`), `Pack[1..64, T]`, `Mask[1..64]`, `GatherPlan[1..64]`, fixed concrete aliases (`U8x16..F64x8`), zero runtime CPU probing. |
@@ -93,8 +96,8 @@ CPU feature probing, dispatch, callbacks, or any memory write — including unde
 
 Use `simdfony/packs` and `simdfony/blocks` to classify multiple byte classes in
 one pass and propagate bit state cleanly across arbitrary chunk boundaries
-(see [examples/textScan.nim](examples/textScan.nim) and
-[examples/textMasks.nim](examples/textMasks.nim)):
+(see [examples/text_scan.nim](examples/text_scan.nim) and
+[examples/text_masks.nim](examples/text_masks.nim)):
 
 ```nim
 import simdfony/[packs, blocks]
@@ -156,7 +159,20 @@ Compiler profile flags:
 
 ## Running V2 Tests, Quality Gates & Benchmarks
 
-All V2 tooling lives under `tools/` and accepts `SRC_DIR=src` (default):
+On Linux x86-64, install the pinned toolchain and linters once, then run
+the same [style and memory checks](docs/validation.md#lint) as CI.
+
+```sh
+tools/bootstrap.sh --profile NEXT
+tools/bootstrap_lint.sh
+tools/lint.sh
+```
+
+Use `tools/lint.sh --format` to apply formatting locally. The default check
+leaves source files untouched. Name modules in lowercase with underscores
+between words, for example `byte_types.nim`.
+
+The test and benchmark commands below use the `src/` tree by default.
 
 ```sh
 # Compiler profile & upstream regression checks (PIN + NEXT, isolated caches)
@@ -176,8 +192,8 @@ tools/scalable.sh       # QEMU Arm64 SVE (off/16..256B) & RISC-V RVV (128..1024b
 tools/mutations.sh      # 15 mutants in 14 categories on disposable copies
 
 # Benchmarks (--smoke for quick verified run; omit --smoke for full 9-trial median/IQR)
-nimony c --path:src -d:release -o:./build/bench_scans bench/byteScans.nim && ./build/bench_scans --smoke
-nimony c --path:src -d:release -o:./build/bench_masks bench/byteMasks.nim && ./build/bench_masks --smoke
+nimony c --path:src -d:release -o:./build/bench_scans bench/byte_scans.nim && ./build/bench_scans --smoke
+nimony c --path:src -d:release -o:./build/bench_masks bench/byte_masks.nim && ./build/bench_masks --smoke
 nimony c --path:src -d:release -o:./build/bench_ch bench/compress_half.nim && ./build/bench_ch --smoke
 nimony c --path:src -d:release -o:./build/bench_f32 bench/f32.nim && ./build/bench_f32 --smoke
 ```

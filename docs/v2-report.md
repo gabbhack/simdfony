@@ -45,7 +45,7 @@ Simdfony V2 contains **zero compatibility shims** and **one single dispatch/plan
 ### Delivered Module Surface (10 Public Modules — see [docs/api.md](api.md))
 - `simdfony` — re-exports **only** `simdfony/execution`, `simdfony/bytes`, and `simdfony/f32` (never triggers any plugin).
 - `simdfony/execution` — `Execution* = enum autoSelect, reference, max128, max256, max512` (zero value = `autoSelect`; only `autoSelect` permits SVE/RVV).
-- `simdfony/byteTypes` — `ByteRun* = tuple[stop: int, nonAscii: bool]`, `ByteCmp* = enum byteEq, byteNe, byteLt, byteLe, byteGt, byteGe`.
+- `simdfony/byte_types` — `ByteRun* = tuple[stop: int, nonAscii: bool]`, `ByteCmp* = enum byteEq, byteNe, byteLt, byteLe, byteGt, byteGe`.
 - `simdfony/bytes` — 7 read operations + `*With(exec: Execution; ...)` on both `openArray[byte]` and `openArray[char]` (mandatory `first: int`, shared single-body templates across production and `-d:simdfonyTracePlan`, `{.noinline.}` slow paths for compact leaf 0–16B prefix scanning), plus `keepBytes[op]`, `keepBytesWith[op]`, `removeByte`, `removeByteWith`.
 - `simdfony/f32` — `axpy`, `axpyWith`, `tryAxpy`, `tryAxpyWithin`, `dotFast`, `dotFastWith`, `dotOrdered`, `dotWide`.
 - `simdfony/packs` — `Lane`, `Pack[1..64, T]`, `Mask[1..64]`, `GatherPlan[1..64]`, concrete aliases `U8x16..F64x8`, §5.2 failure codes, zero runtime CPU probing.
@@ -78,11 +78,11 @@ Simdfony V2 contains **zero compatibility shims** and **one single dispatch/plan
 | Work Package / Gate | Scope & Verification Result |
 |---|---|
 | **T0 · Toolchain, CI & Regressions** (`tools/{env,bootstrap,regressions,test,ci}.sh`, `.github/workflows/ci.yml`) | **PASS** — Both PR profiles run the public API, imports, allocation, example, benchmark smoke, release, sanitizer and cross-target checks. T0 records the exact client and diagnostic for each compiler blocker. The six T6a clients run with stock NEXT on amd64 as well as with the opt-in policy. Native arm64 has its own 19-client sweep. |
-| **T1 + T2 · Core Foundation** (`execution`, `byteTypes`, `trusted/spans`, `validation`, `facts`, `trusted/probe`, `plan`) | **PASS** — The span tests cover 23,409 byte and 23,409 float pairs, cross-type ranges and runtime addresses across the sign bit. The validators run 18 child-process checks, including with assertions disabled. Plan tests check the C feature bits against Nimony, the fixed-width ceilings and probe counts. |
-| **T3a + Byte T4b · Byte Scans** (`bytes`, `scanImpl`, `bytesImpl`, `trusted/bytescan.*`) | **PASS** — Production and trace calls share the 0–16 byte prefix path and the out-of-line scan. The public tests cover empty inputs, runtime byte sets, invalid sizes, and QEMU CPUs from Conroe to Haswell with and without POPCNT. Both profiles build and run `examples/textScan.nim` on `n` and `c`. |
-| **T3b + T5 · Values, Blocks, Half, Fixed** (`packs`, `blocks`, `half`, `fixed`, `byteMasks`) | **PASS** — The scalable matrix runs `byteMasks` and all four T5 clients. RVV disassembly checks `vcompress.vm` and the runtime checks cover split masks and tails. Tests also cover overload capture in `foldBlocks`, one- and four-lane move-only backends, and ASIMDHP half arithmetic on arm64 with and without the feature. |
+| **T1 + T2 · Core Foundation** (`execution`, `byte_types`, `trusted/spans`, `validation`, `facts`, `trusted/probe`, `plan`) | **PASS** — The span tests cover 23,409 byte and 23,409 float pairs, cross-type ranges and runtime addresses across the sign bit. The validators run 18 child-process checks, including with assertions disabled. Plan tests check the C feature bits against Nimony, the fixed-width ceilings and probe counts. |
+| **T3a + Byte T4b · Byte Scans** (`bytes`, `scan_impl`, `bytes_impl`, `trusted/bytescan.*`) | **PASS** — Production and trace calls share the 0–16 byte prefix path and the out-of-line scan. The public tests cover empty inputs, runtime byte sets, invalid sizes, and QEMU CPUs from Conroe to Haswell with and without POPCNT. Both profiles build and run `examples/text_scan.nim` on `n` and `c`. |
+| **T3b + T5 · Values, Blocks, Half, Fixed** (`packs`, `blocks`, `half`, `fixed`, `byte_masks`) | **PASS** — The scalable matrix runs `byte_masks` and all four T5 clients. RVV disassembly checks `vcompress.vm` and the runtime checks cover split masks and tails. Tests also cover overload capture in `foldBlocks`, one- and four-lane move-only backends, and ASIMDHP half arithmetic on arm64 with and without the feature. |
 | **T4a · Byte Filter** (`filterloops`, `trusted/filter.{h,nim}`, `tools/predicates.sh`) | **PASS** — The public `simdfony/bytes` tests exercise all 65,536 `(key, byte)` pairs for each of six operations on native and C builds. QEMU coverage ranges from Conroe to Icelake-Server and includes Haswell without POPCNT. `-d:simdfonyFilterModel` checks probe and block counts. The ELF checks count linked filter bodies (§4.3). |
-| **T4b · Float32 Kernels** (`f32`, `floatImpl`, `trusted/f32ops.*`, `plan.nim`) | **PASS** — `chooseF32` and its trace distinguish AVX2 with and without FMA. Native amd64 defaults to `f32Plain` (§5.4). The four-lane controls check `dotNative4` and `axpyNative4`, including disjoint and identical AXPY spans. Tests cover overlap and length failures, cancellation in `dotOrdered`, and SVE and RVV vector lengths. The x86 disassembly check rejects FMA in functions reachable from `dotOrdered`. |
+| **T4b · Float32 Kernels** (`f32`, `float_impl`, `trusted/f32ops.*`, `plan.nim`) | **PASS** — `chooseF32` and its trace distinguish AVX2 with and without FMA. Native amd64 defaults to `f32Plain` (§5.4). The four-lane controls check `dotNative4` and `axpyNative4`, including disjoint and identical AXPY spans. Tests cover overlap and length failures, cancellation in `dotOrdered`, and SVE and RVV vector lengths. The x86 disassembly check rejects FMA in functions reachable from `dotOrdered`. |
 | **T6a · `simdLoop` on `MapSpec`** (`loops`, `private/plugin/*`, `trusted/loopops.nim`) | **PASS** — 48 loop rejections and 5 invalid configurations on PIN and NEXT. A separate NIF check requires a single indexed body for each of the seven expressions on portable C riscv64 without RVV. PIN checks 8 additional flag and budget errors and 16 dynamic failures with `-d:noAssertions`. The Linux amd64 job checks seven plan classifications and eight plan and tail combinations per target for native amd64, C amd64 and native arm64. These include Fixed without a tail flag. |
 | **T6b · NEXT Native amd64 Policy** (`-d:simdfonyVerifiedNextProfile -d:simdfonyNextAmd64Policy`) | **PASS** — NEXT `--fullCheck` covers the six T6a clients and the policy probe, with and without T6b. On amd64 the automatic plan indexes five expressions and uses padded blocks for seven expressions with at least three reads. Forced Fixed checks both tails on the first five and requires padded tails on the other seven. The arm64 check verifies a single `Pack[1]` fallback outside the PIN budget. Differential tests cover three seeds on baseline and V3. |
 | **T7 · Quality Gates** (`audit.sh`, `imports.sh`, `api.sh`, `allocations.sh`, `guard.nim`, `codegen.sh`, `compat.sh`) | **PASS** — See §4.2–4.4 below (`codegen.sh` PASS on both PIN and NEXT). |
@@ -100,7 +100,7 @@ Simdfony V2 contains **zero compatibility shims** and **one single dispatch/plan
 
 | Client | Hardware `sf_keep_*` Bodies in ELF | Disassembly Proof |
 |---|---:|---|
-| `importOnly` (calls `isAscii`) | **0** | No `sf_keep_*` symbol or `vpcompressb` |
+| `import_only` (calls `isAscii`) | **0** | No `sf_keep_*` symbol or `vpcompressb` |
 | `one` (`byteNe` only) | **1** | `sf_keep_ne` with `vpcompressb zmm`, `vpcmp`/`vptest`, `popcnt` |
 | `all` (all 6 `ByteCmp` ops) | **6** | `sf_keep_eq`, `sf_keep_ne`, `sf_keep_lt`, `sf_keep_le`, `sf_keep_gt`, `sf_keep_ge` |
 | `shared` (3 modules using `byteNe`) | **1** | Single `sf_keep_ne` body, zero cross-module duplication |
@@ -113,9 +113,9 @@ Simdfony V2 contains **zero compatibility shims** and **one single dispatch/plan
 | # | Mutant | Target File | Killing Diagnostic |
 |---:|---|---|---|
 | 1 | `nonAsciiAfterDelim` | `trusted/bytescan.h` | `scanUntil byte mismatch n=32 first=0 stop=16 high=17` |
-| 2 | `lostNonAsciiTransition` | `private/scanImpl.nim` | `scanUntil byte mismatch n=17 first=0 stop=16 high=0` |
-| 3 | `resetOddRunCarry` | `private/byteMasks.nim` | `oddRunFollowers carryOut mismatch` |
-| 4 | `wsInclude0x0B` | `tests/byteScans.nim` | `skipIn ws byte stopAt=0` |
+| 2 | `lostNonAsciiTransition` | `private/scan_impl.nim` | `scanUntil byte mismatch n=17 first=0 stop=16 high=0` |
+| 3 | `resetOddRunCarry` | `private/byte_masks.nim` | `oddRunFollowers carryOut mismatch` |
+| 4 | `wsInclude0x0B` | `tests/byte_scans.nim` | `skipIn ws byte stopAt=0` |
 | 5 | `dropActiveMask` | `blocks.nim` | `not must stay in domain` |
 | 6 | `loseLastBlock` | `blocks.nim` | `covered full slice` |
 | 7 | `filterStridePlus2` | `private/filterloops.nim` | `cannot prove loop invariant at the end of an iteration` |
@@ -134,9 +134,9 @@ Simdfony V2 contains **zero compatibility shims** and **one single dispatch/plan
 
 All benchmarks use deterministic fixed-seed inputs and verify every output element/index and guard sentinel outside the timer.
 
-### 5.1 T3a Byte Scans — Short 0–16B & Full Buffer (`bench/byteScans.nim`, full 9 trials, `taskset -c 3`, 8,192 B, PIN `e5cbbd77`)
+### 5.1 T3a Byte Scans — Short 0–16B & Full Buffer (`bench/byte_scans.nim`, full 9 trials, `taskset -c 3`, 8,192 B, PIN `e5cbbd77`)
 
-After isolating cold SIMD/SWAR dispatch into `{.noinline.}` `*Slow` helpers and eliminating stack-canary / 7-argument spills in `bytes.nim`, `scanImpl.nim`, and `bytesImpl.nim`:
+After isolating cold SIMD/SWAR dispatch into `{.noinline.}` `*Slow` helpers and eliminating stack-canary / 7-argument spills in `bytes.nim`, `scan_impl.nim`, and `bytes_impl.nim`:
 
 | Operation / Stop Position | Backend | `plain` | `autoSelect` Before | `autoSelect` After | Speedup vs Before |
 |---|---|---:|---:|---:|---:|
@@ -151,7 +151,7 @@ After isolating cold SIMD/SWAR dispatch into `{.noinline.}` `*Slow` helpers and 
 | `skipWhileIn_ws` stop=**3** | `c -d:release` | 3.85 ns | 4.96 ns | **2.03 ns** | **2.45×** (1.90× faster than plain) |
 | `skipWhileInRange_digits` stop=**3** | `c -d:release` | 5.76 ns | 6.36 ns | **1.74 ns** | **3.66×** (3.32× faster than plain) |
 
-### 5.2 T3b Byte Masks (`bench/byteMasks.nim --smoke`, 2 KiB, median GB/s, PIN `e5cbbd77`)
+### 5.2 T3b Byte Masks (`bench/byte_masks.nim --smoke`, 2 KiB, median GB/s, PIN `e5cbbd77`)
 
 | Benchmark | `n -d:release` | `c -d:release` (baseline) | `c -d:release --cpu:x86v3` |
 |---|---:|---:|---:|

@@ -9,8 +9,8 @@
 
 type
   NativeFormPolicy* = enum
-    nfpPinBudget  ## PIN e5cbbd77: universal nativeBudget <= 5, rejects f32 literals
-    nfpNextAmd64  ## T6b candidate for NEXT amd64: separate form-validity + cost rules
+    nfpPinBudget ## PIN e5cbbd77: universal nativeBudget <= 5, rejects f32 literals
+    nfpNextAmd64 ## T6b candidate for NEXT amd64: separate form-validity + cost rules
 
   MapFacts* = object
     pinCost*: int
@@ -21,23 +21,28 @@ type
     readsDst*: bool
     inputCount*: int
 
-proc pinNativeCost*(spec: MapSpec; idx: int): int =
+proc pinNativeCost*(spec: MapSpec, idx: int): int =
   ## Exhaustive cost walk over MapSpec matching original PIN loopplan.nativeCost.
   let node = spec.nodes[idx]
   case node.kind
-  of mnRead: 1
-  of mnScalar: 1
-  of mnLiteralF32: pinNativeBudget + 1
-  of mnNeg: 1 + pinNativeCost(spec, node.lhs)
+  of mnRead:
+    1
+  of mnScalar:
+    1
+  of mnLiteralF32:
+    pinNativeBudget + 1
+  of mnNeg:
+    1 + pinNativeCost(spec, node.lhs)
   of mnAdd, mnSub, mnMul, mnDiv:
     1 + pinNativeCost(spec, node.lhs) + pinNativeCost(spec, node.rhs)
 
-proc collectMapStats(spec: MapSpec; idx: int; hasDiv: var bool; count: var int) =
+proc collectMapStats(spec: MapSpec, idx: int, hasDiv: var bool, count: var int) =
   ## Exhaustive walk over MapSpec nodes for policy facts.
   inc count
   let node = spec.nodes[idx]
   case node.kind
-  of mnRead, mnScalar, mnLiteralF32: discard
+  of mnRead, mnScalar, mnLiteralF32:
+    discard
   of mnNeg:
     collectMapStats(spec, node.lhs, hasDiv, count)
   of mnAdd, mnSub, mnMul:
@@ -59,7 +64,7 @@ proc analyzeMap*(spec: MapSpec): MapFacts =
     hasLiterals: spec.hasLiterals,
     hasDiv: hasDiv,
     readsDst: spec.readsDst,
-    inputCount: spec.inputCount
+    inputCount: spec.inputCount,
   )
 
 proc fitsNativePin*(facts: MapFacts): bool =
@@ -72,7 +77,9 @@ proc formValidNextAmd64*(facts: MapFacts): bool =
   ## and never apply amd64 rules to arm64.
   facts.distinctReadSpans < 3
 
-proc fitsNativeForPolicy*(facts: MapFacts; pol: NativeFormPolicy): bool =
+proc fitsNativeForPolicy*(facts: MapFacts, pol: NativeFormPolicy): bool =
   case pol
-  of nfpPinBudget: fitsNativePin(facts)
-  of nfpNextAmd64: formValidNextAmd64(facts)
+  of nfpPinBudget:
+    fitsNativePin(facts)
+  of nfpNextAmd64:
+    formValidNextAmd64(facts)

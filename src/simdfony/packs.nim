@@ -12,7 +12,8 @@ import simdfony/private/trusted/[bits, bitcount, storage, bytes, wordbytes, comp
 # constructors that never call lanes(). Nimony rejects even valid integer
 # literals with a static[range[1..64]] generic parameter on this revision.
 template checkedLanes(n: untyped): int {.untyped.} =
-  when n < 1 or n > 64: {.error: "Simdfony supports 1..64 lanes".}
+  when n < 1 or n > 64:
+    {.error: "Simdfony supports 1..64 lanes".}
   n
 
 # Concrete module-bound wrappers over validation.nim: immune to hostile client
@@ -36,8 +37,9 @@ type
   # Re-exporting the private symbol makes qualified Lane ambiguous when
   # packs and another module are imported together on the pinned Nimony.
   Lane* = laneTypes.Lane
-  Pack*[N: static[int]; T: Lane] = object
+  Pack*[N: static[int], T: Lane] = object
     data: array[checkedLanes(N), T]
+
   Mask*[N: static[int]] = object
     when checkedLanes(N) > 0:
       bits: uint64

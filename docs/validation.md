@@ -1,5 +1,44 @@
 # Validation, Mutation Checks & Benchmarking
 
+## Lint
+
+The `next-gates` job uses the same Linux x86-64 checkout of NEXT for the
+library and [Lengi](https://github.com/MojzisekJan/lengi). Install the tools
+in the ignored `.tools/` directory and run both checks from the repository root.
+
+```sh
+tools/bootstrap.sh --profile NEXT
+tools/bootstrap_lint.sh
+tools/lint.sh
+```
+
+* `tools/lint.sh --check-format` checks lowercase filenames and prints diffs
+  for tracked and new, non-ignored Nim sources. It never rewrites them.
+* `tools/lint.sh --format` applies the same formatters in place. Rename files
+  and update their imports manually.
+* `tools/lint.sh --lengi` runs the examples and the clients in
+  `tools/cases.sh` with `--leaks --array-bounds`. Every nonzero exit fails
+  the check, including an unsupported operation.
+
+Use lowercase filenames with underscores between words, following Nimony's
+convention. Follow [NEP-1](https://nim-lang.org/docs/nep1.html) for code.
+Use PascalCase for types, camelCase for routines and variables, and a common
+prefix for internal enum values. The public `Execution` names are stable.
+Tests for style-sensitive name resolution intentionally vary identifier spelling.
+
+Prefer 80 columns. [nph 0.7.0](https://github.com/arnetheduck/nph/releases/tag/v0.7.0)
+uses its own 88-column layout. For `src/simdfony/fixed.nim`, which uses
+Nimony's `concept of` syntax, the checker uses `nimpretty` from the pinned
+Nim 2.4.4 distribution with two-space indentation and an 80-column target.
+Each file has one formatter.
+
+Lengi checks the portable implementation with `-d:simdfonyScalar`. Its
+interpreter cannot execute the platform SIMD intrinsics or the `mprotect`
+call in `tests/guard.nim`. The native and C suites still run the guard-page
+test. The release, sanitizer and code generation jobs cover hardware paths.
+Each Lengi invocation of the suite uses a fresh cache. Set `SRC_DIR` to
+exercise an alternate library tree. Formatting always covers this checkout.
+
 ## V2 Verification & Quality Gates
 
 `tools/ci.sh` verifies compiler revisions against `nimony.rev` (PIN `e5cbbd77`)
@@ -109,9 +148,9 @@ diagnostic fails the run.
 | # | Mutant | Target | Expected Detector |
 |---:|---|---|---|
 | 1 | `nonAsciiAfterDelim` | `src/simdfony/private/trusted/bytescan.h` | `scanUntil2OrBelow` byte scan oracle (`nonAscii` excludes delimiter) |
-| 2 | `lostNonAsciiTransition` | `src/simdfony/private/scanImpl.nim` | Prefix-to-block `seen` preservation in `tests/byteScans.nim` |
-| 3 | `resetOddRunCarry` | `src/simdfony/private/byteMasks.nim` | Exhaustive `oddRunFollowers` carry check in `tests/byteMasks.nim` |
-| 4 | `wsInclude0x0B` | `tests/byteScans.nim` | Whitespace set check rejecting VT (`0x0B`) |
+| 2 | `lostNonAsciiTransition` | `src/simdfony/private/scan_impl.nim` | Prefix-to-block `seen` preservation in `tests/byte_scans.nim` |
+| 3 | `resetOddRunCarry` | `src/simdfony/private/byte_masks.nim` | Exhaustive `oddRunFollowers` carry check in `tests/byte_masks.nim` |
+| 4 | `wsInclude0x0B` | `tests/byte_scans.nim` | Whitespace set check rejecting VT (`0x0B`) |
 | 5 | `dropActiveMask` | `src/simdfony/blocks.nim` | Holeless active-prefix `not` domain check in `tests/t5_blocks.nim` |
 | 6 | `loseLastBlock` | `src/simdfony/blocks.nim` | Tail block coverage in `tests/t5_blocks.nim` |
 | 7 | `filterStridePlus2` | `src/simdfony/private/filterloops.nim` | Scalar filter loop invariant (`0 <= written <= read <= len`) |
@@ -133,11 +172,11 @@ The T6b policy probe has its own paired runner in `tests/t6b/run_t6b_checks.sh`.
 
 ```sh
 # Byte scans (T3a: early-hit 0..16B latency, K=1..8 runtime sets, full buffers)
-nimony c --path:src -d:release -o:build/bench_scans bench/byteScans.nim
+nimony c --path:src -d:release -o:build/bench_scans bench/byte_scans.nim
 taskset -c 3 build/bench_scans --smoke
 
 # Byte classification & carry masks (T3b: inSet, inRange, prefixXor, oddRunFollowers, JSON FSM)
-nimony c --path:src -d:release -o:build/bench_masks bench/byteMasks.nim
+nimony c --path:src -d:release -o:build/bench_masks bench/byte_masks.nim
 taskset -c 3 build/bench_masks --smoke
 
 # Compaction & binary16 (T5: compress portable vs static, half scalar/pack/sliceInto)

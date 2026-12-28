@@ -8,8 +8,9 @@
 import std/[assertions, cmdline, envvars, osproc, strutils, syncio]
 import simdfony/[execution, f32]
 
-proc must(cond: bool; msg: string) =
-  if not cond: failedAssertImpl(msg)
+proc must(cond: bool, msg: string) =
+  if not cond:
+    failedAssertImpl(msg)
 
 proc runChild(mode: string) =
   var buf = default(array[80, float32])
@@ -49,7 +50,9 @@ proc runChild(mode: string) =
     axpyWith(autoSelect, buf.toOpenArray(0, n5 - 1), buf.toOpenArray(1, n5), 1.0'f32)
     echo "AFTER_CALL_MARKER"
   of "a2-wide-64":
-    axpyWith(max512, buf.toOpenArray(7, 7 + n64 - 1), buf.toOpenArray(0, n64 - 1), 1.0'f32)
+    axpyWith(
+      max512, buf.toOpenArray(7, 7 + n64 - 1), buf.toOpenArray(0, n64 - 1), 1.0'f32
+    )
     echo "AFTER_CALL_MARKER"
   # Length mismatch across all f32 panicking entry points
   of "len-axpy":
@@ -63,10 +66,12 @@ proc runChild(mode: string) =
     discard dotFast(buf.toOpenArray(0, n5 - 1), other.toOpenArray(0, n5 - 2))
     echo "AFTER_CALL_MARKER"
   of "len-dotfast-ref":
-    discard dotFastWith(reference, buf.toOpenArray(0, n5 - 1), other.toOpenArray(0, n5 - 2))
+    discard
+      dotFastWith(reference, buf.toOpenArray(0, n5 - 1), other.toOpenArray(0, n5 - 2))
     echo "AFTER_CALL_MARKER"
   of "len-dotfast-512":
-    discard dotFastWith(max512, buf.toOpenArray(0, n64 - 1), other.toOpenArray(0, n64 - 2))
+    discard
+      dotFastWith(max512, buf.toOpenArray(0, n64 - 1), other.toOpenArray(0, n64 - 2))
     echo "AFTER_CALL_MARKER"
   of "len-dotordered":
     discard dotOrdered(buf.toOpenArray(0, n5 - 1), other.toOpenArray(0, n5 - 2))
@@ -85,7 +90,11 @@ proc runCmd(cmd: string): (string, int) =
 
 proc testChildFailures(runnerPrefix: string) =
   let baseExe = quoteShell(paramStr(0))
-  let exe = if runnerPrefix.len > 0: runnerPrefix & " " & baseExe else: baseExe
+  let exe =
+    if runnerPrefix.len > 0:
+      runnerPrefix & " " & baseExe
+    else:
+      baseExe
 
   let (okOut, okCode) = runCmd(exe & " --child ok")
   must(okCode == 0, "positive control failed: " & okOut)
@@ -106,7 +115,7 @@ proc testChildFailures(runnerPrefix: string) =
     ("len-dotfast-ref", "Simdfony: length-mismatch"),
     ("len-dotfast-512", "Simdfony: length-mismatch"),
     ("len-dotordered", "Simdfony: length-mismatch"),
-    ("len-dotwide", "Simdfony: length-mismatch")
+    ("len-dotwide", "Simdfony: length-mismatch"),
   ]
   for i in 0 ..< cases.len:
     let mode = cases[i][0]
@@ -114,13 +123,17 @@ proc testChildFailures(runnerPrefix: string) =
     let (outp, code) = runCmd(exe & " --child " & mode)
     must(code == 1, "mode " & mode & ": expected exit 1, got " & $code & " out=" & outp)
     must(expected in outp, "mode " & mode & ": expected '" & expected & "' in: " & outp)
-    must("AFTER_CALL_MARKER" notin outp, "mode " & mode & ": reached code after failure")
+    must(
+      "AFTER_CALL_MARKER" notin outp, "mode " & mode & ": reached code after failure"
+    )
 
 if paramCount() >= 2 and paramStr(1) == "--child":
   runChild(paramStr(2))
 else:
   let runnerPrefix =
-    if paramCount() >= 2 and paramStr(1) == "--runner": paramStr(2)
-    else: getEnv("SIMDFONY_TEST_RUNNER")
+    if paramCount() >= 2 and paramStr(1) == "--runner":
+      paramStr(2)
+    else:
+      getEnv("SIMDFONY_TEST_RUNNER")
   testChildFailures(runnerPrefix)
   echo "t4b_f32_child ok (positive control + 15 A2/length-mismatch child-process failure checks)"

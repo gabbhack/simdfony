@@ -28,7 +28,8 @@ proc main() =
   var requiredFuncs: seq[string] = @[]
   for rawLine in purityContent.splitLines():
     let line = rawLine.strip()
-    if line.len == 0 or line[0] == '#': continue
+    if line.len == 0 or line[0] == '#':
+      continue
     requiredFuncs.add line
   requiredFuncs.sort()
 
@@ -38,9 +39,11 @@ proc main() =
 
   for rawLine in sigsContent.splitLines():
     let line = rawLine.strip()
-    if line.len == 0: continue
+    if line.len == 0:
+      continue
     let toks = line.splitWhitespace()
-    if toks.len < 2: continue
+    if toks.len < 2:
+      continue
     let sym = toks[0]
     let kind = toks[1]
 
@@ -53,7 +56,7 @@ proc main() =
 
     if kind == "func":
       seenFuncs.add line
-      seenFuncs.add sym  # Legacy name-only V2_API_PURITY overrides.
+      seenFuncs.add sym # Legacy name-only V2_API_PURITY overrides.
     elif kind == "proc":
       if sym in requiredFuncs or line.replace(" proc ", " func ") in requiredFuncs:
         errLine("FAIL: func->proc weakening against api_purity.txt: " & line)
@@ -70,9 +73,8 @@ proc main() =
           var target = rawTarget
           if target.endsWith(")"):
             target = target[0 .. ^2]
-          if target != "simdfony/execution.nim" and
-             target != "simdfony/bytes.nim" and
-             target != "simdfony/f32.nim":
+          if target != "simdfony/execution.nim" and target != "simdfony/bytes.nim" and
+              target != "simdfony/f32.nim":
             errLine("Unexpected root simdfony re-export: " & line)
             failed = true
 

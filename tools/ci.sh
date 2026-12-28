@@ -117,7 +117,7 @@ run_v2_gates_for() (
   # Both T6 runners invoke the shared --reject suite.
   tools/test.sh --profile "$p" --check-only || rc=$?
   tools/allocations.sh || rc=$?
-  for ex in examples/textScan.nim examples/textMasks.nim; do
+  for ex in examples/text_scan.nim examples/text_masks.nim; do
     for b in n c; do
       v2_artifact_paths "$b" amd64 native example-release "$(basename "$ex" .nim)"
       rm -rf "$V2_CACHE" "$V2_EXE"
@@ -125,7 +125,7 @@ run_v2_gates_for() (
         --nimcache:"$V2_CACHE" -o:"$V2_EXE" -r "$ex" || rc=$?
     done
   done
-  for tag in byteScans byteMasks compress_half f32; do
+  for tag in byte_scans byte_masks compress_half f32; do
     v2_artifact_paths c amd64 "$GCC" bench-smoke "$tag"
     rm -rf "$V2_CACHE" "$V2_EXE"
     if "$V2_NIMONY" c "${V2_PROFILE_DEFINES[@]}" -d:release "--cc:$GCC" "--path:$SIMDFONY_SRC" \

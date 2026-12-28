@@ -159,7 +159,20 @@ Compiler profile flags:
 
 ## Running V2 Tests, Quality Gates & Benchmarks
 
-All V2 tooling lives under `tools/` and accepts `SRC_DIR=src` (default):
+On Linux x86-64, install the pinned toolchain and linters once, then run
+the same [style and memory checks](docs/validation.md#lint) as CI.
+
+```sh
+tools/bootstrap.sh --profile NEXT
+tools/bootstrap_lint.sh
+tools/lint.sh
+```
+
+Use `tools/lint.sh --format` to apply formatting locally. The default check
+leaves source files untouched. Name modules in lowercase with underscores
+between words, for example `byte_types.nim`.
+
+The test and benchmark commands below use the `src/` tree by default.
 
 ```sh
 # Compiler profile & upstream regression checks (PIN + NEXT, isolated caches)

@@ -10,6 +10,7 @@ cp tools/{lint,paths,env,cases}.sh "$tmp/tools/"
 cp nimony{,.next}.rev "$tmp/"
 ln -s "$PWD/.tools" "$tmp/.tools"
 cd "$tmp"
+(cd tools && ./lint.sh --help) | grep -F 'Usage: tools/lint.sh' >/dev/null
 
 reject() {
   local rc=0

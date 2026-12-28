@@ -1,4 +1,3 @@
-## T0 compiler regression client (§3.3 / docs/nimony-x64-cmp.ru.md).
 ## Standalone (no Simdfony dependency): three read-only float32 openArray inputs
 ## written to a fourth openArray (`d[i] = a[i] * b[i] + c[i]`).
 ## On unmodified NEXT (c50870a1) with `nimony n -d:release` (baseline and V3),

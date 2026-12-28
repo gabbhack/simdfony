@@ -1,5 +1,4 @@
-## Standalone T3b example: single-pass JSON-style structural byte classification
-## and cross-chunk carry propagation using `simdfony/packs` and `simdfony/blocks` (§7.4).
+## Ignore JSON punctuation inside strings, even across a chunk boundary.
 import std/[assertions, syncio]
 import simdfony/[packs, blocks]
 
@@ -49,6 +48,6 @@ proc main() =
     sample.toOpenArray(split, sample.len - 1), split, streamedState, streamed
   )
   assert streamed == whole
-  echo "v2_text_masks ok: ", whole.len, " structural bytes"
+  echo whole.len, " structural bytes"
 
 main()

@@ -1,4 +1,4 @@
-## Byte slice scanning, search, counting, ASCII checks, and in-place filtering (§4.3, §7).
+## Byte slice scanning, search, counting, ASCII checks, and in-place filtering.
 ## Every read operation takes mandatory `first: int` and provides both `openArray[byte]`
 ## and `openArray[char]` overloads (zero allocations, zero whole-slice copies).
 import simdfony/execution

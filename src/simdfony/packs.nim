@@ -17,7 +17,7 @@ template checkedLanes(n: untyped): int {.untyped.} =
   n
 
 # Concrete module-bound wrappers over validation.nim: immune to hostile client
-# overloads and active even under -d:noAssertions (§5.1, §5.2).
+# overloads and active even under -d:noAssertions.
 func validFullRange(i, length, width: int): bool {.inline.} =
   isOk(checkRange(length, i, width))
 

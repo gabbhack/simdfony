@@ -1,4 +1,4 @@
-## T3b benchmark for byte classification and mask carry operations (§7.4, §10.3, §10.4).
+## Measure byte classification and mask state across blocks.
 ## Measures GB/s and ns/block for individual predicates (`inSet`, `inRange`, `prefixXor`,
 ## `oddRunFollowers`) and full JSON-style structural extraction across empty/sparse/dense
 ## patterns, long strings, offsets 0/1/7, and varying chunk sizes.

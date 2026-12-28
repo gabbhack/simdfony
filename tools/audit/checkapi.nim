@@ -1,4 +1,4 @@
-## V2 public API policy checker for `tools/api.sh` (replaces AWK policy script).
+## Check public API signatures and exports for `tools/api.sh`.
 ## Enforces:
 ## 1. Zero private re-exports (`simdfony/private/...`) from any public module.
 ## 2. Root `simdfony` re-exports ONLY `simdfony/{execution,bytes,f32}.nim`.

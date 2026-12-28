@@ -1,4 +1,3 @@
-## T0 compiler regression client (§3.1 / docs/nimony-arm64-vdup.ru.md).
 ## Standalone (no Simdfony dependency): fills var openArray[float32] of length 9
 ## with float32 literals and fused expression.
 ## On both PIN (e5cbbd77) and unmodified NEXT (c50870a1) with

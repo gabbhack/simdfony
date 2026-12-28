@@ -1,5 +1,5 @@
 import simdfony/loops
 simdLoop:
-  func invalid(xs: var openArray[float32]; k: float32) =
+  func invalid(xs: var openArray[float32], k: float32) =
     for i in 1 ..< xs.len:
       xs[i] = xs[i]

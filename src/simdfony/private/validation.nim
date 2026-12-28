@@ -37,12 +37,18 @@ func failInvalidIndex*() {.noinline, noreturn.} =
 
 func failCheck*(err: CheckError) {.inline.} =
   case err
-  of checkOk: discard
-  of checkLengthMismatch: failLengthMismatch()
-  of checkInvalidRange: failInvalidRange()
-  of checkScratchShort: failScratchShort()
-  of checkSpanOverlap: failSpanOverlap()
-  of checkInvalidIndex: failInvalidIndex()
+  of checkOk:
+    discard
+  of checkLengthMismatch:
+    failLengthMismatch()
+  of checkInvalidRange:
+    failInvalidRange()
+  of checkScratchShort:
+    failScratchShort()
+  of checkSpanOverlap:
+    failSpanOverlap()
+  of checkInvalidIndex:
+    failInvalidIndex()
 
 # --- Pure non-panicking validators ---
 
@@ -120,7 +126,9 @@ func checkDisjoint*[T](dst, src: openArray[T]): CheckError {.inline.} =
     return checkSpanOverlap
   checkOk
 
-func checkDisjointTyped*[A, B](dst: openArray[A]; src: openArray[B]): CheckError {.inline.} =
+func checkDisjointTyped*[A, B](
+    dst: openArray[A], src: openArray[B]
+): CheckError {.inline.} =
   ## Validates equal length first (`length-mismatch`), then requires strict byte-range
   ## disjointness across possibly different element types (`span-overlap`).
   ## Same start address with different element sizes (e.g. `float32` vs `uint16`) is `spanOverlap`.
@@ -144,12 +152,18 @@ func checkWithinRanges*(length, dst, src, count: int): CheckError {.inline.} =
   ## Checks both ranges first (`invalid-range`), then rejects partial overlap (`span-overlap`).
   ## Exact aliasing (`dst == src`) and `count == 0` (with valid offsets `<= length`) are permitted.
   let eDst = checkRange(length, dst, count)
-  if not isOk(eDst): return eDst
+  if not isOk(eDst):
+    return eDst
   let eSrc = checkRange(length, src, count)
-  if not isOk(eSrc): return eSrc
+  if not isOk(eSrc):
+    return eSrc
   if system.`==`(count, 0) or system.`==`(dst, src):
     return checkOk
-  let dist = if system.`<`(dst, src): src - dst else: dst - src
+  let dist =
+    if system.`<`(dst, src):
+      src - dst
+    else:
+      dst - src
   if system.`<`(dist, count):
     return checkSpanOverlap
   checkOk
@@ -193,7 +207,7 @@ func requireDisjointOrIdentical*[T](dst, src: openArray[T]) {.inline.} =
 func requireDisjoint*[T](dst, src: openArray[T]) {.inline.} =
   requireOk(checkDisjoint(dst, src))
 
-func requireDisjointTyped*[A, B](dst: openArray[A]; src: openArray[B]) {.inline.} =
+func requireDisjointTyped*[A, B](dst: openArray[A], src: openArray[B]) {.inline.} =
   requireOk(checkDisjointTyped(dst, src))
 
 func requireScratch*[T](data, scratch: openArray[T]) {.inline.} =

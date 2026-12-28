@@ -5,19 +5,25 @@
 import std/[cmdline, syncio, strutils]
 
 func isHexStr(s: string): bool =
-  if s.len == 0: return false
+  if s.len == 0:
+    return false
   for c in s:
-    if c notin {'0'..'9', 'a'..'f', 'A'..'F'}: return false
+    if c notin {'0' .. '9', 'a' .. 'f', 'A' .. 'F'}:
+      return false
   true
 
 func parseFuncHeader(line: string): string =
   let sp = line.find(' ')
-  if sp <= 0 or not isHexStr(line[0 ..< sp]): return ""
+  if sp <= 0 or not isHexStr(line[0 ..< sp]):
+    return ""
   var i = sp
-  while i < line.len and (line[i] == ' ' or line[i] == '\t'): inc i
-  if i >= line.len or line[i] != '<': return ""
+  while i < line.len and (line[i] == ' ' or line[i] == '\t'):
+    inc i
+  if i >= line.len or line[i] != '<':
+    return ""
   let closeIdx = line.find(">:", i + 1)
-  if closeIdx <= i + 1: return ""
+  if closeIdx <= i + 1:
+    return ""
   line[i + 1 ..< closeIdx]
 
 func matchesFunc(name, target: string): bool =
@@ -51,16 +57,21 @@ proc checkVbmi2Ge(asmPath: string) =
       else:
         inFn = false
       continue
-    if not inFn: continue
+    if not inFn:
+      continue
     let toks = line.strip().splitWhitespace()
-    if toks.len < 3: continue
+    if toks.len < 3:
+      continue
     let mnem = toks[1]
     let ops = toks[2]
-    if "zmm" notin ops: continue
+    if "zmm" notin ops:
+      continue
     if mnem == "vpcmpnltub" or mnem == "vpcmpleub":
       geOk = true
-    elif mnem == "vpcmpub" and (ops.endsWith(",5") or ops.endsWith(",0x5") or
-                                ops.endsWith(",2") or ops.endsWith(",0x2")):
+    elif mnem == "vpcmpub" and (
+      ops.endsWith(",5") or ops.endsWith(",0x5") or ops.endsWith(",2") or
+      ops.endsWith(",0x2")
+    ):
       geOk = true
     elif mnem == "vpcmpnleub" or mnem == "vpcmpltub":
       gtBad = true
@@ -100,20 +111,29 @@ proc checkAvx2DotLoop(asmPath: string) =
       else:
         inFn = false
       continue
-    if not inFn: continue
+    if not inFn:
+      continue
     let toks = line.strip().splitWhitespace()
-    if toks.len < 2: continue
+    if toks.len < 2:
+      continue
     if toks[0].endsWith(":"):
       let a = toks[0][0 .. ^2]
       if isHexStr(a):
         addrKeys.add a
         addrLines.add lineNo
     let mnem = toks[1]
-    let ops = if toks.len >= 3: toks[2] else: ""
+    let ops =
+      if toks.len >= 3:
+        toks[2]
+      else:
+        ""
     if "ymm" in ops:
-      if mnem == "vmulps": mulLine = lineNo
-      elif mnem == "vaddps": addLine = lineNo
-      elif mnem.startsWith("vfmadd") and mnem.endsWith("ps"): fusedLine = lineNo
+      if mnem == "vmulps":
+        mulLine = lineNo
+      elif mnem == "vaddps":
+        addLine = lineNo
+      elif mnem.startsWith("vfmadd") and mnem.endsWith("ps"):
+        fusedLine = lineNo
     if mnem.len >= 2 and mnem[0] == 'j' and toks.len >= 3:
       let targetAddr = toks[2]
       for i in 0 ..< addrKeys.len:
@@ -136,8 +156,10 @@ proc main() =
     errLine("usage: checkmut <vbmi2-ge|avx2-dot-loop> <objdump.s>")
     quit(2)
   case paramStr(1)
-  of "vbmi2-ge": checkVbmi2Ge(paramStr(2))
-  of "avx2-dot-loop": checkAvx2DotLoop(paramStr(2))
+  of "vbmi2-ge":
+    checkVbmi2Ge(paramStr(2))
+  of "avx2-dot-loop":
+    checkAvx2DotLoop(paramStr(2))
   else:
     errLine("unknown checkmut mode: " & paramStr(1))
     quit(2)

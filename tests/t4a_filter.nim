@@ -16,36 +16,66 @@ import simdfony/[execution, byte_types, bytes]
 
 when defined(simdfonyFilterModel):
   {.compile: "filter_elf/model_state.c".}
-  proc modelSetVbmi2(v: cint) {.importc: "sf_model_set_vbmi2", header: "${path}/filter_elf/model.h".}
-  proc modelGetVbmi2(): cint {.importc: "sf_model_get_vbmi2", header: "${path}/filter_elf/model.h".}
+  proc modelSetVbmi2(
+    v: cint
+  ) {.importc: "sf_model_set_vbmi2", header: "${path}/filter_elf/model.h".}
+
+  proc modelGetVbmi2(): cint {.
+    importc: "sf_model_get_vbmi2", header: "${path}/filter_elf/model.h"
+  .}
+
   proc modelReset() {.importc: "sf_model_reset", header: "${path}/filter_elf/model.h".}
-  proc modelQueries(): cint {.importc: "sf_model_get_queries", header: "${path}/filter_elf/model.h".}
-  proc modelHwCalls(): cint {.importc: "sf_model_get_hw_calls", header: "${path}/filter_elf/model.h".}
-  proc modelBlocks(): cint {.importc: "sf_model_get_blocks", header: "${path}/filter_elf/model.h".}
-  proc modelLastOp(): cint {.importc: "sf_model_get_last_op", header: "${path}/filter_elf/model.h".}
+  proc modelQueries(): cint {.
+    importc: "sf_model_get_queries", header: "${path}/filter_elf/model.h"
+  .}
 
-proc must(cond: bool; msg: string) =
-  if not cond: failedAssertImpl(msg)
+  proc modelHwCalls(): cint {.
+    importc: "sf_model_get_hw_calls", header: "${path}/filter_elf/model.h"
+  .}
 
-func oracleKeep(op: ByteCmp; value, key: byte): bool {.noinline.} =
+  proc modelBlocks(): cint {.
+    importc: "sf_model_get_blocks", header: "${path}/filter_elf/model.h"
+  .}
+
+  proc modelLastOp(): cint {.
+    importc: "sf_model_get_last_op", header: "${path}/filter_elf/model.h"
+  .}
+
+proc must(cond: bool, msg: string) =
+  if not cond:
+    failedAssertImpl(msg)
+
+func oracleKeep(op: ByteCmp, value, key: byte): bool {.noinline.} =
   case op
-  of byteEq: value == key
-  of byteNe: value != key
-  of byteLt: value < key
-  of byteLe: value <= key
-  of byteGt: value > key
-  of byteGe: value >= key
+  of byteEq:
+    value == key
+  of byteNe:
+    value != key
+  of byteLt:
+    value < key
+  of byteLe:
+    value <= key
+  of byteGt:
+    value > key
+  of byteGe:
+    value >= key
 
-proc runKeep(op: ByteCmp; exec: Execution; xs: var openArray[byte]; key: byte): int =
+proc runKeep(op: ByteCmp, exec: Execution, xs: var openArray[byte], key: byte): int =
   case op
-  of byteEq: keepBytesWith[byteEq](exec, xs, key)
-  of byteNe: keepBytesWith[byteNe](exec, xs, key)
-  of byteLt: keepBytesWith[byteLt](exec, xs, key)
-  of byteLe: keepBytesWith[byteLe](exec, xs, key)
-  of byteGt: keepBytesWith[byteGt](exec, xs, key)
-  of byteGe: keepBytesWith[byteGe](exec, xs, key)
+  of byteEq:
+    keepBytesWith[byteEq](exec, xs, key)
+  of byteNe:
+    keepBytesWith[byteNe](exec, xs, key)
+  of byteLt:
+    keepBytesWith[byteLt](exec, xs, key)
+  of byteLe:
+    keepBytesWith[byteLe](exec, xs, key)
+  of byteGt:
+    keepBytesWith[byteGt](exec, xs, key)
+  of byteGe:
+    keepBytesWith[byteGe](exec, xs, key)
 
-proc verifyCase(input: openArray[byte]; offset: int; key: byte; exec: Execution) =
+proc verifyCase(input: openArray[byte], offset: int, key: byte, exec: Execution) =
   var storage = default(array[642, byte])
   for op in low(ByteCmp) .. high(ByteCmp):
     storage[offset - 1] = 0xA5'u8
@@ -103,10 +133,14 @@ proc testAll65536Pairs() =
 proc testMaskPatternsAndTails() =
   var buf = default(array[260, byte])
   # Block 0: all 0 (all-dropped / all-kept), Block 1: all 255, Block 2: alternating, Block 3: single-hit + shifts
-  for i in 0 ..< 64: buf[i] = 0'u8
-  for i in 64 ..< 128: buf[i] = 255'u8
-  for i in 128 ..< 192: buf[i] = if (i and 1) == 0: 100'u8 else: 200'u8
-  for i in 192 ..< 260: buf[i] = byte((i * 19 + 5) and 255)
+  for i in 0 ..< 64:
+    buf[i] = 0'u8
+  for i in 64 ..< 128:
+    buf[i] = 255'u8
+  for i in 128 ..< 192:
+    buf[i] = if (i and 1) == 0: 100'u8 else: 200'u8
+  for i in 192 ..< 260:
+    buf[i] = byte((i * 19 + 5) and 255)
 
   for n in 0 .. 257:
     for k in [0'u8, 1'u8, 100'u8, 127'u8, 128'u8, 200'u8, 254'u8, 255'u8]:
@@ -115,7 +149,8 @@ proc testMaskPatternsAndTails() =
   # Single-lane hits at every position 0..63 in first and second block (transition after shift)
   var single = default(array[135, byte])
   for pos in 0 ..< 64:
-    for i in 0 ..< single.len: single[i] = 10'u8
+    for i in 0 ..< single.len:
+      single[i] = 10'u8
     single[pos] = 200'u8
     single[64 + pos] = 200'u8
     verifyCase(single, 1, 200'u8, autoSelect)
@@ -125,17 +160,25 @@ proc testMaskPatternsAndTails() =
     verifyCase(single, 1, 200'u8, reference)
 
 proc testHostileOverloads() =
-  func len(x: openArray[byte]): int = 9999
-  func `<`(a, b: byte): bool = false
-  func `<=`(a, b: byte): bool = false
-  func `==`(a, b: byte): bool = false
+  func len(x: openArray[byte]): int =
+    9999
+  func `<`(a, b: byte): bool =
+    false
+  func `<=`(a, b: byte): bool =
+    false
+  func `==`(a, b: byte): bool =
+    false
   for exec in [autoSelect, reference]:
     var data = default(array[130, byte])
-    for i in 0 ..< 130: data[i] = byte(i)
+    for i in 0 ..< 130:
+      data[i] = byte(i)
     let n = keepBytesWith[byteGe](exec, data, 100'u8)
     must(n == 30, "hostile overloads broke keepBytesWith")
     for i in 0 ..< 30:
-      must(system.`==`(data[i], byte(100 + i)), "hostile overloads corrupted filtered bytes")
+      must(
+        system.`==`(data[i], byte(100 + i)),
+        "hostile overloads corrupted filtered bytes",
+      )
 
 testAll65536Pairs()
 testMaskPatternsAndTails()

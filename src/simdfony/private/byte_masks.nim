@@ -4,8 +4,9 @@
 import simdfony/packs
 from simdfony/private/lanes import laneIndices
 
-func inSetMask*[N: static[int]; K: static[int]](v: Pack[N, byte];
-    keys: array[K, byte]): Mask[N] {.inline.} =
+func inSetMask*[N: static[int], K: static[int]](
+    v: Pack[N, byte], keys: array[K, byte]
+): Mask[N] {.inline.} =
   when K < 1 or K > 8:
     {.error: "Simdfony byte set requires 1..8 keys".}
   else:
@@ -13,12 +14,13 @@ func inSetMask*[N: static[int]; K: static[int]](v: Pack[N, byte];
     for j in laneIndices(1, K):
       result = result or v.eq(Pack[N, byte].splat(keys[j]))
 
-func inRangeMask*[N: static[int]](v: Pack[N, byte]; lo, hi: byte): Mask[N] {.inline.} =
+func inRangeMask*[N: static[int]](v: Pack[N, byte], lo, hi: byte): Mask[N] {.inline.} =
   ## Caller must validate `lo <= hi` before calling.
   v.ge(Pack[N, byte].splat(lo)) and v.le(Pack[N, byte].splat(hi))
 
-func prefixXorBits*[N: static[int]](hits, domain: uint64;
-    carryIn: bool): tuple[bits: uint64, carryOut: bool] {.inline.} =
+func prefixXorBits*[N: static[int]](
+    hits, domain: uint64, carryIn: bool
+): tuple[bits: uint64, carryOut: bool] {.inline.} =
   ## `domain` MUST be a holeless prefix `firstN(k)` with `hits subseteq domain`.
   ## Empty domain (k == 0) returns (0, carryIn).
   if domain == 0'u64:
@@ -26,20 +28,27 @@ func prefixXorBits*[N: static[int]](hits, domain: uint64;
   var p = hits
   if carryIn:
     p = p xor 1'u64
-  when N > 1:  p = p xor (p shl 1)
-  when N > 2:  p = p xor (p shl 2)
-  when N > 4:  p = p xor (p shl 4)
-  when N > 8:  p = p xor (p shl 8)
-  when N > 16: p = p xor (p shl 16)
-  when N > 32: p = p xor (p shl 32)
+  when N > 1:
+    p = p xor (p shl 1)
+  when N > 2:
+    p = p xor (p shl 2)
+  when N > 4:
+    p = p xor (p shl 4)
+  when N > 8:
+    p = p xor (p shl 8)
+  when N > 16:
+    p = p xor (p shl 16)
+  when N > 32:
+    p = p xor (p shl 32)
   let outBits = p and domain
   # For any non-empty holeless prefix domain = (1 << k) - 1 (1 <= k <= 64),
   # `domain xor (domain shr 1)` is exactly bit `k - 1` without shifting by 64.
   let topBit = domain xor (domain shr 1)
   (bits: outBits, carryOut: (outBits and topBit) != 0'u64)
 
-func oddRunFollowersBits*[N: static[int]](hits, domain: uint64;
-    carryIn: bool): tuple[bits: uint64, carryOut: bool] {.inline.} =
+func oddRunFollowersBits*[N: static[int]](
+    hits, domain: uint64, carryIn: bool
+): tuple[bits: uint64, carryOut: bool] {.inline.} =
   ## Marks only the first 0-bit immediately following an odd-length run of 1s.
   ## `domain` MUST be a holeless prefix `firstN(k)` with `hits subseteq domain`.
   ## Empty domain (k == 0) returns (0, carryIn).

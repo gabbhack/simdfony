@@ -7,8 +7,9 @@ when not defined(riscv64):
   import support/child_checks
 import simdfony/packs
 
-proc must(cond: bool; msg: string) =
-  if not cond: failedAssertImpl(msg)
+proc must(cond: bool, msg: string) =
+  if not cond:
+    failedAssertImpl(msg)
 
 func f32Bits(x: float32): uint32 =
   U32x4.reinterpret(F32x4.splat(x))[0]
@@ -27,7 +28,8 @@ proc checkWidth[N: static[int]]() =
   must(V.lanes == N, "lanes mismatch")
   let z = default(V)
   must(z.len == N, "pack len mismatch")
-  for i in 0 ..< N: must(z[i] == 0'u8, "default must be zero")
+  for i in 0 ..< N:
+    must(z[i] == 0'u8, "default must be zero")
 
   let full = V.firstN(N)
   let over = V.firstN(N + 17)
@@ -38,7 +40,10 @@ proc checkWidth[N: static[int]]() =
   must(full.firstTrue == 0 and full.lastTrue == N - 1, "full mask bounds")
   must(over.toBitMask == full.toBitMask, "firstN clamps above N")
   must(empty.none and not empty.any and not empty.all, "empty mask flags")
-  must(empty.firstTrue == -1 and empty.lastTrue == -1 and empty.countTrue == 0, "empty mask ops")
+  must(
+    empty.firstTrue == -1 and empty.lastTrue == -1 and empty.countTrue == 0,
+    "empty mask ops",
+  )
   must(neg.none and neg.toBitMask == 0'u64, "negative firstN")
   must((not empty).toBitMask == full.toBitMask, "not empty == full")
   must((not full).toBitMask == 0'u64, "not full == 0")
@@ -61,20 +66,26 @@ proc checkWidth[N: static[int]]() =
 
   # Load/store/loadPart/storePart across widths
   var buf = default(array[N + 7, byte])
-  for i in 0 ..< buf.len: buf[i] = byte((i * 7 + 3) and 255)
+  for i in 0 ..< buf.len:
+    buf[i] = byte((i * 7 + 3) and 255)
   let loaded = V.load(buf, 2)
-  for i in 0 ..< N: must(loaded[i] == buf[2 + i], "load value")
+  for i in 0 ..< N:
+    must(loaded[i] == buf[2 + i], "load value")
   var dst = default(array[N + 7, byte])
-  for i in 0 ..< dst.len: dst[i] = 0xAA'u8
+  for i in 0 ..< dst.len:
+    dst[i] = 0xAA'u8
   dst.store(3, loaded)
   for i in 0 ..< dst.len:
-    if i >= 3 and i < 3 + N: must(dst[i] == buf[2 + i - 3], "store value")
-    else: must(dst[i] == 0xAA'u8, "store touched guard")
+    if i >= 3 and i < 3 + N:
+      must(dst[i] == buf[2 + i - 3], "store value")
+    else:
+      must(dst[i] == 0xAA'u8, "store touched guard")
 
   # loadPart at end returns zeros and count 0
   let (endV, endN) = V.loadPart(buf, buf.len)
   must(endN == 0, "loadPart at len count")
-  for i in 0 ..< N: must(endV[i] == 0'u8, "loadPart at len zeros")
+  for i in 0 ..< N:
+    must(endV[i] == 0'u8, "loadPart at len zeros")
 
   # storePart n=0 at i=len succeeds and touches nothing
   dst.storePart(dst.len, V.splat(0x55'u8), 0)
@@ -122,8 +133,13 @@ proc testIntegerContracts() =
   must((u8v shl 0)[0] == 0x81'u8 and (u8v shl 8)[0] == 0x81'u8, "u8 shl mod 8")
   must((u8v shr 0)[0] == 0x81'u8 and (u8v shr 8)[0] == 0x81'u8, "u8 shr mod 8")
   must((u8v shr 1)[0] == 0x40'u8 and (u8v shr 7)[0] == 1'u8, "u8 logical shr")
-  must(rotateLeft(u8v, 1)[0] == 0x03'u8 and rotateRight(u8v, 1)[0] == 0xC0'u8, "u8 rotate")
-  must(rotateLeft(u8v, 9)[0] == 0x03'u8 and rotateRight(u8v, 9)[0] == 0xC0'u8, "u8 rotate mod")
+  must(
+    rotateLeft(u8v, 1)[0] == 0x03'u8 and rotateRight(u8v, 1)[0] == 0xC0'u8, "u8 rotate"
+  )
+  must(
+    rotateLeft(u8v, 9)[0] == 0x03'u8 and rotateRight(u8v, 9)[0] == 0xC0'u8,
+    "u8 rotate mod",
+  )
 
   let i8neg = I8x16.splat(-8'i8)
   must((i8neg shr 1)[0] == -4'i8 and (i8neg shr 7)[0] == -1'i8, "i8 arithmetic shr")
@@ -131,11 +147,19 @@ proc testIntegerContracts() =
 
   let u64v = U64x2.splat(0x8000000000000001'u64)
   must((u64v shl 64)[0] == u64v[0] and (u64v shr 64)[0] == u64v[0], "u64 shift mod 64")
-  must((u64v shr 63)[0] == 1'u64 and (u64v shl 63)[0] == 0x8000000000000000'u64, "u64 shift 63")
-  must(rotateLeft(u64v, 1)[0] == 3'u64 and rotateRight(u64v, 1)[0] == 0xC000000000000000'u64, "u64 rotate")
+  must(
+    (u64v shr 63)[0] == 1'u64 and (u64v shl 63)[0] == 0x8000000000000000'u64,
+    "u64 shift 63",
+  )
+  must(
+    rotateLeft(u64v, 1)[0] == 3'u64 and rotateRight(u64v, 1)[0] == 0xC000000000000000'u64,
+    "u64 rotate",
+  )
 
   let i64neg = I64x2.splat(-4'i64)
-  must((i64neg shr 1)[0] == -2'i64 and (i64neg shr 63)[0] == -1'i64, "i64 arithmetic shr")
+  must(
+    (i64neg shr 1)[0] == -2'i64 and (i64neg shr 63)[0] == -1'i64, "i64 arithmetic shr"
+  )
 
   # reduceAddAs & narrowSat & widen/narrow/convert
   let maxBytes = U8x64.splat(255'u8)
@@ -145,9 +169,16 @@ proc testIntegerContracts() =
 
   let wideVals = load(I32x4, [-1000'i32, -1'i32, 200'i32, 1000'i32], 0)
   let satU8 = Pack[4, uint8].narrowSat(wideVals)
-  must(satU8[0] == 0'u8 and satU8[1] == 0'u8 and satU8[2] == 200'u8 and satU8[3] == 255'u8, "i32->u8 narrowSat")
+  must(
+    satU8[0] == 0'u8 and satU8[1] == 0'u8 and satU8[2] == 200'u8 and satU8[3] == 255'u8,
+    "i32->u8 narrowSat",
+  )
   let satI8 = Pack[4, int8].narrowSat(wideVals)
-  must(satI8[0] == -128'i8 and satI8[1] == -1'i8 and satI8[2] == 127'i8 and satI8[3] == 127'i8, "i32->i8 narrowSat")
+  must(
+    satI8[0] == -128'i8 and satI8[1] == -1'i8 and satI8[2] == 127'i8 and
+      satI8[3] == 127'i8,
+    "i32->i8 narrowSat",
+  )
 
   # float -> uint64 above 2^63 (native amd64 workaround check!)
   let bigF64 = load(F64x2, [9223372036854775808.0'f64, 18446744073709549568.0'f64], 0)
@@ -166,8 +197,14 @@ proc testFloatContracts() =
   let rhs = load(F32x4, [posZero, negZero, 1.0'f32, qnan2], 0)
   let mn = min(lhs, rhs)
   let mx = max(lhs, rhs)
-  must(f32Bits(mn[0]) == 0x80000000'u32 and f32Bits(mn[1]) == 0'u32, "min keeps left on ±0")
-  must(f32Bits(mx[0]) == 0x80000000'u32 and f32Bits(mx[1]) == 0'u32, "max keeps left on ±0")
+  must(
+    f32Bits(mn[0]) == 0x80000000'u32 and f32Bits(mn[1]) == 0'u32,
+    "min keeps left on ±0",
+  )
+  must(
+    f32Bits(mx[0]) == 0x80000000'u32 and f32Bits(mx[1]) == 0'u32,
+    "max keeps left on ±0",
+  )
   must(f32Bits(mn[2]) == 0x7fc00123'u32 and mn[3] == 2.0'f32, "min keeps left on NaN")
   must(f32Bits(mx[2]) == 0x7fc00123'u32 and mx[3] == 2.0'f32, "max keeps left on NaN")
 
@@ -175,7 +212,11 @@ proc testFloatContracts() =
   let eqMask = lhs.eq(lhs)
   must(eqMask[0] and eqMask[1] and not eqMask[2] and eqMask[3], "NaN != NaN")
   must(lhs.ne(lhs)[2], "NaN ne NaN is true")
-  must(not lhs.lt(rhs)[2] and not lhs.le(rhs)[2] and not lhs.gt(rhs)[2] and not lhs.ge(rhs)[2], "NaN ordered false")
+  must(
+    not lhs.lt(rhs)[2] and not lhs.le(rhs)[2] and not lhs.gt(rhs)[2] and
+      not lhs.ge(rhs)[2],
+    "NaN ordered false",
+  )
 
   # reduceAddOrdered preserves lone -0.0
   let loneNeg = Pack[1, float32].splat(negZero)
@@ -184,12 +225,26 @@ proc testFloatContracts() =
   # round is half-away-from-zero, floor, ceil preserve signed zero
   let rIn = load(F32x4, [-2.5'f32, -0.5'f32, 0.5'f32, 2.5'f32], 0)
   let rOut = round(rIn)
-  must(rOut[0] == -3.0'f32 and rOut[1] == -1.0'f32 and rOut[2] == 1.0'f32 and rOut[3] == 3.0'f32, "round half away")
+  must(
+    rOut[0] == -3.0'f32 and rOut[1] == -1.0'f32 and rOut[2] == 1.0'f32 and
+      rOut[3] == 3.0'f32,
+    "round half away",
+  )
   let fOut = floor(rIn)
-  must(fOut[0] == -3.0'f32 and fOut[1] == -1.0'f32 and fOut[2] == 0.0'f32 and fOut[3] == 2.0'f32, "floor")
+  must(
+    fOut[0] == -3.0'f32 and fOut[1] == -1.0'f32 and fOut[2] == 0.0'f32 and
+      fOut[3] == 2.0'f32,
+    "floor",
+  )
   let cOut = ceil(rIn)
-  must(cOut[0] == -2.0'f32 and cOut[1] == 0.0'f32 and cOut[2] == 1.0'f32 and cOut[3] == 3.0'f32, "ceil")
-  must(f32Bits(ceil(F32x4.splat(-0.25'f32))[0]) == 0x80000000'u32, "ceil(-0.25) == -0.0")
+  must(
+    cOut[0] == -2.0'f32 and cOut[1] == 0.0'f32 and cOut[2] == 1.0'f32 and
+      cOut[3] == 3.0'f32,
+    "ceil",
+  )
+  must(
+    f32Bits(ceil(F32x4.splat(-0.25'f32))[0]) == 0x80000000'u32, "ceil(-0.25) == -0.0"
+  )
 
   # mulAddSeparate strictly performs two roundings (no FMA fusion)
   let a = F32x4.splat(1.0'f32 + 1.0'f32 / 8192.0'f32)
@@ -199,7 +254,10 @@ proc testFloatContracts() =
 
   # float64 rounding + NaN payload preservation
   let dNan = fromF64Bits(0x7ff8000000001234'u64)
-  must(f64Bits(min(F64x2.splat(dNan), F64x2.splat(1.0'f64))[0]) == 0x7ff8000000001234'u64, "f64 NaN payload")
+  must(
+    f64Bits(min(F64x2.splat(dNan), F64x2.splat(1.0'f64))[0]) == 0x7ff8000000001234'u64,
+    "f64 NaN payload",
+  )
   let dIn = load(F64x2, [-1.5'f64, 1.5'f64], 0)
   must(round(dIn)[0] == -2.0'f64 and round(dIn)[1] == 2.0'f64, "f64 round half away")
 
@@ -219,10 +277,13 @@ proc testReorderAndCompaction() =
     must(ev[i] == uint16(i + 1) and od[i] == uint16((i + 1) * 10), "loadInterleaved")
   var roundTrip = default(array[16, uint16])
   roundTrip.storeInterleaved(0, ev, od)
-  for i in 0 ..< 16: must(roundTrip[i] == pairs[i], "storeInterleaved")
+  for i in 0 ..< 16:
+    must(roundTrip[i] == pairs[i], "storeInterleaved")
 
   # compress & expand across 16, 32, 48, 64
-  proc checkCompress[N: static[int]; T: SomeUnsignedInt](V: typedesc[Pack[N, T]]; bits: uint64) =
+  proc checkCompress[N: static[int], T: SomeUnsignedInt](
+      V: typedesc[Pack[N, T]], bits: uint64
+  ) =
     let input = V.iota + V.splat(T(1))
     let m = V.fromBitMask(bits)
     let packed = input.compress(m)
@@ -237,7 +298,10 @@ proc testReorderAndCompaction() =
     let expanded = packed.expand(m)
     let expected = masked(m, input)
     for i in 0 ..< N:
-      must(uint64(expanded[i]) == uint64(expected[i]), "expand(compress(v, m), m) == masked(m, v)")
+      must(
+        uint64(expanded[i]) == uint64(expected[i]),
+        "expand(compress(v, m), m) == masked(m, v)",
+      )
 
   for i in 0 .. 65535:
     checkCompress(U8x16, uint64(i))
@@ -266,7 +330,10 @@ proc testReorderAndCompaction() =
 proc testGatherScatterAndTry() =
   let xs = [4'i32, 7, 9]
   let g = I32x4.tryGather(xs, [2, 0, 2, 1])
-  must(g.isSome and g.get[0] == 9 and g.get[1] == 4 and g.get[2] == 9 and g.get[3] == 7, "tryGather ok")
+  must(
+    g.isSome and g.get[0] == 9 and g.get[1] == 4 and g.get[2] == 9 and g.get[3] == 7,
+    "tryGather ok",
+  )
   for bad in [low(int), -1, 3, high(int)]:
     must(I32x4.tryGather(xs, [2, 0, 2, bad]).isNone, "tryGather bad index")
   must(I32x4.tryGather(xs.toOpenArray(0, -1), [0, 0, 0, 0]).isNone, "tryGather empty")
@@ -283,27 +350,38 @@ proc testGatherScatterAndTry() =
   must(gp[0] == 9 and gp[1] == 8 - 1 and gp[2] == 4 and gp[3] == 9, "gather(plan)")
   must(xs.toOpenArray(0, 1).tryGather(plan).isNone, "plan rejected on shorter span")
   let defPlan = default(GatherPlan[3])
-  must(xs.tryGather(defPlan).isSome and xs.tryGather(defPlan).get[2] == 4, "default plan nonempty")
+  must(
+    xs.tryGather(defPlan).isSome and xs.tryGather(defPlan).get[2] == 4,
+    "default plan nonempty",
+  )
   must(xs.toOpenArray(0, -1).tryGather(defPlan).isNone, "default plan empty")
 
   # tryScatter: no write on bad index, duplicate last-writer-wins, aliased indices snapshot
   var buf = [9'i32, 8, 7, 6]
   for bad in [low(int), -1, 4, high(int)]:
     must(not buf.tryScatter([1, 2, 0, bad], I32x4.iota), "tryScatter reject")
-    must(buf[0] == 9 and buf[1] == 8 and buf[2] == 7 and buf[3] == 6, "tryScatter no write")
-  must(not buf.toOpenArray(0, -1).tryScatter([0, 0, 0, 0], I32x4.iota), "tryScatter empty")
+    must(
+      buf[0] == 9 and buf[1] == 8 and buf[2] == 7 and buf[3] == 6, "tryScatter no write"
+    )
+  must(
+    not buf.toOpenArray(0, -1).tryScatter([0, 0, 0, 0], I32x4.iota), "tryScatter empty"
+  )
   must(buf.tryScatter([0, 0, 1, 1], I32x4.iota), "tryScatter dup")
   must(buf[0] == 1 and buf[1] == 3, "tryScatter last lane wins")
   when sizeof(int) == 8:
     var aliased = [1, 2, 3, 0]
     must(aliased.tryScatter(aliased, I64x4.iota), "tryScatter aliased")
-    must(aliased[0] == 3 and aliased[1] == 0 and aliased[2] == 1 and aliased[3] == 2, "aliased snapshot")
+    must(
+      aliased[0] == 3 and aliased[1] == 0 and aliased[2] == 1 and aliased[3] == 2,
+      "aliased snapshot",
+    )
 
   # tryLoad / tryStore across boundary indices and short slices
   var data = default(array[20, byte])
   for n in 0 .. 20:
     for i in [low(int), -1, 0, n - 16, n - 15, n, high(int)]:
-      for j in 0 ..< data.len: data[j] = byte(100 + j)
+      for j in 0 ..< data.len:
+        data[j] = byte(100 + j)
       let ok = i >= 0 and i <= n - 16
       let r = U8x16.tryLoad(data.toOpenArray(0, n - 1), i)
       must(r.isSome == ok, "tryLoad ok flag")
@@ -315,10 +393,11 @@ proc testGatherScatterAndTry() =
         else:
           must(data[j] == byte(100 + j), "tryStore untouched guard")
 
-proc runChild(mode: string; dyn: int) =
+proc runChild(mode: string, dyn: int) =
   var small = default(array[15, byte])
   var buf = default(array[16, byte])
-  for i in 0 ..< buf.len: buf[i] = byte(10 + i)
+  for i in 0 ..< buf.len:
+    buf[i] = byte(10 + i)
   var i32s = [10'i32, 20, 30, 40]
   case mode
   of "ok":
@@ -405,38 +484,42 @@ proc runChild(mode: string; dyn: int) =
 
 proc main() =
   when not defined(riscv64):
-    if runChildIfRequested(runChild): return
+    if runChildIfRequested(runChild):
+      return
   testWidthsAndMasks()
   testIntegerContracts()
   testFloatContracts()
   testReorderAndCompaction()
   testGatherScatterAndTry()
   when not defined(riscv64):
-    checkChildFailures([
-      ("load-short", "Simdfony: invalid-range"),
-      ("load-neg", "Simdfony: invalid-range"),
-      ("load-oob", "Simdfony: invalid-range"),
-      ("load-high", "Simdfony: invalid-range"),
-      ("store-short", "Simdfony: invalid-range"),
-      ("store-oob", "Simdfony: invalid-range"),
-      ("load-interleaved-oob", "Simdfony: invalid-range"),
-      ("store-interleaved-oob", "Simdfony: invalid-range"),
-      ("load-part-neg", "Simdfony: invalid-range"),
-      ("load-part-oob", "Simdfony: invalid-range"),
-      ("store-part-n-neg", "Simdfony: invalid-range"),
-      ("store-part-n-over", "Simdfony: invalid-range"),
-      ("store-part-oob", "Simdfony: invalid-range"),
-      ("store-part-zero-oob", "Simdfony: invalid-range"),
-      ("gather-neg", "Simdfony: invalid-index"),
-      ("gather-oob", "Simdfony: invalid-index"),
-      ("gather-plan-short", "Simdfony: invalid-index"),
-      ("gather-plan-default-empty", "Simdfony: invalid-index"),
-      ("scatter-last-bad", "Simdfony: invalid-index"),
-      ("pack-idx-neg", "Simdfony: invalid-index"),
-      ("pack-idx-n", "Simdfony: invalid-index"),
-      ("mask-idx-neg", "Simdfony: invalid-index"),
-      ("mask-idx-n", "Simdfony: invalid-index")
-    ], "OK:10")
+    checkChildFailures(
+      [
+        ("load-short", "Simdfony: invalid-range"),
+        ("load-neg", "Simdfony: invalid-range"),
+        ("load-oob", "Simdfony: invalid-range"),
+        ("load-high", "Simdfony: invalid-range"),
+        ("store-short", "Simdfony: invalid-range"),
+        ("store-oob", "Simdfony: invalid-range"),
+        ("load-interleaved-oob", "Simdfony: invalid-range"),
+        ("store-interleaved-oob", "Simdfony: invalid-range"),
+        ("load-part-neg", "Simdfony: invalid-range"),
+        ("load-part-oob", "Simdfony: invalid-range"),
+        ("store-part-n-neg", "Simdfony: invalid-range"),
+        ("store-part-n-over", "Simdfony: invalid-range"),
+        ("store-part-oob", "Simdfony: invalid-range"),
+        ("store-part-zero-oob", "Simdfony: invalid-range"),
+        ("gather-neg", "Simdfony: invalid-index"),
+        ("gather-oob", "Simdfony: invalid-index"),
+        ("gather-plan-short", "Simdfony: invalid-index"),
+        ("gather-plan-default-empty", "Simdfony: invalid-index"),
+        ("scatter-last-bad", "Simdfony: invalid-index"),
+        ("pack-idx-neg", "Simdfony: invalid-index"),
+        ("pack-idx-n", "Simdfony: invalid-index"),
+        ("mask-idx-neg", "Simdfony: invalid-index"),
+        ("mask-idx-n", "Simdfony: invalid-index"),
+      ],
+      "OK:10",
+    )
   echo "t5_packs ok (widths, int/float contracts, compress/expand, gather/scatter)"
 
 main()

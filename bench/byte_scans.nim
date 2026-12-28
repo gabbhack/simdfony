@@ -13,60 +13,73 @@ func nextRng(s: var uint64): uint64 {.inline.} =
   s = s * 6364136223846793005'u64 + 1442695040888963407'u64
   s
 
-func plainScanUntil(x: openArray[byte]; first: int; a, b, below: byte): ByteRun {.noinline.} =
+func plainScanUntil(
+    x: openArray[byte], first: int, a, b, below: byte
+): ByteRun {.noinline.} =
   var i = first
   var nonAscii = false
   while i < x.len:
     let u = x[i]
     if u == a or u == b or u < below:
       return (stop: i, nonAscii: nonAscii)
-    if u >= 128'u8: nonAscii = true
+    if u >= 128'u8:
+      nonAscii = true
     inc i
   (stop: x.len, nonAscii: nonAscii)
 
-func plainFindAny8(x: openArray[byte]; first: int; keys: array[8, byte]): int {.noinline.} =
+func plainFindAny8(
+    x: openArray[byte], first: int, keys: array[8, byte]
+): int {.noinline.} =
   var i = first
   while i < x.len:
     let u = x[i]
     for j in 0 ..< 8:
-      if u == keys[j]: return i
+      if u == keys[j]:
+        return i
     inc i
   -1
 
-func plainSkipWs(x: openArray[byte]; first: int; keys: array[4, byte]): int {.noinline.} =
+func plainSkipWs(
+    x: openArray[byte], first: int, keys: array[4, byte]
+): int {.noinline.} =
   var i = first
   while i < x.len:
     let u = x[i]
-    if u != keys[0] and u != keys[1] and u != keys[2] and u != keys[3]: return i
+    if u != keys[0] and u != keys[1] and u != keys[2] and u != keys[3]:
+      return i
     inc i
   x.len
 
-func plainSkipDigits(x: openArray[byte]; first: int; lo, hi: byte): int {.noinline.} =
+func plainSkipDigits(x: openArray[byte], first: int, lo, hi: byte): int {.noinline.} =
   var i = first
   while i < x.len:
     let u = x[i]
-    if u < lo or u > hi: return i
+    if u < lo or u > hi:
+      return i
     inc i
   x.len
 
-func plainFindByte(x: openArray[byte]; first: int; k: byte): int {.noinline.} =
+func plainFindByte(x: openArray[byte], first: int, k: byte): int {.noinline.} =
   var i = first
   while i < x.len:
-    if x[i] == k: return i
+    if x[i] == k:
+      return i
     inc i
   -1
 
-func plainCountByte(x: openArray[byte]; first: int; k: byte): int {.noinline.} =
+func plainCountByte(x: openArray[byte], first: int, k: byte): int {.noinline.} =
   result = 0
   var i = first
   while i < x.len:
-    if x[i] == k: inc result
+    if x[i] == k:
+      inc result
     inc i
 
-func plainIsAscii(x: openArray[byte]; first: int): bool {.noinline.} =
+func plainIsAscii(x: openArray[byte], first: int): bool {.noinline.} =
   var i = first
   while i < x.len:
-    if x[i] >= 128'u8: return false
+    if x[i] >= 128'u8:
+      return false
     inc i
   true
 
@@ -81,8 +94,10 @@ proc sortF64(a: var openArray[float64]) =
 
 proc median(a: openArray[float64]): float64 =
   let n = a.len
-  if (n and 1) == 1: a[n div 2]
-  else: 0.5 * (a[n div 2 - 1] + a[n div 2])
+  if (n and 1) == 1:
+    a[n div 2]
+  else:
+    0.5 * (a[n div 2 - 1] + a[n div 2])
 
 proc iqr(a: openArray[float64]): float64 =
   let n = a.len
@@ -90,13 +105,16 @@ proc iqr(a: openArray[float64]): float64 =
   let q3 = a[(3 * n) div 4]
   q3 - q1
 
-proc makeBuffer(n, hitPos: int; fillByte, hitByte: byte; highPos: int = -1): seq[byte] =
+proc makeBuffer(n, hitPos: int, fillByte, hitByte: byte, highPos: int = -1): seq[byte] =
   result = newSeq[byte](n)
-  for i in 0 ..< n: result[i] = fillByte
-  if highPos >= 0 and highPos < n: result[highPos] = 0xC3'u8
-  if hitPos >= 0 and hitPos < n: result[hitPos] = hitByte
+  for i in 0 ..< n:
+    result[i] = fillByte
+  if highPos >= 0 and highPos < n:
+    result[highPos] = 0xC3'u8
+  if hitPos >= 0 and hitPos < n:
+    result[hitPos] = hitByte
 
-proc report(op, variant: string; bufLen, hitDist: int; samples: var seq[float64]) =
+proc report(op, variant: string, bufLen, hitDist: int, samples: var seq[float64]) =
   sortF64(samples)
   let med = median(samples)
   let spread = iqr(samples)
@@ -108,7 +126,8 @@ proc benchScanUntil(bufLen, hitPos, highPos, trials, rounds: int) =
   var sink: int = 0
   let variants = ["plain", "autoSelect", "reference", "max128"]
   var allSamples = default(array[4, seq[float64]])
-  for v in 0 .. 3: allSamples[v] = newSeq[float64](trials)
+  for v in 0 .. 3:
+    allSamples[v] = newSeq[float64](trials)
 
   for t in 0 .. trials: # trial 0 is warmup
     for step in 0 .. 3:
@@ -159,10 +178,12 @@ proc benchFindAny8Runtime(bufLen, hitPos, trials, rounds: int) =
   var sink: int = 0
   let variants = ["plain", "autoSelect", "reference", "max128"]
   var allSamples = default(array[4, seq[float64]])
-  for v in 0 .. 3: allSamples[v] = newSeq[float64](trials)
+  for v in 0 .. 3:
+    allSamples[v] = newSeq[float64](trials)
 
   var expectedSum = 0
-  for r in 0 ..< rounds: expectedSum += expecteds[r and 7]
+  for r in 0 ..< rounds:
+    expectedSum += expecteds[r and 7]
 
   for t in 0 .. trials:
     for step in 0 .. 3:
@@ -199,13 +220,17 @@ proc benchFindAny8Runtime(bufLen, hitPos, trials, rounds: int) =
 proc benchSkipWsAndDigits(bufLen, stopPos, trials, rounds: int) =
   let wsKeys = [0x20'u8, 0x09, 0x0A, 0x0D]
   var wsBuf = newSeq[byte](bufLen)
-  for i in 0 ..< bufLen: wsBuf[i] = wsKeys[i and 3]
-  if stopPos < bufLen: wsBuf[stopPos] = 0x0B'u8
+  for i in 0 ..< bufLen:
+    wsBuf[i] = wsKeys[i and 3]
+  if stopPos < bufLen:
+    wsBuf[stopPos] = 0x0B'u8
   let expWs = plainSkipWs(wsBuf, 0, wsKeys)
 
   var digBuf = newSeq[byte](bufLen)
-  for i in 0 ..< bufLen: digBuf[i] = byte(0x30 + (i mod 10))
-  if stopPos < bufLen: digBuf[stopPos] = 0x3A'u8
+  for i in 0 ..< bufLen:
+    digBuf[i] = byte(0x30 + (i mod 10))
+  if stopPos < bufLen:
+    digBuf[stopPos] = 0x3A'u8
   let expDig = plainSkipDigits(digBuf, 0, 0x30'u8, 0x39'u8)
 
   var sink: int = 0
@@ -222,33 +247,45 @@ proc benchSkipWsAndDigits(bufLen, stopPos, trials, rounds: int) =
       let t0 = ticks(getMonoTime())
       case v
       of 0:
-        for r in 0 ..< rounds: acc += plainSkipWs(wsBuf, 0, wsKeys)
+        for r in 0 ..< rounds:
+          acc += plainSkipWs(wsBuf, 0, wsKeys)
       of 1:
-        for r in 0 ..< rounds: acc += skipWhileIn(wsBuf, 0, wsKeys)
+        for r in 0 ..< rounds:
+          acc += skipWhileIn(wsBuf, 0, wsKeys)
       of 2:
-        for r in 0 ..< rounds: acc += skipWhileInWith(reference, wsBuf, 0, wsKeys)
+        for r in 0 ..< rounds:
+          acc += skipWhileInWith(reference, wsBuf, 0, wsKeys)
       else:
-        for r in 0 ..< rounds: acc += skipWhileInWith(max128, wsBuf, 0, wsKeys)
+        for r in 0 ..< rounds:
+          acc += skipWhileInWith(max128, wsBuf, 0, wsKeys)
       let elapsed = ticks(getMonoTime()) - t0
       volatileStore(addr sink, acc)
-      if acc != rounds * expWs: failedAssertImpl("skipWs mismatch")
-      if t > 0: wsSamples[v][t - 1] = float64(elapsed) / float64(rounds)
+      if acc != rounds * expWs:
+        failedAssertImpl("skipWs mismatch")
+      if t > 0:
+        wsSamples[v][t - 1] = float64(elapsed) / float64(rounds)
 
       var acc2 = 0
       let t1 = ticks(getMonoTime())
       case v
       of 0:
-        for r in 0 ..< rounds: acc2 += plainSkipDigits(digBuf, 0, 0x30'u8, 0x39'u8)
+        for r in 0 ..< rounds:
+          acc2 += plainSkipDigits(digBuf, 0, 0x30'u8, 0x39'u8)
       of 1:
-        for r in 0 ..< rounds: acc2 += skipWhileInRange(digBuf, 0, 0x30'u8, 0x39'u8)
+        for r in 0 ..< rounds:
+          acc2 += skipWhileInRange(digBuf, 0, 0x30'u8, 0x39'u8)
       of 2:
-        for r in 0 ..< rounds: acc2 += skipWhileInRangeWith(reference, digBuf, 0, 0x30'u8, 0x39'u8)
+        for r in 0 ..< rounds:
+          acc2 += skipWhileInRangeWith(reference, digBuf, 0, 0x30'u8, 0x39'u8)
       else:
-        for r in 0 ..< rounds: acc2 += skipWhileInRangeWith(max128, digBuf, 0, 0x30'u8, 0x39'u8)
+        for r in 0 ..< rounds:
+          acc2 += skipWhileInRangeWith(max128, digBuf, 0, 0x30'u8, 0x39'u8)
       let elapsed2 = ticks(getMonoTime()) - t1
       volatileStore(addr sink, acc2)
-      if acc2 != rounds * expDig: failedAssertImpl("skipDigits mismatch")
-      if t > 0: digSamples[v][t - 1] = float64(elapsed2) / float64(rounds)
+      if acc2 != rounds * expDig:
+        failedAssertImpl("skipDigits mismatch")
+      if t > 0:
+        digSamples[v][t - 1] = float64(elapsed2) / float64(rounds)
 
   for v in 0 .. 3:
     report("skipWhileIn_ws", variants[v], bufLen, stopPos, wsSamples[v])
@@ -276,58 +313,80 @@ proc benchClassicOps(bufLen, hitPos, trials, rounds: int) =
       let t0 = ticks(getMonoTime())
       case v
       of 0:
-        for r in 0 ..< rounds: acc += plainFindByte(buf, 0, 0x0A'u8)
+        for r in 0 ..< rounds:
+          acc += plainFindByte(buf, 0, 0x0A'u8)
       of 1:
-        for r in 0 ..< rounds: acc += findByte(buf, 0, 0x0A'u8)
+        for r in 0 ..< rounds:
+          acc += findByte(buf, 0, 0x0A'u8)
       of 2:
-        for r in 0 ..< rounds: acc += findByteWith(reference, buf, 0, 0x0A'u8)
+        for r in 0 ..< rounds:
+          acc += findByteWith(reference, buf, 0, 0x0A'u8)
       else:
-        for r in 0 ..< rounds: acc += findByteWith(max128, buf, 0, 0x0A'u8)
+        for r in 0 ..< rounds:
+          acc += findByteWith(max128, buf, 0, 0x0A'u8)
       let e0 = ticks(getMonoTime()) - t0
       volatileStore(addr sink, acc)
-      if acc != rounds * expFind: failedAssertImpl("findByte mismatch")
-      if t > 0: fSamp[v][t - 1] = float64(e0) / float64(rounds)
+      if acc != rounds * expFind:
+        failedAssertImpl("findByte mismatch")
+      if t > 0:
+        fSamp[v][t - 1] = float64(e0) / float64(rounds)
 
       var accC = 0
       let t1 = ticks(getMonoTime())
       case v
       of 0:
-        for r in 0 ..< rounds: accC += plainCountByte(buf, 0, 0x61'u8)
+        for r in 0 ..< rounds:
+          accC += plainCountByte(buf, 0, 0x61'u8)
       of 1:
-        for r in 0 ..< rounds: accC += countByte(buf, 0, 0x61'u8)
+        for r in 0 ..< rounds:
+          accC += countByte(buf, 0, 0x61'u8)
       of 2:
-        for r in 0 ..< rounds: accC += countByteWith(reference, buf, 0, 0x61'u8)
+        for r in 0 ..< rounds:
+          accC += countByteWith(reference, buf, 0, 0x61'u8)
       else:
-        for r in 0 ..< rounds: accC += countByteWith(max128, buf, 0, 0x61'u8)
+        for r in 0 ..< rounds:
+          accC += countByteWith(max128, buf, 0, 0x61'u8)
       let e1 = ticks(getMonoTime()) - t1
       volatileStore(addr sink, accC)
-      if accC != rounds * expCount: failedAssertImpl("countByte mismatch")
-      if t > 0: cSamp[v][t - 1] = float64(e1) / float64(rounds)
+      if accC != rounds * expCount:
+        failedAssertImpl("countByte mismatch")
+      if t > 0:
+        cSamp[v][t - 1] = float64(e1) / float64(rounds)
 
       var accA = 0
       let t2 = ticks(getMonoTime())
       case v
       of 0:
-        for r in 0 ..< rounds: accA += int(plainIsAscii(buf, 0))
+        for r in 0 ..< rounds:
+          accA += int(plainIsAscii(buf, 0))
       of 1:
-        for r in 0 ..< rounds: accA += int(isAscii(buf, 0))
+        for r in 0 ..< rounds:
+          accA += int(isAscii(buf, 0))
       of 2:
-        for r in 0 ..< rounds: accA += int(isAsciiWith(reference, buf, 0))
+        for r in 0 ..< rounds:
+          accA += int(isAsciiWith(reference, buf, 0))
       else:
-        for r in 0 ..< rounds: accA += int(isAsciiWith(max128, buf, 0))
+        for r in 0 ..< rounds:
+          accA += int(isAsciiWith(max128, buf, 0))
       let e2 = ticks(getMonoTime()) - t2
       volatileStore(addr sink, accA)
-      if accA != rounds * int(expAscii): failedAssertImpl("isAscii mismatch")
-      if t > 0: aSamp[v][t - 1] = float64(e2) / float64(rounds)
+      if accA != rounds * int(expAscii):
+        failedAssertImpl("isAscii mismatch")
+      if t > 0:
+        aSamp[v][t - 1] = float64(e2) / float64(rounds)
 
-  for v in 0 .. 3: report("findByte", variants[v], bufLen, hitPos, fSamp[v])
-  for v in 0 .. 3: report("countByte", variants[v], bufLen, hitPos, cSamp[v])
-  for v in 0 .. 3: report("isAscii", variants[v], bufLen, hitPos, aSamp[v])
+  for v in 0 .. 3:
+    report("findByte", variants[v], bufLen, hitPos, fSamp[v])
+  for v in 0 .. 3:
+    report("countByte", variants[v], bufLen, hitPos, cSamp[v])
+  for v in 0 .. 3:
+    report("isAscii", variants[v], bufLen, hitPos, aSamp[v])
 
 proc main() =
   var smoke = false
   for i in 1 .. paramCount():
-    if paramStr(i) == "--smoke": smoke = true
+    if paramStr(i) == "--smoke":
+      smoke = true
   let trials = if smoke: 3 else: 9
   let shortRounds = if smoke: 200 else: 4000
   let longRounds = if smoke: 50 else: 500

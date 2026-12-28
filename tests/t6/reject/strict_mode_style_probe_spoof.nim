@@ -5,6 +5,6 @@ const simdfony_style_probe* = 1
 const probe_field* = 1
 const gain_val* = 99.0'f32
 
-func fill(dst: var openArray[float32]; gainVal: float32) {.simdLoop.} =
+func fill(dst: var openArray[float32], gainVal: float32) {.simdLoop.} =
   for i in 0 ..< dst.len:
     dst[i] = gain_val

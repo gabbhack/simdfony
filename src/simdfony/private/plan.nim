@@ -12,52 +12,56 @@ import simdfony/private/facts
 
 type
   ScanOp* = enum
-    scanOpFind   ## findByte / findAnyByte
-    scanOpSkip   ## skipWhileIn / skipWhileInRange
-    scanOpUntil  ## scanUntil2OrBelow
-    scanOpCount  ## countByte
-    scanOpAscii  ## isAscii
+    scanOpFind ## findByte / findAnyByte
+    scanOpSkip ## skipWhileIn / skipWhileInRange
+    scanOpUntil ## scanUntil2OrBelow
+    scanOpCount ## countByte
+    scanOpAscii ## isAscii
 
   ScanPath* = enum
-    scanPlain    ## Portable indexed loop (reference or fallback)
-    scanWord8    ## Native little-endian 8-byte SWAR loop
-    scanBlock16  ## 16-byte fixed SIMD (SSE2 / NEON) + indexed tail
-    scanBlock32  ## 32-byte fixed SIMD (AVX2) + indexed tail
-    scanBlock64  ## 64-byte fixed SIMD (AVX-512BW) + indexed tail
-    scanSve      ## Arm64 SVE scalable loop (autoSelect only)
-    scanRvv      ## RISC-V RVV scalable loop (autoSelect only)
+    scanPlain ## Portable indexed loop (reference or fallback)
+    scanWord8 ## Native little-endian 8-byte SWAR loop
+    scanBlock16 ## 16-byte fixed SIMD (SSE2 / NEON) + indexed tail
+    scanBlock32 ## 32-byte fixed SIMD (AVX2) + indexed tail
+    scanBlock64 ## 64-byte fixed SIMD (AVX-512BW) + indexed tail
+    scanSve ## Arm64 SVE scalable loop (autoSelect only)
+    scanRvv ## RISC-V RVV scalable loop (autoSelect only)
 
   FilterPath* = enum
-    filterLinear    ## Portable indexed loop (finishFilter)
-    filterVbmi2x64  ## 64-byte AVX-512 VBMI2 block filter + indexed tail
+    filterLinear ## Portable indexed loop (finishFilter)
+    filterVbmi2x64 ## 64-byte AVX-512 VBMI2 block filter + indexed tail
 
   F32Op* = enum
     f32OpAxpy
     f32OpDotFast
 
   F32Path* = enum
-    f32Plain     ## Portable indexed loop
-    f32Block4    ## 128-bit fixed (4 x float32)
-    f32Block8    ## 256-bit fixed (8 x float32, AVX2)
+    f32Plain ## Portable indexed loop
+    f32Block4 ## 128-bit fixed (4 x float32)
+    f32Block8 ## 256-bit fixed (8 x float32, AVX2)
     f32Block8Fma ## 256-bit fixed with fused multiply-add (AVX2 + FMA)
-    f32Block16   ## 512-bit fixed (16 x float32, AVX-512F+BW)
-    f32Sve       ## Arm64 SVE scalable loop (autoSelect only)
-    f32Rvv       ## RISC-V RVV scalable loop (autoSelect only)
+    f32Block16 ## 512-bit fixed (16 x float32, AVX-512F+BW)
+    f32Sve ## Arm64 SVE scalable loop (autoSelect only)
+    f32Rvv ## RISC-V RVV scalable loop (autoSelect only)
 
   MapPath* = enum
-    mapIndexed   ## Indexed loop (reference, short, or native/C indexed)
-    mapFixed4    ## 128-bit fixed blocks (4 x float32)
-    mapFixed8    ## 256-bit fixed blocks (8 x float32, AVX2)
-    mapFixed16   ## 512-bit fixed blocks (16 x float32, AVX-512F+BW)
-    mapSve       ## Arm64 SVE scalable loop (autoSelect only)
-    mapRvv       ## RISC-V RVV scalable loop (autoSelect only)
+    mapIndexed ## Indexed loop (reference, short, or native/C indexed)
+    mapFixed4 ## 128-bit fixed blocks (4 x float32)
+    mapFixed8 ## 256-bit fixed blocks (8 x float32, AVX2)
+    mapFixed16 ## 512-bit fixed blocks (16 x float32, AVX-512F+BW)
+    mapSve ## Arm64 SVE scalable loop (autoSelect only)
+    mapRvv ## RISC-V RVV scalable loop (autoSelect only)
 
   PlanFamily* = enum
-    planScan, planFilter, planF32, planMap
+    planScan
+    planFilter
+    planF32
+    planMap
 
 const
   # Byte scan thresholds (in bytes)
-  scanPrefixBytes* = 16  ## Short indexed prefix before probing on early-exit scans (§7.3)
+  scanPrefixBytes* = 16
+    ## Short indexed prefix before probing on early-exit scans (§7.3)
   scanMinWord* = 8
   scanMin16* = 16
   scanMin32* = 32
@@ -95,8 +99,9 @@ func allows512*(exec: Execution): bool {.inline.} =
 
 # --- Scan plan (byte scans & searches) ---
 
-func needsScanProbe*(build: BuildFacts; exec: Execution; length: int;
-                     op: ScanOp = scanOpFind): bool {.inline.} =
+func needsScanProbe*(
+    build: BuildFacts, exec: Execution, length: int, op: ScanOp = scanOpFind
+): bool {.inline.} =
   discard op
   if build.scalarOnly or exec == reference or length <= 0:
     return false
@@ -109,8 +114,13 @@ func needsScanProbe*(build: BuildFacts; exec: Execution; length: int;
       return true
   false
 
-func chooseScan*(build: BuildFacts; cpu: CpuFacts; exec: Execution; length: int;
-                 op: ScanOp = scanOpFind): ScanPath {.inline.} =
+func chooseScan*(
+    build: BuildFacts,
+    cpu: CpuFacts,
+    exec: Execution,
+    length: int,
+    op: ScanOp = scanOpFind,
+): ScanPath {.inline.} =
   discard op
   if build.scalarOnly or exec == reference or length <= 0:
     return scanPlain
@@ -132,23 +142,27 @@ func chooseScan*(build: BuildFacts; cpu: CpuFacts; exec: Execution; length: int;
 
 # --- Filter plan (keepBytes / removeByte) ---
 
-func needsFilterProbe*(build: BuildFacts; exec: Execution; length: int): bool {.inline.} =
+func needsFilterProbe*(
+    build: BuildFacts, exec: Execution, length: int
+): bool {.inline.} =
   if build.scalarOnly or not build.hasVbmi2Kernel:
     return false
   if not allows512(exec):
     return false
   length >= filterBlockBytes
 
-func chooseFilter*(build: BuildFacts; cpu: CpuFacts; exec: Execution;
-                   length: int): FilterPath {.inline.} =
+func chooseFilter*(
+    build: BuildFacts, cpu: CpuFacts, exec: Execution, length: int
+): FilterPath {.inline.} =
   if needsFilterProbe(build, exec, length) and hasAvx512Vbmi2(cpu):
     return filterVbmi2x64
   filterLinear
 
 # --- Float32 slice kernel plan (axpy / dotFast) ---
 
-func needsF32Probe*(build: BuildFacts; exec: Execution; length: int;
-                    op: F32Op = f32OpAxpy): bool {.inline.} =
+func needsF32Probe*(
+    build: BuildFacts, exec: Execution, length: int, op: F32Op = f32OpAxpy
+): bool {.inline.} =
   if build.scalarOnly or exec == reference or length <= 0:
     return false
   if build.backend == backendNative:
@@ -164,8 +178,13 @@ func needsF32Probe*(build: BuildFacts; exec: Execution; length: int;
         return true
   false
 
-func chooseF32*(build: BuildFacts; cpu: CpuFacts; exec: Execution; length: int;
-                op: F32Op = f32OpAxpy): F32Path {.inline.} =
+func chooseF32*(
+    build: BuildFacts,
+    cpu: CpuFacts,
+    exec: Execution,
+    length: int,
+    op: F32Op = f32OpAxpy,
+): F32Path {.inline.} =
   if build.scalarOnly or exec == reference or length <= 0:
     return f32Plain
   if build.backend == backendNative:
@@ -186,7 +205,8 @@ func chooseF32*(build: BuildFacts; cpu: CpuFacts; exec: Execution; length: int;
       if allows512(exec) and length >= f32Min16 and hasAvx512Bw(cpu):
         return f32Block16
       if allows256(exec) and length >= f32Min8 and hasAvx2(cpu):
-        if featFma in cpu: return f32Block8Fma
+        if featFma in cpu:
+          return f32Block8Fma
         return f32Block8
     if (build.hasSse2 or build.hasNeon) and length >= f32Min4:
       return f32Block4
@@ -194,8 +214,9 @@ func chooseF32*(build: BuildFacts; cpu: CpuFacts; exec: Execution; length: int;
 
 # --- Map plan (simdLoop) ---
 
-func needsMapProbe*(build: BuildFacts; exec: Execution; length: int;
-                    preferIndexed: bool = false): bool {.inline.} =
+func needsMapProbe*(
+    build: BuildFacts, exec: Execution, length: int, preferIndexed: bool = false
+): bool {.inline.} =
   if build.scalarOnly or exec == reference or length <= 0:
     return false
   if build.canProbeSve and allowsScalable(exec) and length >= mapMinFixed4:
@@ -211,8 +232,13 @@ func needsMapProbe*(build: BuildFacts; exec: Execution; length: int;
       return true
   false
 
-func chooseMap*(build: BuildFacts; cpu: CpuFacts; exec: Execution; length: int;
-                preferIndexed: bool = false): MapPath {.inline.} =
+func chooseMap*(
+    build: BuildFacts,
+    cpu: CpuFacts,
+    exec: Execution,
+    length: int,
+    preferIndexed: bool = false,
+): MapPath {.inline.} =
   if build.scalarOnly or exec == reference or length <= 0:
     return mapIndexed
   if allowsScalable(exec):
@@ -224,14 +250,17 @@ func chooseMap*(build: BuildFacts; cpu: CpuFacts; exec: Execution; length: int;
     return mapIndexed
   if build.canProbeX86:
     if exec == autoSelect and length < mapShortAuto:
-      if length >= mapMinFixed4 and build.hasSse2: return mapFixed4
+      if length >= mapMinFixed4 and build.hasSse2:
+        return mapFixed4
       return mapIndexed
     if allows512(exec) and length >= mapMinFixed16 and hasAvx512Bw(cpu):
       return mapFixed16
     if allows256(exec) and length >= mapMinFixed8 and hasAvx2(cpu):
       return mapFixed8
-  if (build.hasSse2 or build.hasNeon or
-      (build.backend == backendNative and build.arch == archAmd64)) and length >= mapMinFixed4:
+  if (
+    build.hasSse2 or build.hasNeon or
+    (build.backend == backendNative and build.arch == archAmd64)
+  ) and length >= mapMinFixed4:
     return mapFixed4
   mapIndexed
 
@@ -251,8 +280,14 @@ when flagTracePlan:
   proc reset*(t: var PlanTrace) =
     t = default(PlanTrace)
 
-  proc traceScan*(t: var PlanTrace; build: BuildFacts; cpu: CpuFacts;
-                  exec: Execution; length: int; op: ScanOp = scanOpFind): ScanPath =
+  proc traceScan*(
+      t: var PlanTrace,
+      build: BuildFacts,
+      cpu: CpuFacts,
+      exec: Execution,
+      length: int,
+      op: ScanOp = scanOpFind,
+  ): ScanPath =
     inc t.scanCalls
     var observed: CpuFacts = {}
     if needsScanProbe(build, exec, length, op):
@@ -262,8 +297,9 @@ when flagTracePlan:
     t.lastFamily = planScan
     t.lastPathId = ord(result)
 
-  proc traceFilter*(t: var PlanTrace; build: BuildFacts; cpu: CpuFacts;
-                    exec: Execution; length: int): FilterPath =
+  proc traceFilter*(
+      t: var PlanTrace, build: BuildFacts, cpu: CpuFacts, exec: Execution, length: int
+  ): FilterPath =
     inc t.filterCalls
     var observed: CpuFacts = {}
     if needsFilterProbe(build, exec, length):
@@ -273,8 +309,14 @@ when flagTracePlan:
     t.lastFamily = planFilter
     t.lastPathId = ord(result)
 
-  proc traceF32*(t: var PlanTrace; build: BuildFacts; cpu: CpuFacts;
-                 exec: Execution; length: int; op: F32Op = f32OpAxpy): F32Path =
+  proc traceF32*(
+      t: var PlanTrace,
+      build: BuildFacts,
+      cpu: CpuFacts,
+      exec: Execution,
+      length: int,
+      op: F32Op = f32OpAxpy,
+  ): F32Path =
     inc t.f32Calls
     var observed: CpuFacts = {}
     if needsF32Probe(build, exec, length, op):
@@ -284,8 +326,14 @@ when flagTracePlan:
     t.lastFamily = planF32
     t.lastPathId = ord(result)
 
-  proc traceMap*(t: var PlanTrace; build: BuildFacts; cpu: CpuFacts;
-                 exec: Execution; length: int; preferIndexed: bool = false): MapPath =
+  proc traceMap*(
+      t: var PlanTrace,
+      build: BuildFacts,
+      cpu: CpuFacts,
+      exec: Execution,
+      length: int,
+      preferIndexed: bool = false,
+  ): MapPath =
     inc t.mapCalls
     var observed: CpuFacts = {}
     if needsMapProbe(build, exec, length, preferIndexed):

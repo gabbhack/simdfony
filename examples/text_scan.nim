@@ -10,8 +10,8 @@ proc demoCursorScans() =
   # Exact §4.1 facade example (zero extra type annotations)
   let input = "  123,abc\"tail"
   let start = skipWhileIn(input, 0, [0x20'u8, 0x09, 0x0A, 0x0D]) # 2
-  let stop = skipWhileInRange(input, start, 0x30'u8, 0x39'u8)     # 5
-  let comma = findAnyByte(input, stop, [0x2C'u8, 0x5D])           # 5
+  let stop = skipWhileInRange(input, start, 0x30'u8, 0x39'u8) # 5
+  let comma = findAnyByte(input, stop, [0x2C'u8, 0x5D]) # 5
   let run = scanUntil2OrBelow(input, 6, 0x22'u8, 0x5C'u8, 0x20'u8)
   assert start == 2
   assert stop == 5
@@ -37,10 +37,13 @@ proc demoCursorScans() =
   let kept = keepBytes[byteGe](data, 128'u8)
   assert kept == 2 and data[0] == 255'u8 and data[1] == 128'u8
 
-  echo "T3a cursor scan ok: start=", start, " stop=", stop,
-       " comma=", comma, " run=(", run.stop, ", ", run.nonAscii, ") kept=", kept
+  echo "T3a cursor scan ok: start=",
+    start, " stop=", stop, " comma=", comma, " run=(", run.stop, ", ", run.nonAscii,
+    ") kept=", kept
 
-proc extractStructuralPositions[N: static[int]](text: string; chunkSize: int): seq[int] =
+proc extractStructuralPositions[N: static[int]](
+    text: string, chunkSize: int
+): seq[int] =
   ## T3b §7.4 block classification & carry mask composition across arbitrary chunks.
   result = @[]
   let vQuote = Pack[N, byte].splat(0x22'u8)
@@ -55,7 +58,11 @@ proc extractStructuralPositions[N: static[int]](text: string; chunkSize: int): s
 
   var base = 0
   while base < text.len:
-    let stopAt = if base + chunkSize < text.len: base + chunkSize else: text.len
+    let stopAt =
+      if base + chunkSize < text.len:
+        base + chunkSize
+      else:
+        text.len
     for offset, part in text.toOpenArray(base, stopAt - 1).activePacks(Pack[N, byte]):
       let quote = part.eq(vQuote)
       let slash = part.eq(vSlash)
@@ -101,7 +108,8 @@ proc demoBlockMasks() =
 
   var formatted = "["
   for i in 0 ..< pos16.len:
-    if i > 0: formatted.add(",")
+    if i > 0:
+      formatted.add(",")
     formatted.add($pos16[i])
   formatted.add("]")
   echo "T3b block masks ok: structural positions = ", formatted

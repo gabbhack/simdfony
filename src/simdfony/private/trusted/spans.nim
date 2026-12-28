@@ -7,8 +7,9 @@ type SpanRelation* = enum
   spanIdentical
   spanOverlap
 
-func relateRanges(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint;
-                  sameElementSize: bool): SpanRelation {.inline.} =
+func relateRanges(
+    pa, pb: uint, lenA, lenB: int, sizeA, sizeB: uint, sameElementSize: bool
+): SpanRelation {.inline.} =
   ## Pure overflow-safe byte-range distance comparison following architecture §5.1:
   ## 1. Any empty span is disjoint (including two empty spans at the same address).
   ## 2. Equal start addresses are identical iff element sizes AND lengths match, otherwise overlap.
@@ -17,23 +18,30 @@ func relateRanges(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint;
   if system.`<=`(lenA, 0) or system.`<=`(lenB, 0):
     return spanDisjoint
   if system.`==`(pa, pb):
-    if sameElementSize and system.`==`(lenA, lenB): return spanIdentical
+    if sameElementSize and system.`==`(lenA, lenB):
+      return spanIdentical
     return spanOverlap
   if system.`<`(pa, pb):
-    if system.`<=`(uint(lenA), (pb - pa) div sizeA): return spanDisjoint
+    if system.`<=`(uint(lenA), (pb - pa) div sizeA):
+      return spanDisjoint
     return spanOverlap
   else:
-    if system.`<=`(uint(lenB), (pa - pb) div sizeB): return spanDisjoint
+    if system.`<=`(uint(lenB), (pa - pb) div sizeB):
+      return spanDisjoint
     return spanOverlap
 
-func relateByteRanges*(pa, pb: uint; lenA, lenB: int; sizeA, sizeB: uint): SpanRelation {.inline.} =
+func relateByteRanges*(
+    pa, pb: uint, lenA, lenB: int, sizeA, sizeB: uint
+): SpanRelation {.inline.} =
   relateRanges(pa, pb, lenA, lenB, sizeA, sizeB, system.`==`(sizeA, sizeB))
 
-func relateAddresses*(pa, pb: uint; lenA, lenB: int; elemSize: uint): SpanRelation {.inline.} =
+func relateAddresses*(
+    pa, pb: uint, lenA, lenB: int, elemSize: uint
+): SpanRelation {.inline.} =
   ## Pure overflow-safe address distance comparison for equal element sizes.
   relateRanges(pa, pb, lenA, lenB, elemSize, elemSize, true)
 
-func relateRaw*[A, B](a: openArray[A]; b: openArray[B]): SpanRelation {.inline.} =
+func relateRaw*[A, B](a: openArray[A], b: openArray[B]): SpanRelation {.inline.} =
   ## Determines whether two contiguous spans of possibly different non-zero-sized types
   ## are disjoint, identical (same start, element size, and length), or overlapping.
   ## Never takes `addr a[0]` or `addr b[0]` on an empty span.
@@ -43,8 +51,14 @@ func relateRaw*[A, B](a: openArray[A]; b: openArray[B]): SpanRelation {.inline.}
   let lenB = system.len(b)
   if system.`<=`(lenA, 0) or system.`<=`(lenB, 0):
     return spanDisjoint
-  relateByteRanges(cast[uint](addr a[0]), cast[uint](addr b[0]),
-                   lenA, lenB, uint(sizeof(A)), uint(sizeof(B)))
+  relateByteRanges(
+    cast[uint](addr a[0]),
+    cast[uint](addr b[0]),
+    lenA,
+    lenB,
+    uint(sizeof(A)),
+    uint(sizeof(B)),
+  )
 
 func relate*[T](a, b: openArray[T]): SpanRelation {.inline.} =
   ## Determines whether two contiguous spans of `T` are disjoint, identical, or overlapping.

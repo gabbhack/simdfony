@@ -1,3 +1,4 @@
 import simdfony/loops
-func shifted(xs: var openArray[float32]; k: float32) {.simdLoop.} =
-  for i in 0 ..< xs.len: xs[i] = xs[i - 1]
+func shifted(xs: var openArray[float32], k: float32) {.simdLoop.} =
+  for i in 0 ..< xs.len:
+    xs[i] = xs[i - 1]

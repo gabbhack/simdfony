@@ -5,20 +5,26 @@
 import std/[algorithm, cmdline, parseutils, syncio, strutils]
 
 func isHexStr(s: string): bool =
-  if s.len == 0: return false
+  if s.len == 0:
+    return false
   for c in s:
-    if c notin {'0'..'9', 'a'..'f', 'A'..'F'}: return false
+    if c notin {'0' .. '9', 'a' .. 'f', 'A' .. 'F'}:
+      return false
   true
 
 func parseFuncHeader(line: string): string =
   # Matches: "00000000004030a0 <symbol>:"
   let sp = line.find(' ')
-  if sp <= 0 or not isHexStr(line[0 ..< sp]): return ""
+  if sp <= 0 or not isHexStr(line[0 ..< sp]):
+    return ""
   var i = sp
-  while i < line.len and (line[i] == ' ' or line[i] == '\t'): inc i
-  if i >= line.len or line[i] != '<': return ""
+  while i < line.len and (line[i] == ' ' or line[i] == '\t'):
+    inc i
+  if i >= line.len or line[i] != '<':
+    return ""
   let closeIdx = line.find(">:", i + 1)
-  if closeIdx <= i + 1: return ""
+  if closeIdx <= i + 1:
+    return ""
   line[i + 1 ..< closeIdx]
 
 func stripObjdumpOffset(sym: string): string =
@@ -34,41 +40,49 @@ func stripObjdumpOffset(sym: string): string =
 
 func hexInt(s: string): int =
   result = 0
-  if s.len == 0 or s.len > 15 or parseHex(s, result) != s.len: return -1
+  if s.len == 0 or s.len > 15 or parseHex(s, result) != s.len:
+    return -1
 
-func knownIndirect(lines: seq[string]; i: int; owner, op, reg: string): bool =
-  if i < 5: return false
+func knownIndirect(lines: seq[string], i: int, owner, op, reg: string): bool =
+  if i < 5:
+    return false
   let local = "<" & owner & "+0x"
   let cmp = lines[i - 5].splitWhitespace()
-  if cmp.len < 3 or cmp[1] != "cmp": return false
+  if cmp.len < 3 or cmp[1] != "cmp":
+    return false
   let guard = lines[i - 4].splitWhitespace()
-  if guard.len != 4 or guard[1] != "ja" or not guard[3].startsWith(local): return false
+  if guard.len != 4 or guard[1] != "ja" or not guard[3].startsWith(local):
+    return false
   let scale = lines[i - 3].splitWhitespace()
   let base = lines[i - 2].splitWhitespace()
   let use = lines[i - 1].splitWhitespace()
-  if scale.len != 3 or base.len != 6 or base[1] != "lea" or base[3] != "#": return false
+  if scale.len != 3 or base.len != 6 or base[1] != "lea" or base[3] != "#":
+    return false
 
   # system/openarrays: the overflow path calls oomHandler(high(int)).
   if op == "call":
-    if i < 6: return false
+    if i < 6:
+      return false
     let limit = lines[i - 6].splitWhitespace()
-    return owner.startsWith("toOpenArray.") and reg == "rax" and
-      limit.len == 3 and limit[1] == "movabs" and limit[2] == "r10,0x3fffffffffffffff" and
-      cmp[2] == "r10,QWORD" and
-      scale[1] == "movabs" and scale[2] == "rdi,0x7fffffffffffffff" and
-      base[2].startsWith("rax,[rip+") and use.len == 5 and use[1] == "mov" and
-      use[2] == "rax,QWORD" and use[3] == "PTR" and use[4] == "[rax]"
+    return
+      owner.startsWith("toOpenArray.") and reg == "rax" and limit.len == 3 and
+      limit[1] == "movabs" and limit[2] == "r10,0x3fffffffffffffff" and
+      cmp[2] == "r10,QWORD" and scale[1] == "movabs" and
+      scale[2] == "rdi,0x7fffffffffffffff" and base[2].startsWith("rax,[rip+") and
+      use.len == 5 and use[1] == "mov" and use[2] == "rax,QWORD" and use[3] == "PTR" and
+      use[4] == "[rax]"
 
   # Nimony emits bounded case dispatch into fixed-stride blocks. Require both
   # bounds to be local and the full table to end exactly at the guard target.
   # The graph already scans every instruction in these blocks.
-  if op != "jmp" or reg notin ["r10", "r11"]: return false
+  if op != "jmp" or reg notin ["r10", "r11"]:
+    return false
   let index = if reg == "r10": "r11" else: "r10"
   let factor = index & "," & index & ","
-  if cmp.len != 3 or not cmp[2].startsWith(index & ",0x") or
-      scale[1] != "imul" or not scale[2].startsWith(factor & "0x") or
-      base[2] != reg & ",[rip+0x6]" or not base[5].startsWith(local) or
-      use.len != 3 or use[1] != "add" or use[2] != reg & "," & index:
+  if cmp.len != 3 or not cmp[2].startsWith(index & ",0x") or scale[1] != "imul" or
+      not scale[2].startsWith(factor & "0x") or base[2] != reg & ",[rip+0x6]" or
+      not base[5].startsWith(local) or use.len != 3 or use[1] != "add" or
+      use[2] != reg & "," & index:
     return false
   let maxIndex = hexInt(cmp[2][index.len + 1 .. ^1])
   let stride = hexInt(scale[2][factor.len .. ^1])
@@ -80,40 +94,51 @@ func knownIndirect(lines: seq[string]; i: int; owner, op, reg: string): bool =
 const Unresolved = "unresolved indirect branch: "
 
 func isPrefix(token: string): bool =
-  token.startsWith("rex") or token in [
-    "notrack", "bnd", "data16", "addr32", "cs", "ds", "es", "fs", "gs", "ss",
-    "lock", "rep", "repz", "repnz", "xacquire", "xrelease"]
+  token.startsWith("rex") or
+    token in [
+      "notrack", "bnd", "data16", "addr32", "cs", "ds", "es", "fs", "gs", "ss", "lock",
+      "rep", "repz", "repnz", "xacquire", "xrelease",
+    ]
 
-func parseJumpOrCallTarget(lines: seq[string]; i: int; owner: string): string =
+func parseJumpOrCallTarget(lines: seq[string], i: int, owner: string): string =
   # Matches instruction lines like: "  4034e2: call 40e1c0 <target+0x10>"
   let line = lines[i]
   let colon = line.find(':')
-  if colon <= 0: return ""
+  if colon <= 0:
+    return ""
   let rest = line[colon + 1 .. ^1].strip()
   let toks = rest.splitWhitespace()
   var op = 0
-  while op < toks.len and isPrefix(toks[op]): inc op
-  if op + 1 >= toks.len: return ""
+  while op < toks.len and isPrefix(toks[op]):
+    inc op
+  if op + 1 >= toks.len:
+    return ""
   let mnem = toks[op]
   if mnem != "call" and mnem != "callq" and not (mnem.len >= 2 and mnem[0] == 'j'):
     return ""
   let operand = toks[op + 1]
   if not isHexStr(operand):
-    if knownIndirect(lines, i, owner, mnem, operand): return ""
+    if knownIndirect(lines, i, owner, mnem, operand):
+      return ""
     return Unresolved & line.strip()
-  if op + 2 >= toks.len: return ""
+  if op + 2 >= toks.len:
+    return ""
   let raw = toks[op + 2]
-  if raw.len < 3 or raw[0] != '<': return ""
+  if raw.len < 3 or raw[0] != '<':
+    return ""
   let endIdx = raw.rfind('>')
-  if endIdx <= 1: return ""
+  if endIdx <= 1:
+    return ""
   stripObjdumpOffset(raw[1 ..< endIdx])
 
 func baseSymbol(sym: string): string =
   var stop = sym.len
   let dot = sym.find('.')
-  if dot >= 0 and dot < stop: stop = dot
+  if dot >= 0 and dot < stop:
+    stop = dot
   let at = sym.find('@')
-  if at >= 0 and at < stop: stop = at
+  if at >= 0 and at < stop:
+    stop = at
   sym[0 ..< stop]
 
 func isStopLeaf(sym: string): bool =
@@ -121,27 +146,29 @@ func isStopLeaf(sym: string): bool =
   # just because it has the same short name or starts with "raise".
   # Only fatal std handlers and dealloc's internal free-list bookkeeping
   # (which reaches llAlloc even via static-string cleanup) end the walk.
-  sym in ["failedAssertImpl.0.assy765wm", "quit.2.syn1lfpjv", "panic.0.sysvq0asl",
-          "raiseViewIndexError.0.sysvq0asl", "raiseIndexError3.0.Ice8haj1.sysvq0asl",
-          "dealloc.1.sysvq0asl"]
+  sym in [
+    "failedAssertImpl.0.assy765wm", "quit.2.syn1lfpjv", "panic.0.sysvq0asl",
+    "raiseViewIndexError.0.sysvq0asl", "raiseIndexError3.0.Ice8haj1.sysvq0asl",
+    "dealloc.1.sysvq0asl",
+  ]
 
 func isAllocator(sym: string): bool =
   let b = baseSymbol(sym).toLowerAscii()
   const allocNames = [
-    "malloc", "calloc", "realloc", "mi_malloc", "mi_calloc", "mi_realloc",
-    "rawalloc", "alloc", "alloc0", "allocimpl", "allocshared", "allocshared0",
-    "allocpages", "llalloc", "getbigchunk", "gethugechunk",
-    "newseq", "newsequninitialized", "prepareseqadd", "setlen",
-    "growobj", "newobj", "nimnewobj"
+    "malloc", "calloc", "realloc", "mi_malloc", "mi_calloc", "mi_realloc", "rawalloc",
+    "alloc", "alloc0", "allocimpl", "allocshared", "allocshared0", "allocpages",
+    "llalloc", "getbigchunk", "gethugechunk", "newseq", "newsequninitialized",
+    "prepareseqadd", "setlen", "growobj", "newobj", "nimnewobj",
   ]
   for name in allocNames:
     if b == name or b.startsWith(name & "_"):
       return true
   false
 
-proc findOrAdd(names: var seq[string]; edges: var seq[seq[int]]; sym: string): int =
+proc findOrAdd(names: var seq[string], edges: var seq[seq[int]], sym: string): int =
   for i in 0 ..< names.len:
-    if names[i] == sym: return i
+    if names[i] == sym:
+      return i
   result = names.len
   names.add sym
   edges.add @[]
@@ -173,7 +200,8 @@ proc main() =
     let hdr = parseFuncHeader(lines[i])
     if hdr.len > 0:
       curIdx = findOrAdd(names, edges, hdr)
-      if baseSymbol(hdr) == "checkNoAllocRegion": rootNames.add hdr
+      if baseSymbol(hdr) == "checkNoAllocRegion":
+        rootNames.add hdr
       continue
     if curIdx >= 0:
       let target = parseJumpOrCallTarget(lines, i, names[curIdx])
@@ -205,7 +233,8 @@ proc main() =
 
   var visited = newSeq[bool](names.len)
   var parent = newSeq[int](names.len)
-  for i in 0 ..< parent.len: parent[i] = -1
+  for i in 0 ..< parent.len:
+    parent[i] = -1
 
   var queue: seq[int] = @[]
   var qHead = 0
@@ -223,7 +252,8 @@ proc main() =
     let u = queue[qHead]
     inc qHead
     for v in edges[u]:
-      if visited[v]: continue
+      if visited[v]:
+        continue
       visited[v] = true
       parent[v] = u
       inc visitedCount
@@ -242,16 +272,19 @@ proc main() =
         cur = parent[cur]
       var chainStr = ""
       for i in countdown(chain.len - 1, 0):
-        if chainStr.len > 0: chainStr.add " -> "
+        if chainStr.len > 0:
+          chainStr.add " -> "
         chainStr.add chain[i]
       if names[h].startsWith(Unresolved):
         errLine("FAIL: " & names[h])
       else:
-        errLine("FAIL: reachable allocator call in native checkNoAllocRegion: " & names[h])
+        errLine(
+          "FAIL: reachable allocator call in native checkNoAllocRegion: " & names[h]
+        )
       errLine("  call chain: " & chainStr)
     quit(1)
 
-  echo "Native transitive call-graph ok: ", visitedCount,
-       " reachable functions from ", rootNames[0], ", 0 allocator calls"
+  echo "Native transitive call-graph ok: ",
+    visitedCount, " reachable functions from ", rootNames[0], ", 0 allocator calls"
 
 main()

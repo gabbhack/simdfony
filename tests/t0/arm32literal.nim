@@ -17,7 +17,8 @@ proc main() =
   for i in 0 ..< a.len:
     let gotBits = cast[uint32](a[i])
     if gotBits != wantBits:
-      echo "arm32literal mismatch lane=", i, " got=", a[i], " gotBits=", gotBits, " wantBits=", wantBits
+      echo "arm32literal mismatch lane=",
+        i, " got=", a[i], " gotBits=", gotBits, " wantBits=", wantBits
       mismatches += 1
   if mismatches != 0:
     failedAssertImpl("T0 arm32literal: wrong float32 lanes on array[4, float32]")

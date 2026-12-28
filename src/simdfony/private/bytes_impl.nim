@@ -20,48 +20,57 @@ when sizeof(char) != 1:
   {.error: "Simdfony requires 1-byte char".}
 
 func toU8*[T: byte | char](c: T): byte {.inline.} =
-  when T is char: byte(ord(c))
-  else: byte(c)
+  when T is char:
+    byte(ord(c))
+  else:
+    byte(c)
 
 # --- Portable indexed reference loops (zero CPU probe) ---
 
-func findBytePlain*[T: byte | char](x: openArray[T]; first: int; k: byte): int =
+func findBytePlain*[T: byte | char](x: openArray[T], first: int, k: byte): int =
   let n = system.len(x)
   var i = first
   while system.`<`(i, n):
-    if system.`==`(toU8(x[i]), k): return i
+    if system.`==`(toU8(x[i]), k):
+      return i
     inc i
   -1
 
-func countBytePlain*[T: byte | char](x: openArray[T]; first: int; k: byte): int =
+func countBytePlain*[T: byte | char](x: openArray[T], first: int, k: byte): int =
   let n = system.len(x)
   var i = first
   var total = 0
   while system.`<`(i, n):
-    if system.`==`(toU8(x[i]), k): inc total
+    if system.`==`(toU8(x[i]), k):
+      inc total
     inc i
   total
 
-func isAsciiPlain*[T: byte | char](x: openArray[T]; first: int): bool =
+func isAsciiPlain*[T: byte | char](x: openArray[T], first: int): bool =
   let n = system.len(x)
   var i = first
   while system.`<`(i, n):
-    if system.`<=`(128'u8, toU8(x[i])): return false
+    if system.`<=`(128'u8, toU8(x[i])):
+      return false
     inc i
   true
 
 # --- Dispatch helpers (at most 1 probe per call; 0 on empty/reference/short/prefix-hit) ---
 
-func selectScanPath*(exec: Execution; rem: int; op: ScanOp): ScanPath {.inline.} =
+func selectScanPath*(exec: Execution, rem: int, op: ScanOp): ScanPath {.inline.} =
   let cpu =
-    if needsScanProbe(currentBuild, exec, rem, op): probeCpu()
-    else: cpuNone
+    if needsScanProbe(currentBuild, exec, rem, op):
+      probeCpu()
+    else:
+      cpuNone
   chooseScan(currentBuild, cpu, exec, rem, op)
 
-func findByteDispatch[T: byte | char](path: ScanPath; x: openArray[T];
-                                      start: int; k: byte): int {.inline.} =
+func findByteDispatch[T: byte | char](
+    path: ScanPath, x: openArray[T], start: int, k: byte
+): int {.inline.} =
   case path
-  of scanPlain: findBytePlain(x, start, k)
+  of scanPlain:
+    findBytePlain(x, start, k)
   of scanWord8:
     when hasNativeWords:
       swarFindByte(x, start, k)
@@ -95,10 +104,12 @@ func findByteDispatch[T: byte | char](path: ScanPath; x: openArray[T];
     else:
       findBytePlain(x, start, k)
 
-func countByteDispatch[T: byte | char](path: ScanPath; x: openArray[T];
-                                       start: int; k: byte): int {.inline.} =
+func countByteDispatch[T: byte | char](
+    path: ScanPath, x: openArray[T], start: int, k: byte
+): int {.inline.} =
   case path
-  of scanPlain: countBytePlain(x, start, k)
+  of scanPlain:
+    countBytePlain(x, start, k)
   of scanWord8:
     when hasNativeWords:
       swarCountByte(x, start, k)
@@ -132,10 +143,12 @@ func countByteDispatch[T: byte | char](path: ScanPath; x: openArray[T];
     else:
       countBytePlain(x, start, k)
 
-func isAsciiDispatch[T: byte | char](path: ScanPath; x: openArray[T];
-                                     start: int): bool {.inline.} =
+func isAsciiDispatch[T: byte | char](
+    path: ScanPath, x: openArray[T], start: int
+): bool {.inline.} =
   case path
-  of scanPlain: isAsciiPlain(x, start)
+  of scanPlain:
+    isAsciiPlain(x, start)
   of scanWord8:
     when hasNativeWords:
       swarIsAscii(x, start)
@@ -171,18 +184,21 @@ func isAsciiDispatch[T: byte | char](path: ScanPath; x: openArray[T];
 
 # --- Out-of-line slow dispatchers (keeps short-hit fast path compact & spill-free) ---
 
-func findByteSlow[T: byte | char](exec: Execution; x: openArray[T];
-                                  start: int; k: byte): int {.noinline.} =
+func findByteSlow[T: byte | char](
+    exec: Execution, x: openArray[T], start: int, k: byte
+): int {.noinline.} =
   let path = selectScanPath(exec, system.len(x) - start, scanOpFind)
   findByteDispatch(path, x, start, k)
 
-func countByteSlow[T: byte | char](exec: Execution; x: openArray[T];
-                                   first: int; k: byte): int {.noinline.} =
+func countByteSlow[T: byte | char](
+    exec: Execution, x: openArray[T], first: int, k: byte
+): int {.noinline.} =
   let path = selectScanPath(exec, system.len(x) - first, scanOpCount)
   countByteDispatch(path, x, first, k)
 
-func isAsciiSlow[T: byte | char](exec: Execution; x: openArray[T];
-                                 first: int): bool {.noinline.} =
+func isAsciiSlow[T: byte | char](
+    exec: Execution, x: openArray[T], first: int
+): bool {.noinline.} =
   let path = selectScanPath(exec, system.len(x) - first, scanOpAscii)
   isAsciiDispatch(path, x, first)
 
@@ -193,7 +209,11 @@ template runFindBytePrefix(x, first, k, onSlow: untyped): untyped =
     let n = system.len(x)
     var i = first
     let rem0 = n - i
-    let stopAt = if system.`<`(rem0, scanPrefixBytes): n else: i + scanPrefixBytes
+    let stopAt =
+      if system.`<`(rem0, scanPrefixBytes):
+        n
+      else:
+        i + scanPrefixBytes
     var hit = -1
     while system.`<`(i, stopAt):
       if system.`==`(toU8(x[i]), k):
@@ -242,74 +262,108 @@ template runIsAscii(exec, x, first, onRef, onSlow: untyped): untyped =
 
 # --- Production entry points called by simdfony/bytes ---
 
-func findByteAutoImpl*[T: byte | char](x: openArray[T]; first: int;
-                                       k: byte): int {.inline.} =
-  template onSlow(i: int): int = findByteSlow(autoSelect, x, i, k)
+func findByteAutoImpl*[T: byte | char](
+    x: openArray[T], first: int, k: byte
+): int {.inline.} =
+  template onSlow(i: int): int =
+    findByteSlow(autoSelect, x, i, k)
+
   runFindBytePrefix(x, first, k, onSlow)
 
-func findByteImpl*[T: byte | char](exec: Execution; x: openArray[T];
-                                   first: int; k: byte): int {.inline.} =
-  template onRef(rem: int) = discard
-  template onSlow(i: int): int = findByteSlow(exec, x, i, k)
+func findByteImpl*[T: byte | char](
+    exec: Execution, x: openArray[T], first: int, k: byte
+): int {.inline.} =
+  template onRef(rem: int) =
+    discard
+
+  template onSlow(i: int): int =
+    findByteSlow(exec, x, i, k)
+
   runFindByte(exec, x, first, k, onRef, onSlow)
 
-func countByteImpl*[T: byte | char](exec: Execution; x: openArray[T];
-                                    first: int; k: byte): int {.inline.} =
-  template onRef(rem: int) = discard
-  template onSlow(i: int): int = countByteSlow(exec, x, i, k)
+func countByteImpl*[T: byte | char](
+    exec: Execution, x: openArray[T], first: int, k: byte
+): int {.inline.} =
+  template onRef(rem: int) =
+    discard
+
+  template onSlow(i: int): int =
+    countByteSlow(exec, x, i, k)
+
   runCountByte(exec, x, first, k, onRef, onSlow)
 
-func isAsciiImpl*[T: byte | char](exec: Execution; x: openArray[T];
-                                  first: int): bool {.inline.} =
-  template onRef(rem: int) = discard
-  template onSlow(i: int): bool = isAsciiSlow(exec, x, i)
+func isAsciiImpl*[T: byte | char](
+    exec: Execution, x: openArray[T], first: int
+): bool {.inline.} =
+  template onRef(rem: int) =
+    discard
+
+  template onSlow(i: int): bool =
+    isAsciiSlow(exec, x, i)
+
   runIsAscii(exec, x, first, onRef, onSlow)
 
 # --- Isolated trace/measurement adapter (-d:simdfonyTracePlan, §6.1) ---
 # Expands the exact same `run*` bodies as production so trace tests cannot diverge.
 
 when flagTracePlan:
-  proc selectScanPathTraced*(t: var PlanTrace; exec: Execution;
-                             rem: int; op: ScanOp): ScanPath {.inline.} =
+  proc selectScanPathTraced*(
+      t: var PlanTrace, exec: Execution, rem: int, op: ScanOp
+  ): ScanPath {.inline.} =
     let cpu =
-      if needsScanProbe(currentBuild, exec, rem, op): probeCpu()
-      else: cpuNone
+      if needsScanProbe(currentBuild, exec, rem, op):
+        probeCpu()
+      else:
+        cpuNone
     traceScan(t, currentBuild, cpu, exec, rem, op)
 
-  proc findByteSlowTraced[T: byte | char](t: var PlanTrace; exec: Execution;
-                                          x: openArray[T]; start: int;
-                                          k: byte): int {.noinline.} =
+  proc findByteSlowTraced[T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], start: int, k: byte
+  ): int {.noinline.} =
     let path = selectScanPathTraced(t, exec, system.len(x) - start, scanOpFind)
     findByteDispatch(path, x, start, k)
 
-  proc countByteSlowTraced[T: byte | char](t: var PlanTrace; exec: Execution;
-                                           x: openArray[T]; first: int;
-                                           k: byte): int {.noinline.} =
+  proc countByteSlowTraced[T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], first: int, k: byte
+  ): int {.noinline.} =
     let path = selectScanPathTraced(t, exec, system.len(x) - first, scanOpCount)
     countByteDispatch(path, x, first, k)
 
-  proc isAsciiSlowTraced[T: byte | char](t: var PlanTrace; exec: Execution;
-                                         x: openArray[T]; first: int): bool {.noinline.} =
+  proc isAsciiSlowTraced[T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], first: int
+  ): bool {.noinline.} =
     let path = selectScanPathTraced(t, exec, system.len(x) - first, scanOpAscii)
     isAsciiDispatch(path, x, first)
 
-  proc traceFindByte*[T: byte | char](t: var PlanTrace; exec: Execution;
-                                      x: openArray[T]; first: int; k: byte): int =
+  proc traceFindByte*[T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], first: int, k: byte
+  ): int =
     template onRef(rem: int) =
       discard traceScan(t, currentBuild, cpuNone, exec, rem, scanOpFind)
-    template onSlow(i: int): int = findByteSlowTraced(t, exec, x, i, k)
+
+    template onSlow(i: int): int =
+      findByteSlowTraced(t, exec, x, i, k)
+
     runFindByte(exec, x, first, k, onRef, onSlow)
 
-  proc traceCountByte*[T: byte | char](t: var PlanTrace; exec: Execution;
-                                       x: openArray[T]; first: int; k: byte): int =
+  proc traceCountByte*[T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], first: int, k: byte
+  ): int =
     template onRef(rem: int) =
       discard traceScan(t, currentBuild, cpuNone, exec, rem, scanOpCount)
-    template onSlow(i: int): int = countByteSlowTraced(t, exec, x, i, k)
+
+    template onSlow(i: int): int =
+      countByteSlowTraced(t, exec, x, i, k)
+
     runCountByte(exec, x, first, k, onRef, onSlow)
 
-  proc traceIsAscii*[T: byte | char](t: var PlanTrace; exec: Execution;
-                                     x: openArray[T]; first: int): bool =
+  proc traceIsAscii*[T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], first: int
+  ): bool =
     template onRef(rem: int) =
       discard traceScan(t, currentBuild, cpuNone, exec, rem, scanOpAscii)
-    template onSlow(i: int): bool = isAsciiSlowTraced(t, exec, x, i)
+
+    template onSlow(i: int): bool =
+      isAsciiSlowTraced(t, exec, x, i)
+
     runIsAscii(exec, x, first, onRef, onSlow)

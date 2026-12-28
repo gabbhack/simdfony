@@ -1,0 +1,61 @@
+diff --git a/src/arkham/x64/value.nim b/src/arkham/x64/value.nim
+index f72b9b58..f0ff185f 100644
+--- a/src/arkham/x64/value.nim
++++ b/src/arkham/x64/value.nim
+@@ -1361,4 +1361,5 @@ proc aggrAddrInto*(g: var CodeGen; lv: Cursor; dest: Reg; aslot: AsmSlot; doBind
+   else:
+     if doBind: g.bindTemp(dest, aslot)                  # bind first: a global base leas &g into dest
++    let resultName = g.rb.boundName(dest)
+     var bound: seq[Reg] = @[]
+     g.bindLvalGlobalBases(lv, bound)                    # bind any UNBOUND global-base reg first
+@@ -1367,4 +1368,8 @@ proc aggrAddrInto*(g: var CodeGen; lv: Cursor; dest: Reg; aslot: AsmSlot; doBind
+       g.emReg dest
+       g.emLvalAddr(lv)
++    # A spilled index can borrow dest and rebind it as an integer. Keep that
++    # type through the address read; only the result of lea is a pointer.
++    if doBind and g.rb.boundName(dest) != resultName:
++      g.bindTemp(dest, aslot)
+     g.unbindLvalTemps(lv)
+     for r in bound: g.unbindTemp(r)
+diff --git a/tests/native/arkham/lea_borrowed_index.c.nif b/tests/native/arkham/lea_borrowed_index.c.nif
+new file mode 100644
+index 00000000..4a36ae34
+--- /dev/null
++++ b/tests/native/arkham/lea_borrowed_index.c.nif
+@@ -0,0 +1,29 @@
++(.nif27)
++(stmts
++ (proc :exit.0 (params (param :code.0 . (i 32))) . (pragmas (importc "exit")) (stmts .))
++ (proc :check.0
++  (params
++   (param :p.0 . (ptr (i 32)))
++   (param :q.0 . (ptr (i 32)))
++   (param :a.0 . (i 64)) (param :b.0 . (i 64))
++   (param :c.0 . (i 64)) (param :d.0 . (i 64))
++   (param :e.0 . (i 64)) (param :f.0 . (i 64))
++   (param :g.0 . (i 64)) (param :h.0 . (i 64))
++   (param :j.0 . (i 64)))
++  (i 64) .
++  (stmts
++   (var :k.0 . (i 64) (add (i 64) j.0 1))
++   (if (elif (eq (addr (pat p.0 k.0)) q.0)
++        (stmts
++         (ret (add (i 64)
++          (add (i 64) (add (i 64) a.0 b.0) (add (i 64) c.0 d.0))
++          (add (i 64) (add (i 64) e.0 f.0) (add (i 64) g.0 h.0)))))))
++   (ret -1)))
++ (proc :main.0 (params) (i 32) (pragmas (exportc "main"))
++  (stmts
++   (var :buf.0 . (array (i 32) 4) .)
++   (if (elif (neq (call check.0 (addr (at buf.0 0)) (addr (at buf.0 2)) 1 2 3 4 5 6 7 8 1) 36)
++        (stmts (call exit.0 1))))
++   (if (elif (neq (call check.0 (addr (at buf.0 0)) (addr (at buf.0 2)) 1 2 3 4 5 6 7 8 2) -1)
++        (stmts (call exit.0 2))))
++   (call exit.0 0))))
+diff --git a/tests/native/arkham/lea_borrowed_index.exitcode b/tests/native/arkham/lea_borrowed_index.exitcode
+new file mode 100644
+index 00000000..573541ac
+--- /dev/null
++++ b/tests/native/arkham/lea_borrowed_index.exitcode
+@@ -0,0 +1 @@
++0

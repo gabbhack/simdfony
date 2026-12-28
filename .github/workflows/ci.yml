@@ -13,11 +13,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   linux:
-    name: ${{ matrix.group }}
+    name: pin-${{ matrix.group }}
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(github.event_name == 'schedule' && '["debug"]' || github.event_name == 'workflow_dispatch' && '["contracts","release","sanitize","x86","cross","debug"]' || '["contracts","release","sanitize","x86","cross"]') }}
+        group: ${{ fromJSON(github.event_name == 'schedule' && '["v2-debug","arm64-native"]' || github.event_name == 'workflow_dispatch' && '["v2-gates","v2-release","v2-sanitize","v2-x86","v2-cross","v2-debug"]' || '["v2-gates","v2-release","v2-sanitize","v2-x86","v2-cross"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -28,13 +28,86 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-user clang llvm
-      - name: Bootstrap pinned Nimony
+      - name: Bootstrap pinned Nimony (PIN)
         run: |
-          tools/bootstrap.sh
-          echo "$PWD/.tools/nimony/bin" >> "$GITHUB_PATH"
+          tools/bootstrap.sh --profile PIN
+          echo "$PWD/.tools/pin/nimony/bin" >> "$GITHUB_PATH"
           echo "$PWD/.tools/zig" >> "$GITHUB_PATH"
-      - name: Run checks
-        run: tools/ci.sh "${{ matrix.group }}"
+          echo "NIMONY_PIN=$PWD/.tools/pin/nimony/bin/nimony" >> "$GITHUB_ENV"
+          echo "ZIG=$PWD/.tools/zig/zig" >> "$GITHUB_ENV"
+      - name: Run V2 CI group (PIN)
+        run: tools/ci.sh --profile PIN --src src "${{ matrix.group }}"
+  linux-next:
+    name: ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(github.event_name == 'schedule' && '["v2-debug","arm64-native","next-gates"]' || github.event_name == 'workflow_dispatch' && '["next-gates","next-release","v2-sanitize","v2-cross","v2-debug"]' || '["next-gates","next-release","v2-sanitize","v2-cross"]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install host tools and emulators
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user clang llvm
+      - name: Bootstrap candidate Nimony (NEXT)
+        run: |
+          tools/bootstrap.sh --profile NEXT
+          echo "$PWD/.tools/next/nimony/bin" >> "$GITHUB_PATH"
+          echo "$PWD/.tools/zig" >> "$GITHUB_PATH"
+          echo "NIMONY_NEXT=$PWD/.tools/next/nimony/bin/nimony" >> "$GITHUB_ENV"
+          echo "ZIG=$PWD/.tools/zig/zig" >> "$GITHUB_ENV"
+      - name: Run V2 CI group (NEXT)
+        env:
+          V2_T6B_SKIP_BENCH: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
+        run: tools/ci.sh --profile NEXT --src src "${{ matrix.group }}"
+  nimony-master:
+    if: github.event_name == 'schedule'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Bootstrap upstream Nimony
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user
+          tools/bootstrap.sh --profile MASTER
+          printf 'PIN `%s`\n\nNEXT `%s`\n\nMASTER `%s`\n' \
+            "$(cat nimony.rev)" "$(cat nimony.next.rev)" "$(cat .tools/master/nimony/.nimony.rev)" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check client compatibility and run native T0 regressions
+        shell: bash
+        run: |
+          source tools/cases.sh
+          nimony="$PWD/.tools/master/nimony/bin/nimony"
+          out="$RUNNER_TEMP/nimony-master"
+          export XDG_CACHE_HOME="$out/xdg"
+          mkdir -p "$XDG_CACHE_HOME"
+          rc=0
+          for t in "${test_cases[@]}"; do
+            echo "Checking $t"
+            "$nimony" check --fullCheck --path:src --silentMake \
+              --nimcache:"$out/check/$t" "tests/$t.nim" || rc=1
+          done
+          for t in mul3_plain mul3_simdloop arm32literal arm32openarray arm32splat; do
+            cpu=amd64
+            runner=()
+            if [[ $t == arm32* ]]; then cpu=arm64; runner=(qemu-aarch64); fi
+            echo "Running $t on $cpu"
+            if "$nimony" n --cpu:"$cpu" -d:release -d:simdfonyV2 --path:src --silentMake \
+                --nimcache:"$out/$t.cache" -o:"$out/$t" "tests/t0/$t.nim"; then
+              "${runner[@]}" "$out/$t" || rc=1
+            else
+              rc=1
+            fi
+          done
+          exit "$rc"
   compiler-compatibility:
     runs-on: ubuntu-24.04
     container: debian:bookworm-slim
@@ -47,5 +120,5 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Check FP16 and fixed versus scalable SVE targets
+      - name: Check V2 headers (FP16 and fixed versus scalable SVE targets)
         run: tools/compat.sh

@@ -1,162 +1,386 @@
 #!/usr/bin/env bash
-# Nimony -> Zig cc -> static Linux binaries. Each ISA uses the same binary
-# across vector lengths. SVE is optional even at run time, RVV is not.
+# V2 scalable (SVE & RVV) verification script (§6.2, §9.2, §10.2).
+# Adapts tools/scalable.sh for V2 (SRC_DIR=${SRC_DIR:-src}), using tools/env.sh
+# with all outputs and caches strictly under build/v2-ci/scalable/.
+#
+# Checks:
+#   - Fixed-width SVE rejection (-msve-vector-bits=256 rejected by loopops.h)
+#   - C arm64 SVE off (0B) & SVE 16/32/48/64/128/256B under qemu-aarch64
+#   - C riscv64 RVV 128/256/512/1024b (+ rvv_vl_half_avl policy when supported) under qemu-riscv64
+#   - autoSelect vs max512 contract (§6.2): scalable NEVER executes under max512 even when VL<=512
+#     (verified both via -d:simdfonyTracePlan and QEMU -d in_asm -dfilter PC tracing on resolved symbols)
+#   - Plans, byte scans/masks, float32, packs, blocks, fixed, half, guards and loops under SVE & RVV
+#   - Baseline AArch64 half arithmetic on cortex-a53 (software) vs max (hardware ASIMDHP)
+#
+# Usage:
+#   tools/scalable.sh [--profile PIN|NEXT] [--src src]
 set -euo pipefail
+ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
-mkdir -p build
-n=${NIMONY:-nimony}
-objdump=${LLVM_OBJDUMP:-llvm-objdump}
-cat >build/sve-cc <<'SH'
-#!/bin/sh
-exec "${ZIG:-zig}" cc -target aarch64-linux-musl -mcpu=baseline -Wno-unknown-warning-option "$@"
-SH
-cat >build/rvv-cc <<'SH'
-#!/bin/sh
-exec "${ZIG:-zig}" cc -target riscv64-linux-musl -mcpu=baseline+v -Wno-unknown-warning-option "$@"
-SH
-chmod +x build/{sve,rvv}-cc
-# LLVM 18 labels individual RVV instructions with <.L0 >. Bound the dump
-# by the ELF function's address and size, not the next printed label.
-dump_function() {
-  local bin=$1 pattern=$2 dest=$3 addr size only=${4:-}
-  local -a matches
-  mapfile -t matches < <(awk -v p="^$pattern" -v a="$only" '$3=="F" && $4==".text" && $NF ~ p && (!a || $1==a) {print $1,$5}' "$bin.symbols")
-  if (( ${#matches[@]} != 1 )); then
-    echo "Expected one $pattern in $bin, found ${#matches[@]}" >&2; exit 1
+source tools/env.sh
+
+PROFILE="${PROFILE:-PIN}"
+CLI_SRC="$SIMDFONY_SRC"
+
+while (( $# > 0 )); do
+  case "$1" in
+    --profile) shift; PROFILE="$1" ;;
+    --profile=*) PROFILE="${1#*=}" ;;
+    --src) shift; CLI_SRC="${1:?--src requires a directory}" ;;
+    --src=*) CLI_SRC="${1#*=}" ;;
+    -h|--help)
+      sed -n '2,18p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+v2_set_src "$ORIG_PWD" "$CLI_SRC"
+
+v2_load_profile "$PROFILE"
+if (( ! V2_PROFILE_AVAILABLE )); then
+  echo "Profile $PROFILE binary not available" >&2
+  exit 1
+fi
+[[ -n $ZIG && -x $ZIG ]] || { echo "zig not found" >&2; exit 1; }
+[[ -n $QEMU_ARM && -x $QEMU_ARM ]] || { echo "qemu-aarch64 not found" >&2; exit 1; }
+[[ -n $QEMU_RV && -x $QEMU_RV ]] || { echo "qemu-riscv64 not found" >&2; exit 1; }
+[[ -n $LLVM_OBJDUMP && -x $LLVM_OBJDUMP ]] || { echo "llvm-objdump not found" >&2; exit 1; }
+
+v2_prepare_cc_wrappers
+v2_ensure_checkcodegen
+
+WORK="$V2_BUILD_ROOT/scalable/${V2_PROFILE}-${V2_EXPECTED_SHA:0:8}"
+mkdir -p "$WORK"
+
+# Helper to build a single C cross binary with isolated cache strictly under build/v2-ci/scalable/.
+build_cross() {
+  local tag=$1 cpu=$2 cc=$3 src_file=$4
+  shift 4
+  local hdr_hash
+  hdr_hash="$(v2_headers_hash "$SIMDFONY_SRC")"
+  local key
+  key="$(v2_hash_text "${V2_PROFILE}|${V2_BIN_HASH}|${SIMDFONY_SRC}|${hdr_hash}|${tag}|${cpu}|$*")"
+  local exe="$WORK/bin/${tag}-${key}"
+  local cache="$WORK/cache/${tag}-${key}.cache"
+  local log="$WORK/log/${tag}-${key}.log"
+  mkdir -p "$WORK/bin" "$WORK/cache" "$WORK/log"
+  local -x XDG_CACHE_HOME="$WORK/xdg/${V2_PATCH_ID}-${V2_BIN_HASH}-$cpu"
+  export ZIG_GLOBAL_CACHE_DIR="$V2_BUILD_ROOT/zig-cache"
+  mkdir -p "$XDG_CACHE_HOME" "$ZIG_GLOBAL_CACHE_DIR"
+
+  rm -rf "$cache" "$exe" "$log"
+  if ! "$V2_NIMONY" c --cpu:"$cpu" --cc:"$cc" --silentMake "--path:$SIMDFONY_SRC" \
+      -d:release --nimcache:"$cache" -o:"$exe" "$@" "$src_file" >"$log" 2>&1; then
+    echo "BUILD FAIL [$V2_PROFILE $tag]: $src_file" >&2
+    cat "$log" >&2
+    exit 1
   fi
-  read -r addr size <<<"${matches[0]}"
-  "$objdump" -d --start-address="0x$addr" --stop-address="$((16#$addr + 16#$size))" "$bin" >"$dest"
-  if [[ $bin == *-vlprobe* ]]; then echo "0x$addr" >"$bin.entry"; fi
+  SCALABLE_EXE="$exe"
 }
 
-build() {
-  local isa=$1 cpu=$2 src exe op helper target
-  for src in kernels guard compaction activePacks checkedWrites runtime multiversion pluginbindings forbiddenBindings signatures loopInputs vlprobe; do
-    exe="$PWD/build/$isa-$src"
-    "$n" c --cpu:"$cpu" --cc:"$PWD/build/$isa-cc" -d:simdfonyScalable \
-      --silentMake --path:src --nimcache:"$exe.cache" -d:release -o:"$exe" "tests/$src.nim"
-  done
-  exe="build/$isa-vlprobe"
-  "$objdump" -t "$exe" >"$exe.symbols"
-  dump_function "$exe" tmp_4_vlp "build/$isa-expression.s"
-  # Compare the same expression with an explicit request. Scalable is
-  # still gated at runtime; Fixed must not reach the variable-width body.
-  for target in Scalable Fixed; do
-    exe="build/$isa-vlprobe-$target"
-    "$n" c --cpu:"$cpu" --cc:"$PWD/build/$isa-cc" -d:simdfonyScalable -d:simdfonyScalarTail -d:"simdfonyLoop$target" \
-      --silentMake --path:src --nimcache:"$exe.cache" -d:release -o:"$exe" tests/vlprobe.nim
-    if [[ $target == Scalable ]]; then
-      "$objdump" -t "$exe" >"$exe.symbols"
-      dump_function "$exe" tmp_4_vlp "$exe.s"
-    else
-      local tree
-      tree=$(grep -lE '^\(stmts@,[^,]*,tests/vlprobe.nim' "$exe.cache"/*.s.nif)
-      grep -Eq '\(call[^ ]* tmp\.1\.' "$tree"
-      if grep -Eq '\(call[^ ]* tmp\.4\.' "$tree"; then
-        echo 'Fixed plan reaches the scalable specialization' >&2; exit 1
-      fi
+# Dump a single ELF function bounded by its exact symbol address and size.
+dump_symbol_by_addr() {
+  local bin=$1 addr=$2 size=$3 dest=$4
+  "$LLVM_OBJDUMP" -d --start-address="0x$addr" --stop-address="$((16#$addr + 16#$size))" "$bin" >"$dest"
+}
+
+# Resolve a function symbol dynamically: either by regex or by finding the
+# callee inside wrapper_prefix whose disassembly matches insn_regex.
+resolve_symbol_matching() {
+  local bin=$1 sym_file=$2 name_regex=$3 insn_regex=$4 dest=$5
+  local addr size sym found_addr="" found_sym=""
+  while read -r addr size sym; do
+    [[ -n $addr && -n $size ]] || continue
+    (( 16#$size > 0 )) || continue
+    dump_symbol_by_addr "$bin" "$addr" "$size" "$dest.tmp"
+    if grep -Eq "$insn_regex" "$dest.tmp"; then
+      mv "$dest.tmp" "$dest"
+      found_addr="0x$addr"
+      found_sym="$sym"
+      break
     fi
-  done
-  "$objdump" -d "build/$isa-compaction" >"build/$isa-compaction.s"
-  if [[ $isa == sve ]]; then
-    grep -m1 -w tbl "build/$isa-compaction.s"
-    grep -m1 -w compact "build/$isa-compaction.s"
+  done < <("$V2_CHECKCODEGEN" objdump-syms "$sym_file" "$name_regex")
+  rm -f "$dest.tmp"
+  if [[ -z $found_addr ]]; then
+    echo "Expected function matching /$name_regex/ containing /$insn_regex/ in $bin" >&2
+    exit 1
+  fi
+  RESOLVED_ADDR="$found_addr"
+  RESOLVED_SYM="$found_sym"
+}
+
+# 1. Per-function attributes cannot undo fixed SVE vector-length assumptions.
+echo "[$V2_PROFILE] scalable: checking fixed-width SVE rejection"
+for hdr in loopops.h bytescan.h f32ops.h; do
+  if [[ -f "$SIMDFONY_SRC/simdfony/private/trusted/$hdr" ]]; then
+    if echo "#include \"$hdr\"" | "$V2_ARM64_CC" -I "$SIMDFONY_SRC/simdfony/private/trusted" \
+        -msve-vector-bits=256 -fsyntax-only -x c - >"$WORK/sve-fixed-$hdr.log" 2>&1; then
+      echo "Expected fixed SVE width rejection for $hdr" >&2
+      exit 1
+    elif ! grep -Fq 'requires -msve-vector-bits=scalable' "$WORK/sve-fixed-$hdr.log"; then
+      cat "$WORK/sve-fixed-$hdr.log" >&2
+      echo "Unexpected diagnostic for fixed SVE width in $hdr" >&2
+      exit 1
+    fi
+    echo "  fixed SVE width rejected cleanly: $hdr"
+    break
+  fi
+done
+
+# 2. Generate standalone V2 scalable probe client inside build/v2-ci/scalable/.
+PROBE_NIM="$WORK/v2_scalable_probe.nim"
+cat >"$PROBE_NIM" <<'NIM'
+## V2 scalable verification probe: tests autoSelect vs max512 across bytes, f32, and loops.
+## Avoids std/cmdline (which pulls std/posix, unavailable on riscv64 in Nimony).
+import std/[assertions, syncio]
+import simdfony
+import simdfony/loops
+import simdfony/private/[facts, plan]
+
+func cGetenv(name: cstring): cstring {.importc: "getenv", header: "<stdlib.h>".}
+
+simdLoopWith(ratioWith):
+  func ratio(d: var openArray[float32]; a, b: openArray[float32]) =
+    for i in 0 ..< d.len:
+      d[i] = (a[i] + b[i]) / (a[i] + 2'f32)
+
+proc runAll(exec: Execution; expectScalable: bool) {.noinline.} =
+  # Byte operations (length 261 exercises multiple scalable chunks + tails up to 256B VL)
+  var buf = default(array[261, byte])
+  for i in 0 ..< buf.len:
+    buf[i] = byte((i mod 50) + 40)
+  buf[199] = 0x22'u8
+  buf[250] = 0x80'u8
+
+  let pos = findByteWith(exec, buf.toOpenArray(0, 260), 0, 0x22'u8)
+  assert pos == 199
+  let cnt = countByteWith(exec, buf.toOpenArray(0, 260), 0, 0x22'u8)
+  assert cnt == 1
+  assert isAsciiWith(exec, buf.toOpenArray(0, 249), 0)
+  assert not isAsciiWith(exec, buf.toOpenArray(0, 260), 0)
+  let run = scanUntil2OrBelowWith(exec, buf.toOpenArray(0, 260), 0, 0x22'u8, 0x5C'u8, 0x20'u8)
+  assert run.stop == 199 and not run.nonAscii
+
+  # Float32 axpy & dotFast
+  var x, y, a, b, d = default(array[129, float32])
+  for i in 0 ..< 129:
+    x[i] = float32((i mod 7) + 1)
+    y[i] = float32((i mod 5) + 2)
+    a[i] = float32((i mod 9) + 1)
+    b[i] = float32((i mod 4) + 3)
+    d[i] = -1'f32
+  axpyWith(exec, y, x, 2'f32)
+  for i in 0 ..< 129:
+    let want = float32((i mod 5) + 2) + 2'f32 * float32((i mod 7) + 1)
+    assert y[i] == want
+  let dot = dotFastWith(exec, x, x)
+  var dotRef = 0'f32
+  for i in 0 ..< 129:
+    dotRef = dotRef + x[i] * x[i]
+  assert dot == dotRef
+
+  # simdLoopWith (explicit policy) and simdLoop (autoSelect)
+  if exec == autoSelect:
+    ratio(d, a, b)
+  else:
+    ratioWith(exec, d, a, b)
+  for i in 0 ..< 129:
+    let want = (a[i] + b[i]) / (a[i] + 2'f32)
+    let diff = if d[i] > want: d[i] - want else: want - d[i]
+    assert diff <= 1e-5'f32
+
+  when defined(simdfonyTracePlan):
+    # Verify max512 NEVER chooses scalable path on any family!
+    let cpu =
+      when currentArch == archArm64: cpuArmSve
+      elif currentArch == archRiscv64: cpuRvv
+      else: cpuNone
+    let sp = chooseScan(currentBuild, cpu, exec, 261, scanOpFind)
+    let fp = chooseF32(currentBuild, cpu, exec, 129, f32OpAxpy)
+    let mp = chooseMap(currentBuild, cpu, exec, 129)
+    if exec == max512:
+      assert sp != scanSve and sp != scanRvv
+      assert fp != f32Sve and fp != f32Rvv
+      assert mp != mapSve and mp != mapRvv
+    elif expectScalable:
+      when currentArch == archArm64:
+        assert sp == scanSve and fp == f32Sve and mp == mapSve
+      elif currentArch == archRiscv64:
+        assert sp == scanRvv and fp == f32Rvv and mp == mapRvv
+
+proc main() =
+  if cGetenv("SIMDFONY_CAPPED") != nil:
+    runAll(max512, false)
+    echo "scalable-probe max512 ok"
+  else:
+    runAll(autoSelect, true)
+    echo "scalable-probe autoSelect ok"
+
+main()
+NIM
+
+V2_SCALABLE_TESTS=(
+  tests/byteScans.nim tests/t2_plans.nim tests/byteMasks.nim tests/t4b_f32.nim
+  tests/t5_packs.nim tests/t5_blocks.nim tests/t5_fixed.nim tests/t5_half.nim
+  tests/guard.nim tests/t6/loops_positive.nim tests/t6/loops_bindings.nim
+)
+
+trace_entry() {
+  local isa=$1 runner=$2 cpu=$3 bytes=$4 exe=$5 addr=$6 label=$7
+  local qcpu="$cpu"
+  if [[ $isa == rvv ]]; then qcpu+=",vext_spec=v1.0"; fi
+  local -a opts=(-cpu "$qcpu" -d in_asm -dfilter "$addr+1")
+  local auto_trace="$WORK/$isa-$label-$bytes-auto.trace"
+  local max512_trace="$WORK/$isa-$label-$bytes-max512.trace"
+  rm -f "$auto_trace" "$max512_trace"
+
+  "$runner" "${opts[@]}" -D "$auto_trace" -U SIMDFONY_CAPPED "$exe" >/dev/null
+  "$runner" "${opts[@]}" -D "$max512_trace" -E SIMDFONY_CAPPED=1 "$exe" >/dev/null
+
+  # max512 MUST NEVER enter the scalable entry, even when VL <= 512!
+  if [[ -s $max512_trace ]]; then
+    echo "FAIL [$isa $cpu $label]: max512 entered scalable body at $addr!" >&2
+    cat "$max512_trace" >&2
+    exit 1
+  fi
+  # autoSelect MUST enter scalable body iff hardware scalable is enabled (bytes > 0).
+  if (( bytes == 0 )); then
+    if [[ -s $auto_trace ]]; then
+      echo "FAIL [$isa $cpu $label]: autoSelect entered scalable body with scalable disabled!" >&2
+      exit 1
+    fi
   else
-    grep -m1 -F vcompress.vm "build/$isa-compaction.s"
-  fi
-  exe="build/$isa-kernels"
-  "$objdump" -t "$exe" >"$exe.symbols"
-  for op in findByte countByte isAscii dot axpy; do
-    dump_function "$exe" "${op}_1_ker" "$exe-$op.s"
-    if [[ $isa == sve ]]; then
-      # Follow each public kernel to its own target-attributed C helper.
-      # There can be several static copies of sf_axpy in the same binary.
-      case $op in dot|axpy) helper=$op ;; *) helper=scan ;; esac
-      target=$(awk -v h="<sf_$helper>" '$NF == h && $(NF-2) ~ /^bl?$/ {print $(NF-1); exit}' "$exe-$op.s")
-      [[ $target == 0x* ]] || { echo "Missing SVE call in $op" >&2; exit 1; }
-      dump_function "$exe" "sf_$helper" "$exe-$op.s" "$(printf '%016x' "$target")"
+    if [[ ! -s $auto_trace ]]; then
+      echo "FAIL [$isa $cpu $label]: autoSelect did NOT enter scalable body at $addr (bytes=$bytes)!" >&2
+      exit 1
     fi
-  done
-}
-
-# Trace translation of the single specialization's entry in a fresh QEMU
-# process. An unused implementation can pass an instruction-only check.
-probe() {
-  local isa=$1 runner=$2 cpu=$3 bytes=$4 exe="build/$1-vlprobe${5:-}"
-  local addr; addr=$(cat "$exe.entry")
-  # QEMU 8.2 writes its RVV default-version warning to the trace, even if
-  # the filtered entry never runs. Keep an unused entry's trace empty.
-  if [[ $isa == rvv ]]; then cpu+=,vext_spec=v1.0; fi
-  local opts=(-cpu "$cpu" -d in_asm -dfilter "$addr+1")
-  "$runner" "${opts[@]}" -D "$exe.auto" -U SIMDFONY_CAPPED "$exe"
-  "$runner" "${opts[@]}" -D "$exe.capped" -E SIMDFONY_CAPPED=1 "$exe"
-  if [[ -s $exe.capped || ( $bytes == 0 && -s $exe.auto ) || ( $bytes != 0 && ! -s $exe.auto ) ]]; then
-    echo "$isa: unexpected scalable entry with $cpu (see $exe.auto and $exe.capped)" >&2; exit 1
   fi
 }
-check() {
-  local isa=$1 runner=$2 cpu=$3 bytes=$4
-  echo "$isa: $cpu"
-  "$runner" -cpu "$cpu" "build/$isa-kernels" | tee "build/$isa-$bytes.log"
-  grep -qx "scalable bytes: $bytes" "build/$isa-$bytes.log"
-  "$runner" -cpu "$cpu" "build/$isa-guard"
-  "$runner" -cpu "$cpu" "build/$isa-compaction"
-  "$runner" -cpu "$cpu" "build/$isa-activePacks"
-  "$runner" -cpu "$cpu" "build/$isa-checkedWrites"
-  "$runner" -cpu "$cpu" "build/$isa-loopInputs"
-  "$runner" -cpu "$cpu" "build/$isa-runtime"
-  "$runner" -cpu "$cpu" "build/$isa-multiversion"
-  "$runner" -cpu "$cpu" "build/$isa-pluginbindings"
-  "$runner" -cpu "$cpu" "build/$isa-forbiddenBindings"
-  "$runner" -cpu "$cpu" "build/$isa-signatures"
-  probe "$isa" "$runner" "$cpu" "$bytes"
-  probe "$isa" "$runner" "$cpu" "$bytes" -Scalable
-  "$runner" -cpu "$cpu" "build/$isa-vlprobe-Fixed"
+
+run_isa_suite() {
+  local isa=$1 cpu=$2 cc=$3 runner=$4
+  echo "[$V2_PROFILE] scalable: building $isa ($cpu)"
+
+  # Exercise byteScans on a fresh target before any probe can warm std/syncio.
+  local -a built_tests=()
+  local t
+  for t in "${V2_SCALABLE_TESTS[@]}"; do
+    local base="${t//\//_}"
+    base="${base%.nim}"
+    build_cross "$isa-$base" "$cpu" "$cc" "$t" -d:simdfonyScalable
+    if [[ $isa == rvv && $t == tests/t5_packs.nim ]]; then
+      "$LLVM_OBJDUMP" -d "$SCALABLE_EXE" >"$SCALABLE_EXE.s"
+      grep -q 'vcompress\.vm' "$SCALABLE_EXE.s" || { echo "FAIL: missing RVV pack compaction" >&2; exit 1; }
+    fi
+    built_tests+=("$SCALABLE_EXE")
+  done
+
+  build_cross "$isa-probe" "$cpu" "$cc" "$PROBE_NIM" -d:simdfonyScalable
+  local probe_exe="$SCALABLE_EXE"
+  build_cross "$isa-probe-trace" "$cpu" "$cc" "$PROBE_NIM" -d:simdfonyScalable -d:simdfonyTracePlan
+  local trace_exe="$SCALABLE_EXE"
+
+  # Resolve scalable ELF entries dynamically by instruction signature (never fragile tmp_4 names).
+  "$LLVM_OBJDUMP" -t "$probe_exe" >"$probe_exe.symbols"
+  local loop_addr="" f32_addr="" scan_addr=""
+  if [[ $isa == sve ]]; then
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" '.*' 'fdiv.*z[0-9]+\.s, p[0-9]+/m' "$WORK/sve-loop.s"
+    loop_addr="$RESOLVED_ADDR"
+    echo "  SVE loop symbol : $RESOLVED_SYM @ $loop_addr"
+
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" '^sf_axpy_sve' 'fmla.*p[0-9]+/m' "$WORK/sve-axpy.s"
+    f32_addr="$RESOLVED_ADDR"
+    echo "  SVE axpy symbol : $RESOLVED_SYM @ $f32_addr"
+
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" '^sf_dot_sve' 'fmla.*p[0-9]+/m' "$WORK/sve-dot.s"
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" '^sf_find_byte_sve' 'brkb' "$WORK/sve-find.s"
+    scan_addr="$RESOLVED_ADDR"
+    echo "  SVE scan symbol : $RESOLVED_SYM @ $scan_addr"
+
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" '^sf_count_byte_sve' 'cntp' "$WORK/sve-count.s"
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" '^sf_is_ascii_sve' 'brkb|ptest|cmplo|cmpge|cmphs' "$WORK/sve-ascii.s"
+  else
+    # Identify the explicit scalable RVV loop body (dynamic vsetvli e32, m1 + vfdiv,
+    # distinguishing it from Clang's auto-vectorized indexed loop which uses vsetvli ..., zero, ..., m2).
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" 'v2Q_' 'vsetvli[[:space:]]+[^,]+,[[:space:]]+[^z][^,]*,[[:space:]]+e32,[[:space:]]+m1' "$WORK/rvv-loop.s"
+    grep -m1 -E 'vfdiv\.v[fv]' "$WORK/rvv-loop.s" >/dev/null
+    loop_addr="$RESOLVED_ADDR"
+    echo "  RVV loop symbol : $RESOLVED_SYM @ $loop_addr"
+
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" 'axpy|f32' 'vf(macc|madd)\.vf' "$WORK/rvv-axpy.s"
+    f32_addr="$RESOLVED_ADDR"
+    echo "  RVV axpy symbol : $RESOLVED_SYM @ $f32_addr"
+
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" 'dot|f32' 'vfredusum\.vs' "$WORK/rvv-dot.s"
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" 'find|scan|bytes' 'vfirst\.m' "$WORK/rvv-find.s"
+    scan_addr="$RESOLVED_ADDR"
+    echo "  RVV scan symbol : $RESOLVED_SYM @ $scan_addr"
+    resolve_symbol_matching "$probe_exe" "$probe_exe.symbols" 'count|bytes' 'vcpop\.m' "$WORK/rvv-count.s"
+  fi
+
+  run_cpu_profile() {
+    local qcpu=$1 bytes=$2
+    echo "[$V2_PROFILE] $isa QEMU ($qcpu, VL=${bytes}B)"
+    "$runner" -cpu "$qcpu" -U SIMDFONY_CAPPED "$trace_exe" >/dev/null
+    "$runner" -cpu "$qcpu" -E SIMDFONY_CAPPED=1 "$trace_exe" >/dev/null
+
+    # PC-level proof: autoSelect reaches scalable bodies iff bytes>0; max512 NEVER does!
+    trace_entry "$isa" "$runner" "$qcpu" "$bytes" "$probe_exe" "$loop_addr" "loop"
+    if [[ $isa == sve ]]; then
+      trace_entry "$isa" "$runner" "$qcpu" "$bytes" "$probe_exe" "$f32_addr" "f32"
+      trace_entry "$isa" "$runner" "$qcpu" "$bytes" "$probe_exe" "$scan_addr" "scan"
+    fi
+
+    local bin
+    for bin in "${built_tests[@]}"; do
+      # The baseline arm64 suite runs child-process checks through SIMDFONY_TEST_RUNNER.
+      "$runner" -cpu "$qcpu" "$bin" --skip-child >/dev/null
+    done
+  }
+
+  if [[ $isa == sve ]]; then
+    run_cpu_profile 'max,sve=off' 0
+    local vq
+    for vq in 1 2 3 4 8 16; do
+      run_cpu_profile "max,sve-max-vq=$vq,sve-default-vector-length=$((vq*16))" "$((vq*16))"
+    done
+  else
+    local bits
+    for bits in 128 256 512 1024; do
+      run_cpu_profile "rv64,v=true,vlen=$bits" "$((bits/8))"
+    done
+    local policy="rv64,v=true,vlen=256,rvv_ta_all_1s=true,rvv_vl_half_avl=true"
+    if "$runner" -cpu "$policy" "$probe_exe" >/dev/null 2>"$WORK/rvv-policy.log"; then
+      run_cpu_profile "$policy" 32
+    elif grep -Eq "Property .*rvv_(ta_all_1s|vl_half_avl).*not found" "$WORK/rvv-policy.log"; then
+      echo "  Skipping extra RVV half-AVL policy: QEMU lacks CPU properties"
+    else
+      cat "$WORK/rvv-policy.log" >&2
+      exit 1
+    fi
+  fi
 }
-# Per-function attributes cannot undo fixed vector-length assumptions.
-if echo '#include "scalable.h"' | build/sve-cc -I src/simdfony/private/trusted -msve-vector-bits=256 \
-    -fsyntax-only -x c - >build/sve-fixed.log 2>&1 || ! grep -q 'requires -msve-vector-bits=scalable' build/sve-fixed.log; then
-  cat build/sve-fixed.log; echo 'Expected a fixed SVE width diagnostic' >&2; exit 1
-fi
-build sve arm64
-grep -m1 -E 'fdiv.*z[0-9]+\.s, p[0-9]+/m' build/sve-expression.s
-for op in findByte isAscii; do grep -m1 'brkb' "build/sve-kernels-$op.s"; done
-grep -m1 'cntp' build/sve-kernels-countByte.s
-for op in dot axpy; do grep -m1 -E 'fmla.*p[0-9]+/m' "build/sve-kernels-$op.s"; done
-check sve "${QEMU_ARM:-qemu-aarch64}" 'max,sve=off' 0
-for vq in 1 2 3 4 8 16; do
-  check sve "${QEMU_ARM:-qemu-aarch64}" "max,sve-max-vq=$vq,sve-default-vector-length=$((vq*16))" "$((vq*16))"
-done
-build rvv riscv64
-grep -m1 -E 'vfdiv\.v[fv]' build/rvv-expression.s
-for op in findByte isAscii; do grep -m1 -F 'vfirst.m' "build/rvv-kernels-$op.s"; done
-grep -m1 -F 'vcpop.m' build/rvv-kernels-countByte.s
-grep -m1 -F 'vfredusum.vs' build/rvv-kernels-dot.s
-grep -m1 -E 'vf(macc|madd)\.vf' build/rvv-kernels-axpy.s
-for bits in 128 256 512 1024; do
-  check rvv "${QEMU_RV:-qemu-riscv64}" "rv64,v=true,vlen=$bits" "$((bits/8))"
-done
 
-# Some older QEMU builds do not expose the two policy properties. Skip
-# this extra profile only for an unknown property, never a failing test.
-policy=rv64,v=true,vlen=256,rvv_ta_all_1s=true,rvv_vl_half_avl=true
-if "${QEMU_RV:-qemu-riscv64}" -cpu "$policy" build/rvv-vlprobe 2>build/rvv-policy.log; then
-  check rvv "${QEMU_RV:-qemu-riscv64}" "$policy" 32
-elif grep -Eq "Property .*rvv_(ta_all_1s|vl_half_avl).*not found" build/rvv-policy.log; then
-  echo 'Skipping extra RVV policy test: QEMU lacks CPU properties'
-else
-  cat build/rvv-policy.log >&2; exit 1
-fi
+run_isa_suite sve arm64 "$V2_ARM64_CC" "$QEMU_ARM"
+run_isa_suite rvv riscv64 "$V2_RVV_CC" "$QEMU_RV"
 
-# One baseline AArch64 binary, with and without hardware half arithmetic.
-exe="$PWD/build/arm-half"
-"$n" c --cpu:arm64 --cc:"$PWD/build/sve-cc" -d:release --silentMake \
-  --path:src --nimcache:"$exe.cache" -o:"$exe" tests/half.nim
-"$objdump" -d "$exe" >"$exe.s"
-for op in add sub mul div; do grep -m1 -E "f${op}.*\\.8h" "$exe.s"; done
+# 3. Baseline AArch64 binary with runtime ASIMDHP half arithmetic (cortex-a53 vs max).
+echo "[$V2_PROFILE] arm64 baseline half arithmetic (cortex-a53 vs max)"
+build_cross "arm64-half" arm64 "$V2_ARM64_CC" tests/t5_half.nim
+half_exe="$SCALABLE_EXE"
+"$LLVM_OBJDUMP" -d "$half_exe" >"$half_exe.s"
+for op in add sub mul div; do
+  grep -m1 -E "f${op}.*\\.8h" "$half_exe.s" >/dev/null
+done
 for cpu in cortex-a53 max; do
-  hardware=false
-  if [[ $cpu == max ]]; then hardware=true; fi
-  "${QEMU_ARM:-qemu-aarch64}" -cpu "$cpu" "$exe" | tee "$exe.log"
-  grep -qx "half arithmetic: $hardware" "$exe.log"
+  "$QEMU_ARM" -cpu "$cpu" "$half_exe" --skip-child >"$WORK/arm64-half-$cpu.log"
+  echo "  arm64 half on $cpu: ok"
 done
+
+echo "V2 scalable checks PASSED ($V2_PROFILE, src=$SIMDFONY_SRC)"

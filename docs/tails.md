@@ -1,4 +1,12 @@
-# Vectorized bodies and scalar tails
+# Vectorized bodies and scalar tails (Historical Pre-V2 Report)
+
+> **Historical measurement report (pre-V2 commit `0e5550a`, reference branch `015c8fc`):**
+> The commands (`tools/profile.sh`) and internal symbol names (`checkLoopInput`,
+> `loopRead`) below belong to commit `0e5550a` and are retained as historical
+> evidence referenced by [architecture-v2.ru.md §2.3 & §3.3](architecture-v2.ru.md).
+> In Simdfony V2, `-d:simdfonyScalarTail` is now the default for `simdfony/loops`
+> (`-d:simdfonyPaddedTail` is opt-in); see [docs/api.md](api.md) and
+> [docs/v2-report.md](v2-report.md) for current V2 results.
 
 **Finding:** on this AVX-512 laptop, the extra element at length 33 was
 expensive mainly because of the padded last block, not the span checks.
@@ -151,7 +159,7 @@ pass per implementation with gain 3.25, non-unit factors and power-of-two
 divisors, checked against an independent single-element oracle before any
 CSV output. The timed inputs above did not change.
 Check both buffers and end sentinels outside timing. The trial order is
-[balanced](validation.md#paired-performance-profiles), with one warm-up and
+[balanced](https://github.com/gabbhack/simdfony/blob/015c8fc5173bdf0db2c227a6ce67d2d6a2dec384/docs/validation.md#paired-performance-profiles), with one warm-up and
 nine timed trials. CSV gives median and IQR. For absolute times take the
 median over runs and offsets (pool both builds for a common reference).
 For ratios, pair by run, expression, offset and length, take the median

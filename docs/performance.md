@@ -1,4 +1,11 @@
-# Kernel policy: one x86-64 host
+# Kernel policy: one x86-64 host (Historical Pre-V2 Report)
+
+> **Historical measurement report (pre-V2 commit `797c04b`, reference branch `015c8fc`):**
+> The commands (`tools/profile.sh`) and API names (`simdKeepIf`, `removeByte` V1)
+> below describe commit `797c04b` and are retained as historical justification
+> referenced by [architecture-v2.ru.md §2.3](architecture-v2.ru.md). For current
+> V2 APIs, verification gates, and benchmarks, see [docs/api.md](api.md),
+> [docs/validation.md](validation.md), and [docs/v2-report.md](v2-report.md).
 
 This is a measurement of an experimental revision, not a portability or speed
 promise. The question is whether a checked, natural Nimony loop can approach
@@ -15,7 +22,7 @@ seven expressions. The measurements below predate that change.
   AVX-512BW and VBMI2. GCC 16.2.1, Clang 23.1.7 and the pinned native backend.
 - `CPU=3`, release, warm buffers, default sizes. No fixed CPU frequency, cold
   cache claims, perf counter estimates or emulated timings. Run after builds
-  finish. See [the harness](validation.md#paired-performance-profiles) for
+  finish. See [the harness](https://github.com/gabbhack/simdfony/blob/015c8fc5173bdf0db2c227a6ce67d2d6a2dec384/docs/validation.md#paired-performance-profiles) for
   trial balancing, data generation, working sets and correctness checks.
 - Three sweeps. Each cell below is the median of nine CSV medians (three
   offsets × three sweeps), in **ns per pass** unless indicated. Each CSV

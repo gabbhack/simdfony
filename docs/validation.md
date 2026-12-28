@@ -1,137 +1,168 @@
-# Testing the tests and profiling the host
+# Validation, Mutation Checks & Benchmarking
 
-## Mutation checks
+## V2 Verification & Quality Gates
 
-On the Linux amd64 CI toolchain (`tools/bootstrap.sh`, Clang, GCC and QEMU),
-run `tools/mutations.sh`. The script copies the current `src`, `tests`, `tools`
-and `bench` trees **including local edits** into disposable directories under
-`build`. It first runs the unmodified controls. Each mutant gets its own tree
-and compilation cache; a missing edit, a surviving mutant, or a failure without
-the expected diagnostic fails the check. The original source is never edited.
+`tools/ci.sh` verifies compiler revisions against `nimony.rev` (PIN `e5cbbd77`)
+and `nimony.next.rev` (NEXT `c50870a1`). The two profiles use separate caches.
+Individual scripts such as `tools/api.sh` use the selected `NIMONY` executable.
 
-| Mutation | Expected detector |
-| --- | --- |
-| Drop the tail mask | Active-prefix differential test |
-| Skip an exactly full last block | Full-pack coverage test |
-| Increment a native loop by five instead of four | Loop invariant |
-| Select max instead of min ISA | Dispatch postcondition |
-| Copy the needle per iteration | Move-only backend |
-| Generate generic `..<` in `simdLoop` | Native client with an overloaded integer `<` |
-| Force fixed `simdLoop` to ignore AVX2 and AVX-512 | Resolve each `blend` dispatch arm to its pack width in semantic NIF |
-| Ignore a requested scalar tail without changing the result | Check reachable `tailStart` and `laneIndices` in the fixed pack body |
-| Ignore scalar suffix only for single-span loops | Check `affine` separately from `blend` in semantic NIF |
-| Replace SSE2 division by addition | Run nonidentity inputs through each timed implementation before emitting CSV |
-| Re-export `Lane` via a private module | Combined import client |
-| Insert a cast in a disabled branch | Boundary audit |
-| Change `func` to `proc` | Mandatory effect policy |
-| Allocate a temporary sequence | Allocator hook |
-| Require AVX in addition to SSSE3 to shuffle | Nehalem profile under QEMU |
-| Skip the SSSE3 leaf with correct CPUID | Missing executed shuffle PC in the Nehalem probe |
-| Skip the VBMI2 span kernel at exactly 64 bytes | Whole-span call counter with simulated features |
-| Infer VBMI2 from AVX-512BW | Raw CPUID decoder fixture without VBMI2 |
-| Scalarize full search blocks but keep a SIMD tail | Assembly loop check |
-| Truncate `single` or remove the tail of `four` (two mutants) | Per-key smoke checks |
-| Alternate +1 and -1 in filter counts by row alignment | Per-row smoke check |
-
-The `SIMD mutation checks` workflow is manual or weekly (Monday 04:17 UTC)
-once the workflow is on the default branch. The curated edits are coupled to
-implementation details and compiler diagnostics; update them when intentional
-refactors invalidate an edit. This isn't an exhaustive mutation score.
-
-## Differential loop tests
-
-`tools/loopplans.sh` resolves calls from the `blend` and `affine` wrappers to their
-local pack aliases and widths in the semantic NIF. It checks all four arms,
-not just the presence of a wide function in the file. The scalar plan has
-one direct call. It also checks the fixed scalar suffix is emitted only when
-requested, and exercises guard pages and operator shadowing on that path.
-
-`tools/differential.sh` generates Nimony source with a reproducible 32-bit
-seed (`LOOP_SEED=42 tools/differential.sh` to change it). See the two clients
-in `build/differential/`. Each expression is compiled as a `noinline` scalar
-oracle and as a separate annotated kernel. The default 16 expressions use
-current-index reads, the old destination, scalar parameters, literals, unary
-minus, parentheses and `+ - * /`. Small dyadic values and nonzero power-of-two
-divisors keep the comparisons exact; this is not a test of rounding modes.
-Each kernel runs disjoint and fully aliased, with guards, four explicit
-ceilings and lengths 0–65, 127–129, 255–257. The forced native array client
-uses just the first eight expressions to respect the register budget. Auto
-and Fixed each run with both tails, Array and Scalar once, on both backends.
-
-## Paired performance profiles
-
-See [one measured host](performance.md) and the [short-length sweep](tails.md) for paired ratios, code sizes and limitations.
+Scripts read `SRC_DIR` first and fall back to `SIMDFONY_SRC`. Commands that
+accept `--src` give it priority over both variables. Relative paths start in
+the caller's working directory. With no override, scripts use the repository's
+`src/`. Set `V2_BUILD_ROOT` to change the default output
+root (`build/v2-ci/`). T6a and T6b create a fresh temporary directory inside
+`V2_T6_CACHE_ROOT` and `V2_T6B_CACHE_ROOT` respectively, defaulting to `t6/`
+and `t6b/` under the build root. The API, audit, import, allocation, compatibility
+and mutation scripts also create private subdirectories. Each run removes only
+its own directory, including on failure.
+On Linux, build and T6 cache directories with spaces use a temporary
+`/proc` path to keep Nimony's build tool from splitting compiler arguments.
 
 ```sh
-# Fast correctness run; also part of tools/ci.sh
-tools/profile.sh --smoke
-# Default sweep on the C backend, including offsets and short inputs
-tools/profile.sh >gcc.csv
-# Pin to an available logical CPU, include large working sets
-CPU=3 CC=clang tools/profile.sh --full --perf >clang.csv
-BACKEND=n tools/profile.sh >native.csv
-# Filter selectivity and build size (the latter on stderr)
-CPU=3 tools/profile.sh --density --costs >density.csv
-# x86-64 C, only on hosts with usable VBMI2
-CPU=3 tools/profile.sh --direct >direct.csv
-# Same blend expression under each host lowering (or BACKEND=n)
-for plan in auto scalar array fixed; do
-  CPU=3 CC=gcc tools/profile.sh --loops="$plan" --costs >"blend-$plan.csv"
-done
-# All lengths 0..257 and two larger controls. Default plan: auto.
-CPU=3 CC=clang tools/profile.sh --tails=scalar >scalar.csv
-CPU=3 CC=clang tools/profile.sh --tails=padded >padded.csv
+# Bootstrap PIN and/or NEXT toolchains into repo-local .tools/{pin,next}/
+tools/bootstrap.sh --profile PIN
+tools/bootstrap.sh --profile NEXT
+
+# PIN-only CI groups (work without NEXT installed; always pass --profile PIN)
+tools/ci.sh --profile PIN v2-gates
+tools/ci.sh --profile PIN v2-check
+tools/ci.sh --profile PIN v2-release
+tools/ci.sh --profile PIN v2-x86
+tools/ci.sh --profile PIN v2-cross
+tools/ci.sh --profile PIN v2-sanitize
+tools/ci.sh --profile PIN v2-debug
+
+# Mandatory NEXT PR CI groups (require verified NEXT toolchain)
+V2_T6B_SKIP_BENCH=1 tools/ci.sh --profile NEXT next-gates
+tools/ci.sh --profile NEXT next-release
+tools/ci.sh --profile NEXT v2-sanitize v2-cross
+
+# Nightly checks include the timed T6b runs
+tools/ci.sh --profile both v2-debug arm64-native
+tools/ci.sh --profile NEXT next-gates
+
+# Combined PIN + NEXT CI groups (require both PIN and NEXT installed)
+tools/ci.sh --profile both v2-check v2-release v2-x86
 ```
 
-Run after other builds have finished. The default sizes are 15/16/17,
-31/32/33, 63/64/65 bytes, 4 KiB, 16 KiB and 256 KiB. `--full` adds 4 MiB and 64 MiB.
-These are working set **proxies** for L1/L2/L3/DRAM, not a way to force cache
-placement or cold misses. Compare them to the host cache sizes. Offsets 0, 1
-and 7 are relative to the allocation, not promises of absolute alignment.
+Both PR profiles run the common audit, imports, API, allocation, example and
+benchmark smoke checks. The release jobs exercise every client in `tools/cases.sh`.
+For native amd64 release, NEXT explicitly opts into T6b. `tools/regressions.sh`
+also builds the six loop clients with the stock NEXT policy and checks the exact
+`cmp` diagnostic for `loops_positive` and `loops_differential`. The native arm64
+sweep keeps the minimal compiler reproducers separate from the client tests.
 
-* `dependent`: the previous count feeds the next key, a latency-oriented chain.
-* `feedback4`: four interleaved feedback chains with at least two passes
-  per chain. These are **serial calls**, not four simultaneous scans.
-* `serial`: independent, predetermined keys with no feedback. Compare
-  per-pass throughput here: `loop` (possibly autovectorized), `pack16` (one
-  accumulator), `pack16x4` (four accumulators **within** a single pass).
-* `active`: same independent calls, comparing ActivePack, a benchmark-only
-  prefix-length representation and a full-pack loop with a separate tail.
-  This measures equality + count, not the cost of all active arithmetic.
-* `filter`: stable loop, default `removeByte` and generic `simdKeepIf(U8x64, ...)`. Restore
-  independent tightly packed rows outside timing. The offset applies to the
-  first row. Verify each row count separately before timing, then the total
-  and every byte of each output prefix. The default input has about 1/16 zeros.
-* `--density` adds `dropK` for K = 0, 1, 16, 128, 240 and 256. A byte is
-  removed if its draw is below K/256, so inputs are nested, not exactly
-  stratified. `--direct` runs just these and `filter` with the same inputs,
-  comparing direct register kernel (no dispatch), default dispatch and a separate
-  hand-written VBMI2 compress-store loop (including a scalar tail, excluding
-  feature detection). No native comparisons are mislabeled as intrinsics.
-* `--loops` builds a separate `float32` client. Each pass writes `dst[i] =
-  a[i] * gain + b[i]` on three disjoint spans. Swap the destination and the
-  first input between passes. `gain` is loaded via a volatile read outside
-  timing and set to one for exact integer checks. Check **both** destinations
-  and the unchanged second input after each trial. Compare an ordinary loop,
-  `simdLoop` including entry checks and dispatch, and hand-written SSE2 on
-  x86-64 C (otherwise an explicit `F32x4` loop). The CSV byte count and offset
-  refer to **one** span; the total working set is three spans. Lengths are
-  3/4/5, 15/16/17, 31/32/33, 1024, 4096 and 65536 floats, offsets 0/1/7 floats;
-  `--full` adds 4 and 64 MiB per span. Compare medians within a build; different
-  `--loops` plans use separate executables. `--loops=scalar` requests one
-  logical lane, not a global ban on compiler auto-vectorization.
-* `--costs` reports wall time with a fresh Nimony cache, ELF file size and
-  section sizes of the **whole harness**. Compare like compiler/mode pairs.
-  Neither the host compiler cache nor disk caches are flushed.
+On PRs and pushes, `V2_T6B_SKIP_BENCH=1` skips only the timed T6b runs.
+Compilation of all four policy/target combinations and the disassembly checks
+still run. Scheduled and manual runs include the timings, as do local runs by
+default. Hosts without x86-64-v3 execute only the baseline binaries.
 
-Input generation is seeded by length only: offsets and sweep modes use the
-same logical bytes for a given length. A separate generator shuffles the trial
-schedule. After one warm-up, the nine timed trials cover all six permutations
-plus a balanced three-order cycle. Each variant runs first, second and third
-exactly three times. The CSV reports per-pass median and IQR (seventh minus
-third sorted sample). Before timing, both scans must match the loop for every
-key from 0 to 15. Timed runs also check each chain checksum. Hardware counters via
-`--perf` are optional and aggregate the **whole process**, including setup and
-checks. They go to stderr, as does a warning when `perf` is unavailable. Never
-use timing thresholds on shared CI runners. The existing `tools/bench.sh`
-search and numeric comparisons remain available.
+The separate, non-blocking nightly job runs `tools/bootstrap.sh --profile MASTER`
+in a fresh workspace. It resolves upstream Nimony `master` once, builds it with
+a separate host Nim and reports the SHA alongside both pins. It runs
+`check --fullCheck` on the client list and executes the five T0 reproducers on
+amd64 and emulated arm64. Only PIN and NEXT participate in the release gates.
+
+For AArch64 musl, use the generated `arm64-cc` wrapper. Nimony treats the
+suffix in `cc-arm` as a 32-bit ARM define and selects `lseek64`.
+`tools/scalable.sh` isolates the standard library caches for host, Arm and
+RISC-V builds. For a manual run
+without binfmt support, use `SIMDFONY_TEST_RUNNER=qemu-aarch64 qemu-aarch64 ./exe`
+so child processes run under the same emulator. The byte and T5 clients also
+accept `--skip-child` for runs that only exercise the main process.
+
+For `max128`, both the runtime trace and QEMU check that the 128-bit kernels
+run without a CPU probe or a call to a wider kernel. Baseline also forbids
+YMM instructions. A static V3 compiler can use YMM for an ordinary loop
+inside a kernel, as allowed by [§6.2](architecture-v2.ru.md).
+
+### Individual quality gates
+
+| Script | What It Verifies |
+|---|---|
+| `tools/audit.sh` | Unexpanded NIF scan (`tools/audit/audit.nim`) confirming zero unsafe tokens or foreign files outside `src/simdfony/private/trusted/`, matching `tools/audit/baseline.txt`. |
+| `tools/imports.sh` | All 10 public V2 modules individually + all 90 ordered pairs, zero root symbol leaks, and zero plugin artifacts on plain `import simdfony`. |
+| `tools/api.sh` | Identical public API across baseline, `-d:simdfonyScalar`, static V3 (`PIN` & `NEXT`), and `-d:simdfonyScalable`. Checks reject private types in exported signatures, public mutable globals, lost overloads and purity changes. |
+| `tools/allocations.sh` | Zero heap allocations on C (GCC & Clang × Scalar/Padded tails with mandatory `newSeq` positive control) and native transitive `objdump -d` scan including `half` and `fixed`. The scan rejects unresolved indirect transfers outside recognized compiler patterns. |
+| `tools/predicates.sh` | 0/1/6/1/0 hardware VBMI2 filter bodies via the public `simdfony/bytes` API in default release ELFs (GCC & Clang, no `--gc-sections`), plus `-d:simdfonyFilterModel` probe/block verification and QEMU execution. |
+| `tools/codegen.sh` | Resolved hot-loop ISA checks (`PIN` & `NEXT`), baseline SSE2 without forbidden AVX/POPCNT/SSE4.1, QEMU including Conroe and Haswell without POPCNT or FMA, `dotOrdered` anti-FMA, and static V3 checks. |
+| `tools/scalable.sh` | Cross-compiled Arm64 SVE (`off`, `16B`..`256B`) and RISC-V RVV (`128b`..`1024b`), RVV `vcompress.vm` in `t5_packs`, `autoSelect` vs `max512` ceiling enforcement, and Arm64 baseline ASIMDHP half checks (`cortex-a53` vs `max`). |
+| `tools/regressions.sh` | Separate per-profile (`PIN`, `NEXT`, `PATCH-arm64`, `PATCH-amd64`) tracking of upstream compiler regressions (`arm32literal`, `arm32openarray`, `arm32splat`, `mul3_plain`, `mul3_simdloop`, `bench/tails.nim`) with exact per-client/per-diagnostic `KNOWN-FAIL` matching. |
+| `tools/compat.sh` | Strict C11 `-Wall -Wextra -Werror` compilation of all 10 trusted C headers across Clang 15, AArch64 GCC 12 (FP16 `.8h` + scalable vs fixed SVE rejection), freestanding AArch64, and host GCC/Clang/Zig (`--if-available`). |
+| `tools/mutations.sh` | Curated §10.2 mutation suite (15 mutants across all 14 categories, with `#8a`/`#8b` covering portable scalar and AVX-512 VBMI2 `byteGe`) on disposable copies under `build/` (see below). |
+| `tests/t6/run_t6_checks.sh` | T6a covers positive examples, bindings, `ignoreStyle` and differential checks for 16 expressions. It verifies 48 loop rejections, 5 configuration conflicts, 8 PIN flag and budget errors, the PIN constant control, failures with `-d:noAssertions`, NIF plans on amd64, arm64 and portable C riscv64, and SVE/RVV execution under QEMU. |
+| `tests/t6b/run_t6b_checks.sh` | T6b runs `check --fullCheck` on six loop clients and the policy probe, plus the same 48 loop and 5 configuration rejections. It checks forced Fixed tails, arm64 isolation, three differential seeds, disassembly and the §11.3 paired benchmark. |
+
+---
+
+## Mutation Checks (`tools/mutations.sh`)
+
+The weekly and manual mutation jobs run on both PIN and NEXT. For a local
+run on Linux amd64, install GCC and binutils, set `NIMONY` to the chosen
+compiler and run `tools/mutations.sh`. The script copies the selected library sources, `tests/` and `tools/`
+into disposable directories under `$V2_BUILD_ROOT/mutations/`. It rejects symlinks
+inside a copy before making edits, so a link cannot redirect a write to the original.
+It runs the unmodified controls before giving each mutant an isolated copy and
+cache. A no-op edit, a surviving mutant, or a failure without the expected
+diagnostic fails the run.
+
+| # | Mutant | Target | Expected Detector |
+|---:|---|---|---|
+| 1 | `nonAsciiAfterDelim` | `src/simdfony/private/trusted/bytescan.h` | `scanUntil2OrBelow` byte scan oracle (`nonAscii` excludes delimiter) |
+| 2 | `lostNonAsciiTransition` | `src/simdfony/private/scanImpl.nim` | Prefix-to-block `seen` preservation in `tests/byteScans.nim` |
+| 3 | `resetOddRunCarry` | `src/simdfony/private/byteMasks.nim` | Exhaustive `oddRunFollowers` carry check in `tests/byteMasks.nim` |
+| 4 | `wsInclude0x0B` | `tests/byteScans.nim` | Whitespace set check rejecting VT (`0x0B`) |
+| 5 | `dropActiveMask` | `src/simdfony/blocks.nim` | Holeless active-prefix `not` domain check in `tests/t5_blocks.nim` |
+| 6 | `loseLastBlock` | `src/simdfony/blocks.nim` | Tail block coverage in `tests/t5_blocks.nim` |
+| 7 | `filterStridePlus2` | `src/simdfony/private/filterloops.nim` | Scalar filter loop invariant (`0 <= written <= read <= len`) |
+| 8a | `filterGeToGtScalar` | `src/simdfony/private/filterloops.nim` | Exhaustive 65,536-pair `t4a_filter` oracle (portable scalar path, CPU-independent) |
+| 8b | `filterGeToGtVbmi2` | `src/simdfony/private/trusted/filter.h` | Exhaustive `t4a_filter` runtime oracle on VBMI2 CPUs + `checkmut vbmi2-ge` disassembly check on non-VBMI2 CPUs |
+| 9 | `vbmi2OnBwAlone` | `src/simdfony/private/trusted/probe.h` | Pure CPUID/XCR0 decoder fixture in `tests/t2_plans.nim` |
+| 10 | `bypassExecLimit` | `src/simdfony/private/plan.nim` | `max512` never probing/selecting SVE in `tests/t2_plans.nim` |
+| 11 | `reprobeInDispatch` | `src/simdfony/private/trusted/filter.nim` | `-d:simdfonyFilterModel` single-probe counter |
+| 12 | `overlapAfterWrite` | `src/simdfony/f32.nim` | `tryAxpy` zero-write guarantee on overlap in `tests/t4b_f32.nim` |
+| 13 | `hostileOperatorCapture` | `src/simdfony/private/plugin/codegen.nim` | Client-overloaded `<` / `..<` rejection in `tests/t6/loops_bindings.nim` |
+| 14 | `falseTailVectorization` | `src/simdfony/private/trusted/f32ops.h` | Disassembly check of main AVX2 loop body (`sf_dot_avx2`) |
+
+---
+
+## V2 Benchmarks
+
+The four C benchmarks verify outputs outside the timer. CI uses `--smoke`.
+The T6b policy probe has its own paired runner in `tests/t6b/run_t6b_checks.sh`.
+
+```sh
+# Byte scans (T3a: early-hit 0..16B latency, K=1..8 runtime sets, full buffers)
+nimony c --path:src -d:release -o:build/bench_scans bench/byteScans.nim
+taskset -c 3 build/bench_scans --smoke
+
+# Byte classification & carry masks (T3b: inSet, inRange, prefixXor, oddRunFollowers, JSON FSM)
+nimony c --path:src -d:release -o:build/bench_masks bench/byteMasks.nim
+taskset -c 3 build/bench_masks --smoke
+
+# Compaction & binary16 (T5: compress portable vs static, half scalar/pack/sliceInto)
+nimony c --path:src -d:release -o:build/bench_ch bench/compress_half.nim
+taskset -c 3 build/bench_ch --smoke
+
+# Float32 kernels (T4b: axpy, dotFast, dotOrdered, dotWide vs plain_for)
+nimony c --path:src -d:release -o:build/bench_f32 bench/f32.nim
+taskset -c 0 build/bench_f32 --smoke
+
+# T6b NEXT native amd64 simdLoop probe (§11.3: plain, lit, six)
+nimony n --path:src -d:release -o:build/bench_t6b bench/t6b_probe.nim
+taskset -c 3 build/bench_t6b
+```
+
+Never enforce wall-clock timing thresholds on shared CI runners.
+
+---
+
+## Historical V1 Harness Note (`015c8fc`)
+
+Pre-V2 measurement reports ([docs/performance.md](performance.md),
+[docs/tails.md](tails.md), and the historical section of
+[docs/predicates.md](predicates.md)) were collected on reference commits
+`797c04b`, `0e5550a`, and `015c8fc` using the legacy `tools/profile.sh` /
+`tools/loopplans.sh` / `tools/differential.sh` scripts. Those scripts were
+replaced in V2 by the modular gates and benchmarks listed above; check out
+commit `015c8fc` to re-run the legacy profile harness verbatim.

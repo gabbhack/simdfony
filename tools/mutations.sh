@@ -1,127 +1,274 @@
 #!/usr/bin/env bash
-# Test the tests on independent, disposable source copies. Never edit the
-# working tree or share generated objects between the control and a mutant.
+# V2 mutation testing suite (§10.2):
+# Tests 15 mutants in 14 categories on disposable copies under the build root
+# so live $SRC_DIR is NEVER modified in place.
+# Fails immediately if ANY mutant is a no-op edit or survives its test suite.
 set -euo pipefail
+ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 ulimit -c 0
-root=$PWD
-mkdir -p build
-tmp=$(mktemp -d "$root/build/mutants.XXXXXX")
-trap 'rm -rf -- "$tmp"' EXIT
-n=${NIMONY:-nimony}
-client() {
-  "$n" n -d:release --path:src --silentMake --nimcache:"build/$1.cache" -o:"$PWD/build/$1" "tests/$1.nim" &&
-    timeout 30 "build/$1"
+
+NIMONY=${NIMONY:-nimony}
+source tools/paths.sh
+v2_set_src "$ORIG_PWD"
+v2_temp_dir "${V2_MUTATIONS_OUT:-$V2_BUILD_ROOT/mutations}" run
+
+copy_tree() {
+  local dir="$tmp/$1" link
+  mkdir -p "$dir/build"
+  cp -R "$SRC_DIR"/. "$dir/src"
+  cp -R tests tools "$dir/"
+  # A copied directory symlink could redirect sed or its backup outside the copy.
+  link=$(find "$dir" -type l -print -quit)
+  [[ -z $link ]] || { echo "ERROR: symlink in mutation copy: $link" >&2; exit 1; }
 }
-copy_sources() {
-  mkdir -p "$tmp/$1/build"
-  cp -R src tests tools bench "$tmp/$1/"
+
+exec_bin() {
+  local secs=$1 bin=$2
+  if [[ -n ${SIMDFONY_MUTATIONS_RUNNER:-} ]]; then
+    local -a runner_cmd
+    read -r -a runner_cmd <<< "$SIMDFONY_MUTATIONS_RUNNER"
+    timeout "$secs" "${runner_cmd[@]}" "$bin"
+  else
+    timeout "$secs" "$bin"
+  fi
 }
-control() (
-  cd "$tmp/control"
-  for test in activePacks iteration runtime moveOnlyBackend laneImports indexBindings; do client "$test"; done
-  tools/audit.sh
-  tools/api.sh
-  tools/allocations.sh
-  tools/compaction.sh
-  tools/codegen.sh
-  tools/loopplans.sh
-  tools/profile.sh --smoke
-  tools/profile.sh --smoke --tails=scalar
-)
+
+run_nim() {
+  local backend=$1 test_path=$2
+  shift 2
+  local tag
+  tag=$(basename "$test_path" .nim)
+  local -a extra_cc=()
+  if [[ $backend == c && -n ${SIMDFONY_MUTATIONS_CC:-} ]]; then
+    extra_cc=(--cc:"$SIMDFONY_MUTATIONS_CC" --linker:"$SIMDFONY_MUTATIONS_CC")
+  fi
+  "$NIMONY" "$backend" -d:release --path:src --silentMake \
+    "${extra_cc[@]}" \
+    --nimcache:"$PWD/build/${tag}-${backend}.cache" \
+    -o:"$PWD/build/${tag}-${backend}" "$@" "$test_path" &&
+    exec_bin 60 "$PWD/build/${tag}-${backend}"
+}
+
+run_filter_model() {
+  cat > "$PWD/build/model-cc" <<SH &&
+#!/bin/sh
+exec gcc -I"$PWD/src/simdfony/private/trusted" -include "$PWD/tests/filter_elf/model.h" "\$@"
+SH
+  chmod +x "$PWD/build/model-cc" &&
+  "$NIMONY" c -d:release -d:simdfonyFilterModel --path:src --silentMake \
+    --cc:"$PWD/build/model-cc" --nimcache:"$PWD/build/t4a-model.cache" \
+    -o:"$PWD/build/t4a-model" tests/t4a_filter.nim &&
+  timeout 60 "$PWD/build/t4a-model"
+}
+
+run_filter_vbmi2_ge_check() {
+  # Verify both runtime execution (kills mutant on VBMI2 CPUs) AND emitted
+  # AVX-512BW compare predicate in sf_keep_ge (kills mutant even on non-VBMI2
+  # hosts such as Haswell/Skylake where runtime takes the scalar path).
+  local bin="$PWD/build/t4a_filter-vbmi2"
+  local -a extra_cc=()
+  if [[ -n ${SIMDFONY_MUTATIONS_CC:-} ]]; then
+    extra_cc=(--cc:"$SIMDFONY_MUTATIONS_CC" --linker:"$SIMDFONY_MUTATIONS_CC")
+  fi
+  "$NIMONY" c -d:release --path:src --silentMake \
+    "${extra_cc[@]}" \
+    --nimcache:"$PWD/build/t4a_filter-vbmi2.cache" \
+    -o:"$bin" tests/t4a_filter.nim &&
+  exec_bin 60 "$bin" &&
+  objdump -d -Mintel --no-show-raw-insn "$bin" > "$PWD/build/t4a_filter-vbmi2.s" &&
+  "$CHECKMUT" vbmi2-ge "$PWD/build/t4a_filter-vbmi2.s"
+}
+
+run_false_tail_vec_check() {
+  # Compile a tiny dotFast client via C and check that the AVX2 hot loop (not only
+  # an unreachable/remainder epilogue) performs ymm multiply-accumulate inside its loop.
+  local -a extra_cc=()
+  if [[ -n ${SIMDFONY_MUTATIONS_CC:-} ]]; then
+    extra_cc=(--cc:"$SIMDFONY_MUTATIONS_CC" --linker:"$SIMDFONY_MUTATIONS_CC")
+  fi
+  cat > "$PWD/build/dot_check.nim" <<'NIM' &&
+import std/[assertions, syncio]
+import simdfony
+proc runDot(x, y: openArray[float32]): float32 {.noinline.} =
+  dotFastWith(max256, x, y)
+var a, b = default(array[65, float32])
+for i in 0 ..< 65:
+  a[i] = float32((i mod 5) + 1)
+  b[i] = 2.0'f32
+let r = runDot(a, b)
+if r <= 0'f32: failedAssertImpl("bad dot")
+echo r
+NIM
+  "$NIMONY" c -d:release --path:src --silentMake \
+    "${extra_cc[@]}" \
+    --nimcache:"$PWD/build/dot_check.cache" -o:"$PWD/build/dot_check" \
+    "$PWD/build/dot_check.nim" &&
+  exec_bin 30 "$PWD/build/dot_check" &&
+  objdump -d -Mintel --no-show-raw-insn "$PWD/build/dot_check" > "$PWD/build/dot_check.s" &&
+  "$CHECKMUT" avx2-dot-loop "$PWD/build/dot_check.s"
+}
+
+run_control_step() {
+  local label=$1
+  shift
+  if ! (cd "$tmp/control" && "$@" >"$tmp/control.log" 2>&1); then
+    echo "FAIL: unmutated control failed on: $label" >&2
+    tail -40 "$tmp/control.log" >&2
+    exit 1
+  fi
+}
+
+echo "=== 0. Control run (unmutated disposable copy) ==="
+copy_tree control
+CHECKMUT="$tmp/checkmut"
+"$NIMONY" n -d:release --silentMake --nimcache:"$CHECKMUT.cache" \
+  -o:"$CHECKMUT" tools/audit/checkmut.nim
+run_control_step "c tests/byteScans.nim" run_nim c tests/byteScans.nim
+run_control_step "n tests/byteScans.nim" run_nim n tests/byteScans.nim
+run_control_step "n tests/byteMasks.nim" run_nim n tests/byteMasks.nim
+run_control_step "n tests/t5_blocks.nim" run_nim n tests/t5_blocks.nim
+run_control_step "n tests/t4a_filter.nim" run_nim n tests/t4a_filter.nim
+run_control_step "c tests/t4a_filter.nim (VBMI2 byteGe)" run_filter_vbmi2_ge_check
+run_control_step "n tests/t2_plans.nim" run_nim n tests/t2_plans.nim
+run_control_step "c tests/t2_plans.nim" run_nim c tests/t2_plans.nim
+run_control_step "n tests/t4b_f32.nim" run_nim n tests/t4b_f32.nim
+run_control_step "n tests/t6/loops_bindings.nim" run_nim n tests/t6/loops_bindings.nim
+run_control_step "filter model" run_filter_model
+run_control_step "false-tail vectorization check" run_false_tail_vec_check
+echo "Control passed (all target suites green on unmutated copy)"
+
+total=0
+killed=0
+noop=0
+
 mutate() {
-  local name=$1 file=$2 script=$3 diagnostic=$4 log="$tmp/$1.log"
-  shift 4
-  copy_sources "$name"
+  local id=$1 name=$2 file=$3 sed_script=$4 expect_regex=$5
+  shift 5
+  local log="$tmp/m_${id}_${name}.log"
+  total=$((total + 1))
+  copy_tree "m_${id}_${name}"
   (
-    cd "$tmp/$name"
-    sed -i "$script" "$file"
-    if cmp -s "$root/$file" "$file"; then echo "Stale mutation: $name" >&2; exit 1; fi
-    if "$@" >"$log" 2>&1 || ! grep -Eq "$diagnostic" "$log"; then
-      tail -25 "$log" >&2
-      echo "Survived or failed for another reason: $name (expected $diagnostic)" >&2
-      exit 1
+    cd "$tmp/m_${id}_${name}"
+    if [[ ! -f "$file" ]]; then
+      echo "ERROR: mutant #$id ($name): target file not found: $file" >&2
+      exit 2
     fi
-    echo "Detected $name: $(grep -Em1 "$diagnostic" "$log" | cut -c1-160)"
+    cp "$file" "$file.orig"
+    sed -i "$sed_script" "$file"
+    if cmp -s "$file.orig" "$file"; then
+      echo "NO-OP MUTANT #$id ($name): sed script did not modify $file!" >&2
+      exit 3
+    fi
+    rm -f "$file.orig"
+    if "$@" >"$log" 2>&1; then
+      echo "SURVIVED MUTANT #$id ($name): command unexpectedly passed!" >&2
+      tail -25 "$log" >&2
+      exit 4
+    fi
+    if ! grep -Eq "$expect_regex" "$log"; then
+      echo "WRONG FAILURE for mutant #$id ($name): expected /$expect_regex/" >&2
+      tail -25 "$log" >&2
+      exit 5
+    fi
+    printf "KILLED [%-3s] %-24s -> %s\n" "$id" "$name" \
+      "$(grep -Em1 "$expect_regex" "$log" | cut -c1-120)"
   )
+  killed=$((killed + 1))
 }
-copy_sources control
-trap 'tail -30 "$tmp/control.log"' ERR
-control >"$tmp/control.log" 2>&1
-trap - ERR
-echo 'Control passed'
-p=src/simdfony/private
-mutate padding "$p/activepacks.nim" 's/op(a.value, b) and a.active/op(a.value, b)/' \
-  'active prefix mismatch' client activePacks
-mutate boundary src/simdfony/blocks.nim 's/while i <= xs.len - N:/while i < xs.len - N:/' \
-  'missing full pack' client iteration
-mutate stride "$p/trusted/native.nim" '0,/i += 4/s//i += 5/' \
-  'cannot prove loop invariant' client runtime
-mutate ceiling "$p/trusted/selection.nim" 's/if ceiling < host/if host < ceiling/' \
-  'postcondition violated|cannot prove postcondition' client runtime
-mutate extraCopy "$p/byteloops.nim" \
-  's/let j = firstTrue(equals(load(t, xs, i), needle))/let copy = needle\n    let j = firstTrue(equals(load(t, xs, i), copy))/' \
-  "'findByte' is not available for type <typedesc\[Bytes\]>" client moveOnlyBackend
-mutate loopRange "$p/loopgen.nim" 's/t.bindSym "laneIndices"/t.bindSym "..<"/' \
-  'simdLoop skipped lanes' client indexBindings
-# Correct results, but the fixed C entry never selects either wide kernel.
-mutate narrowLoop "$p/loopplan.nim" \
-  '/when requestedPlan == scalarLoop: one/a\  elif requestedPlan == fixedLoop and multiX86:\n    if level == scalar: one\n    else: base' \
-  'simdLoop c Fixed: missing blend avx2 -> Pack\[8\]' tools/loopplans.sh
-mutate lostSuffix "$p/loopplan.nim" 's/^const scalarTail\* = .*/const scalarTail* = false/' \
-  'simdLoop n Fixed: wrong blend tail for' tools/loopplans.sh
-# Simulate a single span silently using padded simdMap. All values still agree.
-mutate lostSingleSpanSuffix "$p/loopgen.nim" \
-  '/var indexed = x/,/result.emitArrayLoop x, pack, true/c\            if x.multi:\n              result.emitMap x, pack\n              result.emitArrayLoop x, pack, true\n            else:\n              result.emitMap x, pack' \
-  'simdLoop n Fixed: wrong affine tail for' tools/loopplans.sh
-mutate wrongRatio bench/tails.nim 's/call(refRatio)/call(refAdd)/' \
-  'tail preflight mismatch: ratio variant 2' tools/profile.sh --smoke --tails=scalar
-mutate owner src/simdfony/vectors.nim \
-  's|import simdfony/private/lanes as laneTypes|import simdfony/private/lanes\nexport Lane|; /Lane\* = laneTypes.Lane/d' \
-  'ambiguous identifier' client laneImports
-mutate unsafe src/simdfony/kernels.nim '$a when false:\n  let raw = cast[uint32](1.0\x27f32)' \
-  'out of boundary:.*kernels.nim cast' tools/audit.sh
-mutate effect src/simdfony/kernels.nim 's/^func dotOrdered\*/proc dotOrdered*/' \
-  'Unexpected proc for func API: kernels.dotOrdered' tools/api.sh
-mutate allocation tests/contracts/noAlloc.nim '/^  assertNoAlloc:/a\    let extra = newSeq[byte](data.len)\n    assert extra[0] == 0' \
-  'unexpected kernel allocation' tools/allocations.sh
-# Simulate losing the SSSE3 bit in the register probe, not the decoder:
-# the independent raw CPUID fixture must not mask this QEMU check.
-mutate feature "$p/trusted/targets.h" '/if (!__get_cpuid(1,/a\    if (!(c1 & bit_AVX)) c1 &= ~bit_SSSE3;' \
-  'Wrong compaction profile: Nehalem expected ssse3' tools/compaction.sh
-# Decoder stays correct; the 64-byte SSSE3 path silently falls back.
-mutate skippedShuffle "$p/trusted/compact.nim" '/if ssse3 notin features: return false/a\      if fma notin features: return false' \
-  'Wrong executed compaction path: Nehalem expected pshufb' tools/compaction.sh
-# The fallback gives correct bytes for a single full block, but it should
-# still enter the whole-span kernel when the feature reader permits it.
-mutate skippedFilter "$p/policy.nim" 's/length >= filterBlock/length > filterBlock/' \
-  'wrong number of whole-span filter calls' tools/compaction.sh
-# BW does not authorize byte/word compression. The register checks run
-# before any compaction kernel, even on a host without AVX-512.
-mutate vbmi2 "$p/trusted/targets.h" 's/if (c7 \& (1u << 6))/if (b7 \& bit_AVX512BW)/' \
-  'sf_decode_features\(c1, b7, 0, zmm\) == wide' tools/compaction.sh
-mutate scalarLoop bench/search.nim \
-  '/^func iterMask(/,/^  -1$/c\
-func iterMask(xs: openArray[byte]; key: byte): int {.noinline.} =\
-  var i = 0\
-  while i <= xs.len - U8s.lanes:\
-    for j in 0 ..< U8s.lanes:\
-      if xs[i+j] == key: return i+j\
-    inc i, U8s.lanes\
-  if i < xs.len:\
-    let (tail, n) = U8s.loadPart(xs, i)\
-    let j = (tail.eq(U8s.splat(key)) and U8s.firstN(n)).firstTrue\
-    if j >= 0: return i+j\
-  -1' \
-  'Missing pcmpeqb/pmovmskb in full-pack loop of .*iterMask' tools/codegen.sh
-# A chain checksum can still agree with the reference after losing a tail.
-mutate singleTail bench/profile.nim \
-  's/simdCountIf(U8x16, xs, x)/simdCountIf(U8x16, xs.toOpenArray(0, xs.len - xs.len mod 16 - 1), x)/' \
-  'profile single count mismatch' tools/profile.sh --smoke
-mutate fourTail bench/profile.nim '/^  while i < xs.len:/,+2d' \
-  'profile four count mismatch' tools/profile.sh --smoke
-# 504 rows of odd length in the smoke run: +1 and -1 cancel exactly.
-mutate filterRows bench/profile.nim '/of 1: view.removeByte/s/$/ + (if (base and 1) == 0: 1 else: -1)/' \
-  'profile filter row count mismatch' tools/profile.sh --smoke
-echo 'All mutations detected'
+
+p="src/simdfony/private"
+
+# 1. nonAscii counting high bit after delimiter (scanUntil2OrBelow)
+mutate 1 nonAsciiAfterDelim "$p/trusted/bytescan.h" \
+  's/uint32_t cur_hi = (uint32_t)_mm_movemask_epi8(v) & ((1u << j) - 1u);/uint32_t cur_hi = (uint32_t)_mm_movemask_epi8(v);/' \
+  'Assertion Failure|mismatch' \
+  run_nim c tests/byteScans.nim
+
+# 2. Losing nonAscii flag on prefix->block transition (scanUntil2OrBelow)
+mutate 2 lostNonAsciiTransition "$p/scanImpl.nim" \
+  's/scanUntilDispatch(path, x, i, a, b, below, seen)/scanUntilDispatch(path, x, i, a, b, below, false)/' \
+  'Assertion Failure|mismatch' \
+  run_nim c tests/byteScans.nim
+
+# 3. Resetting oddRunFollowers carry after a backslash block (must compile and fail at runtime!)
+mutate 3 resetOddRunCarry "$p/byteMasks.nim" \
+  's/(bits: allFollowers and domain, carryOut: carryOut)/(bits: allFollowers and domain, carryOut: carryOut and false)/' \
+  'Assertion Failure|mismatch|carryOut|failed' \
+  run_nim n tests/byteMasks.nim
+
+# 4. Erroneously including 0x0B in whitespace test set
+mutate 4 wsInclude0x0B "tests/byteScans.nim" \
+  "s/let k4 = \[0x20'u8, 0x09, 0x0A, 0x0D\]/let k4 = [0x20'u8, 0x09, 0x0A, 0x0D, 0x0B]/" \
+  'skipIn ws' \
+  run_nim n tests/byteScans.nim
+
+# 5. Dropping active mask restriction (`not` / inactive lane leakage)
+mutate 5 dropActiveMask "src/simdfony/blocks.nim" \
+  's/maskFromMask(m.active xor m.hits, m)/ActiveMask[N](hits: not m.hits, active: m.active)/' \
+  'Assertion Failure|mismatch|failed' \
+  run_nim n tests/t5_blocks.nim
+
+# 6. Losing the last partial block
+mutate 6 loseLastBlock "src/simdfony/blocks.nim" \
+  's/if system\.`<`(i, system\.len(span)):/if false:/' \
+  'Assertion Failure|mismatch|failed' \
+  run_nim n tests/t5_blocks.nim
+
+# 7. Erroneous w += 2 in filter loop
+mutate 7 filterStridePlus2 "$p/filterloops.nim" \
+  's/^      inc result$/      inc result, 2/' \
+  'cannot prove loop invariant|Assertion Failure|mismatch' \
+  run_nim n tests/t4a_filter.nim
+
+# 8a. Replacing >= with > (byteGe) in portable scalar filter path (CPU-independent)
+mutate 8a filterGeToGtScalar "$p/filterloops.nim" \
+  's/else: system\.`<=`(k, v)/else: system.`<`(k, v)/' \
+  'Assertion Failure|mismatch' \
+  run_nim n tests/t4a_filter.nim
+
+# 8b. Replacing >= with > (byteGe) in AVX-512 VBMI2 kernel (killed at runtime on VBMI2 CPUs
+#     AND via sf_keep_ge opcode verification on non-VBMI2 CPUs)
+mutate 8b filterGeToGtVbmi2 "$p/trusted/filter.h" \
+  's/SF_DEFINE_KEEP(sf_keep_ge, 5, >=)/SF_DEFINE_KEEP(sf_keep_ge, 6, >)/' \
+  'Assertion Failure|mismatch|Wrong VBMI2 byteGe predicate in sf_keep_ge' \
+  run_filter_vbmi2_ge_check
+
+# 9. Allowing VBMI2 based on AVX-512BW alone (without VBMI2 bit)
+mutate 9 vbmi2OnBwAlone "$p/trusted/probe.h" \
+  's/if (c7 & (1u << 6))/if (b7 \& (1u << 30))/' \
+  'Assertion Failure|wide' \
+  run_nim c tests/t2_plans.nim
+
+# 10. Bypassing Execution limit (max512 allowing scalable SVE/RVV)
+mutate 10 bypassExecLimit "$p/plan.nim" \
+  's/exec == autoSelect$/exec == autoSelect or exec == max512/' \
+  'Assertion Failure|max512 MUST NOT select SVE|diverged' \
+  run_nim n tests/t2_plans.nim
+
+# 11. Re-probing CPU inside filter dispatch
+mutate 11 reprobeInDispatch "$p/trusted/filter.nim" \
+  's/let cpu = probeCpu()/discard probeCpu(); let cpu = probeCpu()/' \
+  'wrong filter probe count' \
+  run_filter_model
+
+# 12. Checking span overlap AFTER writing (valid calls unchanged; overlap mutates y before returning false!)
+mutate 12 overlapAfterWrite "src/simdfony/f32.nim" \
+  '/if not isOk(checkDisjointOrIdentical(y, x)):/c\  if not isOk(checkDisjointOrIdentical(y, x)):\n    if system.`==`(system.len(y), system.len(x)) and system.`<`(0, system.len(y)): axpyImpl(autoSelect, y, x, a)\n    return false' \
+  'Assertion Failure.*(tryAxpy|untouched|overlap|zero write|modified)' \
+  run_nim n tests/t4b_f32.nim
+
+# 13. Hostile user operator capture in simdLoop (`..<` instead of `laneIndices`)
+mutate 13 hostileOperatorCapture "$p/plugin/codegen.nim" \
+  's/t\.bindSym "laneIndices"/t.bindSym "..<"/' \
+  'Error:|Assertion Failure|skipped|failed' \
+  run_nim n tests/t6/loops_bindings.nim
+
+# 14. False "vectorization" only in remainder / tail (scalarize sf_dot_avx2 main loop, keep dummy ymm after loop)
+mutate 14 falseTailVectorization "$p/trusted/f32ops.h" \
+  '/static __attribute__((target(SF_TARGET_MID), noinline, unused))/{N;/sf_dot_avx2/{N;N;N;N;N;N;N;N;N;s/while (n - i >= 8u) {[^}]*}/volatile float sf_mut_sum = 0.0f; while (n - i >= 8u) { sf_mut_sum += x[i]*y[i]; ++i; } acc = _mm256_add_ps(acc, _mm256_mul_ps(_mm256_set1_ps(sf_mut_sum), _mm256_set1_ps(1.0f)));/}}' \
+  'False vectorization: missing ymm multiply-add inside sf_dot_avx2 loop' \
+  run_false_tail_vec_check
+
+echo "=== V2 mutations.sh ALL KILLED: $killed/$total killed, $noop no-op edits ==="

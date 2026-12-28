@@ -1,97 +1,82 @@
-## IEEE binary16 storage and explicitly rounded arithmetic. Passing raw uint16 bits
-## keeps the data usable with load, store, shuffle and the existing pack ABI.
-import simdfony/vectors
-from simdfony/private/lanes import laneIndices
-import simdfony/private/trusted/[bits, halfblocks]
+## IEEE binary16 storage conversions and explicitly rounded arithmetic.
+## `uint16` carries raw binary16 bit patterns so data stays usable with Pack
+## load/store/shuffle; `+` on `Pack[N, uint16]` never means half-precision add.
+## F16C conversions and FP16/ASIMDHP arithmetic are queried separately.
+import simdfony/packs
+import simdfony/private/validation
+import simdfony/private/halfImpl
 
-func decode16(u: uint16): uint32 =
-  let bits = uint32(u)
-  let sign = (bits and 0x8000'u32) shl 16
-  let exp = (bits shr 10) and 31'u32
-  var frac = bits and 1023'u32
-  if exp == 31'u32:
-    if frac == 0: return sign or 0x7f800000'u32
-    return sign or 0x7fc00000'u32 or (frac shl 13)
-  if exp != 0:
-    return sign or ((exp + 112'u32) shl 23) or (frac shl 13)
-  if frac == 0: return sign
-  var e = 113'u32
-  while frac < 1024'u32:
-    frac = frac shl 1
-    dec e
-  sign or (e shl 23) or ((frac and 1023'u32) shl 13)
+func fromHalfBits*(bits: uint16): float32 {.inline.} =
+  fromHalfBitsScalar(bits)
 
-func encode16(u: uint32): uint16 =
-  let sign = uint16((u shr 16) and 0x8000'u32)
-  let exp = (u shr 23) and 255'u32
-  let frac = u and 0x7fffff'u32
-  if exp == 255 and frac != 0:
-    return sign or 0x7e00'u16 or uint16(frac shr 13)
-  if exp > 142: return sign or 0x7c00'u16
-  if exp < 102: return sign
-  # Subnormal destinations have no implicit bit. Include it before shifting,
-  # then apply the same round-to-nearest/even rule to both ranges. Adding
-  # the carry to the entire magnitude also handles exponent transitions.
-  var shift = 13
-  var significand = frac
-  var magnitude = 0'u32
-  if exp < 113:
-    shift += 113 - int(exp)
-    significand = frac or 0x800000'u32
-  else:
-    magnitude = (exp - 112'u32) shl 10
-  let midpoint = 1'u32 shl (shift-1)
-  let tail = significand and ((1'u32 shl shift) - 1'u32)
-  magnitude = magnitude or (significand shr shift)
-  if tail > midpoint or (tail == midpoint and (magnitude and 1'u32) != 0):
-    inc magnitude
-  sign or uint16(magnitude)
-
-func fromHalfBits*(bits: uint16): float32 =
-  floatFromBits(decode16(bits))
-
-func toHalfBits*(x: float32): uint16 =
-  encode16(floatBits(x))
+func toHalfBits*(x: float32): uint16 {.inline.} =
+  toHalfBitsScalar(x)
 
 func fromHalfBits*[N: static[int]](bits: Pack[N, uint16]): Pack[N, float32] {.inline.} =
-  var tmp = default(array[N, float32])
-  var start = 0
-  when halfBlocks and N >= 4:
-    var src = default(array[N, uint16])
-    store(src, 0, bits)
-    start = unpackPrefix(src, tmp)
-  for i in laneIndices(start, N): tmp[i] = fromHalfBits(bits[i])
-  load(Pack[N, float32], tmp, 0)
+  fromHalfBitsPack(bits)
 
 func toHalfBits*[N: static[int]](x: Pack[N, float32]): Pack[N, uint16] {.inline.} =
-  var tmp = default(array[N, uint16])
-  var start = 0
-  when halfBlocks and N >= 4:
-    var src = default(array[N, float32])
-    store(src, 0, x)
-    start = packPrefix(src, tmp)
-  for i in laneIndices(start, N): tmp[i] = toHalfBits(x[i])
-  load(Pack[N, uint16], tmp, 0)
+  toHalfBitsPack(x)
 
-# Keep half arithmetic separate from unsigned arithmetic on the storage type.
-func hasHalfArithmetic*(): bool = hardwareAvailable()
+func hasHalfConversions*(): bool {.inline.} =
+  ## True when runtime hardware binary16 <-> binary32 conversions (F16C or NEON)
+  ## are available on this build and CPU.
+  hasHalfConversionsImpl()
 
-template halfOp(name, op, id: untyped) {.untyped.} =
-  func name*[N: static[int]](a, b: Pack[N, uint16]): Pack[N, uint16] {.inline.} =
-    var dst = default(array[N, uint16])
-    var i = 0
-    when canCheckHalf and N >= 8:
-      var left = default(array[N, uint16])
-      var right = default(array[N, uint16])
-      store(left, 0, a)
-      store(right, 0, b)
-      i = operatePrefix(left, right, dst, id)
-    while i < N:
-      dst[i] = toHalfBits(op(fromHalfBits(a[i]), fromHalfBits(b[i])))
-      inc i
-    load(Pack[N, uint16], dst, 0)
+func hasHalfArithmetic*(): bool {.inline.} =
+  ## True when runtime hardware binary16 arithmetic (AVX-512 FP16+VL or
+  ## AArch64 ASIMDHP) is available on this build and CPU.
+  hasHalfArithmeticImpl()
 
-halfOp(addHalf, `+`, halfAdd)
-halfOp(subHalf, `-`, halfSub)
-halfOp(mulHalf, `*`, halfMul)
-halfOp(divHalf, `/`, halfDiv)
+func addHalf*(a, b: uint16): uint16 {.inline.} = toHalfBits(fromHalfBits(a) + fromHalfBits(b))
+func subHalf*(a, b: uint16): uint16 {.inline.} = toHalfBits(fromHalfBits(a) - fromHalfBits(b))
+func mulHalf*(a, b: uint16): uint16 {.inline.} = toHalfBits(fromHalfBits(a) * fromHalfBits(b))
+func divHalf*(a, b: uint16): uint16 {.inline.} = toHalfBits(fromHalfBits(a) / fromHalfBits(b))
+
+func addHalf*[N: static[int]](a, b: Pack[N, uint16]): Pack[N, uint16] {.inline.} =
+  operateHalfPack(a, b, halfAdd)
+
+func subHalf*[N: static[int]](a, b: Pack[N, uint16]): Pack[N, uint16] {.inline.} =
+  operateHalfPack(a, b, halfSub)
+
+func mulHalf*[N: static[int]](a, b: Pack[N, uint16]): Pack[N, uint16] {.inline.} =
+  operateHalfPack(a, b, halfMul)
+
+func divHalf*[N: static[int]](a, b: Pack[N, uint16]): Pack[N, uint16] {.inline.} =
+  operateHalfPack(a, b, halfDiv)
+
+func fromHalfBitsInto*(dst: var openArray[float32]; src: openArray[uint16]) =
+  requireDisjointTyped(dst, src)
+  if system.len(src) == 0: return
+  fromHalfBitsSlice(dst, src)
+
+func toHalfBitsInto*(dst: var openArray[uint16]; src: openArray[float32]) =
+  requireDisjointTyped(dst, src)
+  if system.len(src) == 0: return
+  toHalfBitsSlice(dst, src)
+
+func validateHalfTriple(dst, a, b: openArray[uint16]) {.inline.} =
+  requireSameLen(system.len(dst), system.len(a))
+  requireSameLen(system.len(dst), system.len(b))
+  requireNoPartialOverlap(dst, a)
+  requireNoPartialOverlap(dst, b)
+
+func addHalfInto*(dst: var openArray[uint16]; a, b: openArray[uint16]) =
+  validateHalfTriple(dst, a, b)
+  if dst.len == 0: return
+  operateHalfSlice(dst, a, b, halfAdd)
+
+func subHalfInto*(dst: var openArray[uint16]; a, b: openArray[uint16]) =
+  validateHalfTriple(dst, a, b)
+  if dst.len == 0: return
+  operateHalfSlice(dst, a, b, halfSub)
+
+func mulHalfInto*(dst: var openArray[uint16]; a, b: openArray[uint16]) =
+  validateHalfTriple(dst, a, b)
+  if dst.len == 0: return
+  operateHalfSlice(dst, a, b, halfMul)
+
+func divHalfInto*(dst: var openArray[uint16]; a, b: openArray[uint16]) =
+  validateHalfTriple(dst, a, b)
+  if dst.len == 0: return
+  operateHalfSlice(dst, a, b, halfDiv)

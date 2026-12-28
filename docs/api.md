@@ -126,7 +126,7 @@ func dotWide*(x, y: openArray[float32]): float64
 
 - **`axpy` / `axpyWith` / `tryAxpy`:** computes `y[i] = y[i] + a * x[i]`
   (multiply-add contraction allowed). Requires equal lengths (`length-mismatch`)
-  and `relate(y, x) in {disjoint, identical}` (partial overlap fails with
+  and `relate(y, x) in {spanDisjoint, spanIdentical}` (partial overlap fails with
   `span-overlap` before any write).
 - **`tryAxpyWithin`:** applies `axpy` to `buf[dst ..< dst + n]` and
   `buf[src ..< src + n]`. Validates `0 <= n <= buf.len`, `0 <= dst <= buf.len - n`,
@@ -279,13 +279,13 @@ invocation per visited nonempty block, including the zero-padded tail):
 
 - `mapBlocks(V, xs, item): expr` — in-place transform; writes only active lanes.
 - `mapBlocksInto(V, dst, src, item): expr` — validates equal length
-  (`length-mismatch`) and strict `disjoint` (`span-overlap`) before any yield
+  (`length-mismatch`) and strict `spanDisjoint` (`span-overlap`) before any yield
   or write.
 - `keepBlocks(V, xs, item): pred` — stable in-place filter writing **exact**
   `popcount(hits and active)` elements per block (empty mask writes nothing;
   suffix remains observable between predicate invocations).
 - `partitionBlocks(V, xs, scratch, item): pred` — validates
-  `scratch.len >= xs.len` (`scratch-short`) and strict `disjoint` for the
+  `scratch.len >= xs.len` (`scratch-short`) and strict `spanDisjoint` for the
   entire `scratch` (`span-overlap`) before any yield or write; leaves
   `scratch[xs.len ..< scratch.len]` untouched.
 - `findBlocks(V, xs, item): pred`, `countBlocks(V, xs, item): pred`,

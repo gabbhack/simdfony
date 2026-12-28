@@ -28,7 +28,14 @@ func ratioLoop(d: var openArray[float32]; a, b, c: openArray[float32]) {.simdLoo
 func updateLoop(d: var openArray[float32]; a: openArray[float32]; k: float32) {.simdLoop.} =
   for i in 0 ..< d.len: d[i] = d[i] + a[i] * k
 
-type Work = enum copy, addition, scale, blend, product, ratio, update
+type Work = enum
+  workCopy = "copy"
+  workAddition = "addition"
+  workScale = "scale"
+  workBlend = "blend"
+  workProduct = "product"
+  workRatio = "ratio"
+  workUpdate = "update"
 const manual = defined(amd64) and not defined(nimNativeBackend)
 when manual:
   func refCopy(d, a, b, c: ptr float32; k: float32; n: int)
@@ -50,15 +57,15 @@ func plain[op: static[Work]; checked: static[bool]](d: var openArray[float32];
     a, b, c: openArray[float32]; k: float32) {.noinline.} =
   when checked:
     requireDisjointOrIdentical(d, a)
-    when op in {addition, blend, product, ratio}: requireDisjointOrIdentical(d, b)
-    when op in {product, ratio}: requireDisjointOrIdentical(d, c)
+    when op in {workAddition, workBlend, workProduct, workRatio}: requireDisjointOrIdentical(d, b)
+    when op in {workProduct, workRatio}: requireDisjointOrIdentical(d, c)
   for i in 0 ..< d.len:
-    when op == copy: d[i] = a[i]
-    elif op == addition: d[i] = a[i] + b[i]
-    elif op == scale: d[i] = a[i] * k
-    elif op == blend: d[i] = a[i] * k + b[i]
-    elif op == product: d[i] = a[i] * b[i] + c[i]
-    elif op == ratio: d[i] = (a[i] + b[i]) / c[i]
+    when op == workCopy: d[i] = a[i]
+    elif op == workAddition: d[i] = a[i] + b[i]
+    elif op == workScale: d[i] = a[i] * k
+    elif op == workBlend: d[i] = a[i] * k + b[i]
+    elif op == workProduct: d[i] = a[i] * b[i] + c[i]
+    elif op == workRatio: d[i] = (a[i] + b[i]) / c[i]
     else: d[i] = d[i] + a[i] * k
 
 when manual:
@@ -68,12 +75,12 @@ when manual:
     template start(x: untyped): untyped {.untyped.} = (if d.len > 0: addr x[0] else: nil)
     template call(fn: untyped) {.untyped.} =
       fn(start(d), start(a), start(b), start(c), k, d.len)
-    when op == copy: call(refCopy)
-    elif op == addition: call(refAdd)
-    elif op == scale: call(refScale)
-    elif op == blend: call(refBlend)
-    elif op == product: call(refProduct)
-    elif op == ratio: call(refRatio)
+    when op == workCopy: call(refCopy)
+    elif op == workAddition: call(refAdd)
+    elif op == workScale: call(refScale)
+    elif op == workBlend: call(refBlend)
+    elif op == workProduct: call(refProduct)
+    elif op == workRatio: call(refRatio)
     else: call(refUpdate)
 else:
   func reference[op: static[Work]](d: var openArray[float32];
@@ -85,12 +92,12 @@ func run[op: static[Work]; id: static[int]](d: var openArray[float32];
     a, b, c: openArray[float32]; k: float32) {.inline.} =
   when id == 0: plain[op, false](d, a, b, c, k)
   elif id == 1:
-    when op == copy: copyLoop(d, a)
-    elif op == addition: addLoop(d, a, b)
-    elif op == scale: scaleLoop(d, a, k)
-    elif op == blend: blendLoop(d, a, b, k)
-    elif op == product: productLoop(d, a, b, c)
-    elif op == ratio: ratioLoop(d, a, b, c)
+    when op == workCopy: copyLoop(d, a)
+    elif op == workAddition: addLoop(d, a, b)
+    elif op == workScale: scaleLoop(d, a, k)
+    elif op == workBlend: blendLoop(d, a, b, k)
+    elif op == workProduct: productLoop(d, a, b, c)
+    elif op == workRatio: ratioLoop(d, a, b, c)
     else: updateLoop(d, a, k)
   else: reference[op](d, a, b, c, k)
 
@@ -99,13 +106,13 @@ func run[op: static[Work]; id: static[int]](d: var openArray[float32];
 # nonzero old destination and both full blocks and incomplete final blocks.
 func oracle(op: Work; old, a, b, c, gain: float32): float32 {.noinline.} =
   case op
-  of copy: a
-  of addition: a + b
-  of scale: a * gain
-  of blend: a * gain + b
-  of product: a * b + c
-  of ratio: (a + b) / c
-  of update: old + a * gain
+  of workCopy: a
+  of workAddition: a + b
+  of workScale: a * gain
+  of workBlend: a * gain + b
+  of workProduct: a * b + c
+  of workRatio: (a + b) / c
+  of workUpdate: old + a * gain
 
 proc preflight[op: static[Work]]() =
   var a, b, c, d = default(array[52, float32])
@@ -146,7 +153,7 @@ proc measure[op: static[Work]](n, shift: int) =
   var one = 1'i32
   let gain = float32(volatileLoad(addr one))
   for i in 0 ..< n:
-    when op == product:
+    when op == workProduct:
       b[i] = 1'f32
       c[i] = float32(i mod 5+1)
     else:
@@ -161,7 +168,7 @@ proc measure[op: static[Work]](n, shift: int) =
       template passes(variant: untyped) {.untyped.} =
         for step in 0 ..< rounds div 2:
           run[op, variant](y, x, b, c, gain)
-          when op == update: run[op, variant](y, x, b, c, gain)
+          when op == workUpdate: run[op, variant](y, x, b, c, gain)
           else: run[op, variant](x, y, b, c, gain)
       let start = ticks(getMonoTime())
       case id
@@ -171,9 +178,9 @@ proc measure[op: static[Work]](n, shift: int) =
       let elapsed = ticks(getMonoTime()) - start
       for i in 0 ..< n:
         let initial = i mod 127+1
-        let step = if op == copy or op == scale or op == update: 0 else: i mod 5+1
+        let step = if op == workCopy or op == workScale or op == workUpdate: 0 else: i mod 5+1
         let last = initial + rounds*step
-        let prev = if op == update: initial*rounds-1 else: last-step
+        let prev = if op == workUpdate: initial*rounds-1 else: last-step
         if x[i] != float32(last) or y[i] != float32(prev):
           failedAssertImpl("profile tail result mismatch: " & $op)
       if first[shift+n] != 0'f32 or second[shift+n] != 0'f32:
@@ -186,13 +193,13 @@ proc measure[op: static[Work]](n, shift: int) =
   report($op, thirdName, 4*n, 4*shift, rounds, samples[2])
 
 proc sweep(n, shift: int) =
-  measure[copy](n, shift)
-  measure[addition](n, shift)
-  measure[scale](n, shift)
-  measure[blend](n, shift)
-  measure[product](n, shift)
-  measure[ratio](n, shift)
-  measure[update](n, shift)
+  measure[workCopy](n, shift)
+  measure[workAddition](n, shift)
+  measure[workScale](n, shift)
+  measure[workBlend](n, shift)
+  measure[workProduct](n, shift)
+  measure[workRatio](n, shift)
+  measure[workUpdate](n, shift)
 
 # No arithmetic kernel, ISA selection or reading the payload here. The same
 # volatile store keeps even the zero-check control observable on every call.
@@ -222,13 +229,13 @@ proc spanCost(d, a, b: openArray[float32]; label: string) =
       if trial != 0: samples[id][trial-1] = float64(elapsed)/float64(rounds)
   for i in 0 .. 2: report(label, "checks-" & $i, d.len*4, 0, rounds, samples[i])
 
-preflight[copy]()
-preflight[addition]()
-preflight[scale]()
-preflight[blend]()
-preflight[product]()
-preflight[ratio]()
-preflight[update]()
+preflight[workCopy]()
+preflight[workAddition]()
+preflight[workScale]()
+preflight[workBlend]()
+preflight[workProduct]()
+preflight[workRatio]()
+preflight[workUpdate]()
 echo "workload,variant,bytes,offset,passes,median_ns,iqr_ns"
 for n in [0, 1, 33, 1024]:
   var d = newSeq[float32](n)

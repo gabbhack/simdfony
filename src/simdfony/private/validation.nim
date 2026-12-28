@@ -90,52 +90,52 @@ func checkScratchLen*(dataLen, scratchLen: int): CheckError {.inline.} =
   checkOk
 
 func checkNoPartialOverlap*[T](dst, src: openArray[T]): CheckError {.inline.} =
-  ## Checks only the spatial relation: allows `disjoint` or `identical`, rejects `overlap`.
+  ## Checks only the spatial relation: allows `spanDisjoint` or `spanIdentical`, rejects `spanOverlap`.
   ## Use after checking all input lengths when validating multi-input operations.
-  if system.`==`(relate(dst, src), overlap):
+  if system.`==`(relate(dst, src), spanOverlap):
     return checkSpanOverlap
   checkOk
 
 func checkStrictlyDisjoint*[T](a, b: openArray[T]): CheckError {.inline.} =
-  ## Checks only the spatial relation: allows `disjoint`, rejects `identical` and `overlap`.
-  if not system.`==`(relate(a, b), disjoint):
+  ## Checks only the spatial relation: allows `spanDisjoint`, rejects `spanIdentical` and `spanOverlap`.
+  if not system.`==`(relate(a, b), spanDisjoint):
     return checkSpanOverlap
   checkOk
 
 func checkDisjointOrIdentical*[T](dst, src: openArray[T]): CheckError {.inline.} =
   ## Validates equal length first (`length-mismatch`), then rejects partial overlap (`span-overlap`).
-  ## Exact aliasing (`identical`) and non-overlapping spans (`disjoint`) are permitted.
+  ## Exact aliasing (`spanIdentical`) and non-overlapping spans (`spanDisjoint`) are permitted.
   if not system.`==`(system.len(dst), system.len(src)):
     return checkLengthMismatch
-  if system.`==`(relate(dst, src), overlap):
+  if system.`==`(relate(dst, src), spanOverlap):
     return checkSpanOverlap
   checkOk
 
 func checkDisjoint*[T](dst, src: openArray[T]): CheckError {.inline.} =
-  ## Validates equal length first (`length-mismatch`), then requires strict `disjoint` (`span-overlap`).
+  ## Validates equal length first (`length-mismatch`), then requires strict `spanDisjoint` (`span-overlap`).
   ## Used by `mapBlocksInto`.
   if not system.`==`(system.len(dst), system.len(src)):
     return checkLengthMismatch
-  if not system.`==`(relate(dst, src), disjoint):
+  if not system.`==`(relate(dst, src), spanDisjoint):
     return checkSpanOverlap
   checkOk
 
 func checkDisjointTyped*[A, B](dst: openArray[A]; src: openArray[B]): CheckError {.inline.} =
   ## Validates equal length first (`length-mismatch`), then requires strict byte-range
   ## disjointness across possibly different element types (`span-overlap`).
-  ## Same start address with different element sizes (e.g. `float32` vs `uint16`) is `overlap`.
+  ## Same start address with different element sizes (e.g. `float32` vs `uint16`) is `spanOverlap`.
   if not system.`==`(system.len(dst), system.len(src)):
     return checkLengthMismatch
-  if not system.`==`(relateRaw(dst, src), disjoint):
+  if not system.`==`(relateRaw(dst, src), spanDisjoint):
     return checkSpanOverlap
   checkOk
 
 func checkScratch*[T](data, scratch: openArray[T]): CheckError {.inline.} =
-  ## Validates `scratch.len >= data.len` first (`scratch-short`), then requires strict `disjoint`
+  ## Validates `scratch.len >= data.len` first (`scratch-short`), then requires strict `spanDisjoint`
   ## for the entire `scratch` span (`span-overlap`). Used by `partitionBlocks`.
   if system.`<`(system.len(scratch), system.len(data)):
     return checkScratchShort
-  if not system.`==`(relate(data, scratch), disjoint):
+  if not system.`==`(relate(data, scratch), spanDisjoint):
     return checkSpanOverlap
   checkOk
 

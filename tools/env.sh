@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Shared V2 toolchain profiles, reproducible tool discovery, strict SHA
-# verification, and isolated cache keys (§3.0, §10.2).
+# Shared toolchain profiles, reproducible tool discovery, strict SHA
+# verification, and isolated cache keys.
 # Source this file from tools/*.sh; do not execute directly.
 #
-# Profiles (§3.0 of docs/architecture-v2.ru.md):
+# Compiler profiles (see tests/t0/README.md):
 #   PIN         nimony.rev      (--cpu:x86v3, no --fullCheck)
 #   NEXT        nimony.next.rev (--cpu:amd64 --cpuExtension:x86v3, --fullCheck)
-#   PATCH-arm64 NEXT + docs/nimony-arm64-vdup.patch (isolated cache w/ patch hash)
-#   PATCH-amd64 NEXT + docs/nimony-x64-cmp.patch    (isolated cache w/ patch hash)
+#   PATCH-arm64 NEXT + tests/t0/nimony-arm64-vdup.patch (isolated cache w/ patch hash)
+#   PATCH-amd64 NEXT + tests/t0/nimony-x64-cmp.patch    (isolated cache w/ patch hash)
 #
 # Never selects profiles from `nimony --version` (both PIN and NEXT report 0.6.5).
 # Never requires or enables `-d:simdfonyArkhamSse2` on NEXT.
@@ -434,14 +434,14 @@ v2_load_profile() {
       V2_EXPECTED_SHA="$V2_NEXT_SHA"
       V2_HAS_FULLCHECK=1
       V2_V3_FLAGS=(--cpu:amd64 --cpuExtension:x86v3)
-      V2_PATCH_ID="arm64-vdup-$(v2_file_hash "$V2_REPO_ROOT/docs/nimony-arm64-vdup.patch")"
+      V2_PATCH_ID="arm64-vdup-$(v2_file_hash "$V2_REPO_ROOT/tests/t0/nimony-arm64-vdup.patch")"
       ;;
     PATCH-amd64)
       V2_NIMONY="$NIMONY_PATCH_AMD64"
       V2_EXPECTED_SHA="$V2_NEXT_SHA"
       V2_HAS_FULLCHECK=1
       V2_V3_FLAGS=(--cpu:amd64 --cpuExtension:x86v3)
-      V2_PATCH_ID="amd64-cmp-$(v2_file_hash "$V2_REPO_ROOT/docs/nimony-x64-cmp.patch")"
+      V2_PATCH_ID="amd64-cmp-$(v2_file_hash "$V2_REPO_ROOT/tests/t0/nimony-x64-cmp.patch")"
       ;;
     *)
       echo "Unknown V2 profile: $profile (expected PIN, NEXT, PATCH-arm64, PATCH-amd64)" >&2

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 176">
+  <style>
+    g { display: none }
+    :target { display: inline }
+  </style>
+  <defs>
+    <ellipse id="note" rx="16" ry="10" transform="rotate(-23)" fill="#fffaf0"/>
+  </defs>
+  <path fill="none" stroke="#ffbed6" stroke-width="4" d="
+    M0 29H130C205 29 201 78 290 78H520
+    M0 64H130C205 64 204 132 285 132S365 88 440 88H520
+    M0 99H130C205 99 206 72 273 72S373 98 434 98H520
+    M0 134H130C267 134 307 108 432 108H520"/>
+  <g id="guide">
+    <use href="#note" x="36" y="29"/>
+    <use href="#note" x="68" y="64"/>
+    <use href="#note" x="100" y="99"/>
+    <use href="#note" x="132" y="134"/>
+  </g>
+  <g id="examples">
+    <use href="#note" x="68" y="29"/>
+    <use href="#note" x="100" y="64"/>
+    <use href="#note" x="132" y="99"/>
+    <use href="#note" x="36" y="134"/>
+  </g>
+  <g id="api">
+    <use href="#note" x="100" y="29"/>
+    <use href="#note" x="132" y="64"/>
+    <use href="#note" x="36" y="99"/>
+    <use href="#note" x="68" y="134"/>
+  </g>
+  <g id="performance">
+    <use href="#note" x="132" y="29"/>
+    <use href="#note" x="36" y="64"/>
+    <use href="#note" x="68" y="99"/>
+    <use href="#note" x="100" y="134"/>
+  </g>
+</svg>

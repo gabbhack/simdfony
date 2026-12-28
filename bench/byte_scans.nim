@@ -1,4 +1,4 @@
-## Deterministic benchmark for T3a + T4b byte scan operations (§10.3–10.4).
+## Measure byte scans at different offsets and lengths.
 ## Supports `--smoke` for fast CI verification (checks every result outside timer).
 ## Compares plain Nimony loop, `autoSelect`, `reference`, and direct fast path
 ## (`max128` / `max256` / `max512` on C; SWAR on native) across short hits in

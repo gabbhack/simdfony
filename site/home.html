@@ -1,0 +1,38 @@
+<script defer src="lanes.js"></script>
+<noscript><img width="100%" src="lanes.svg" alt="Mask 0xAAA5 selects the letters in S2i02m6d1f2o2n8y to spell Simdfony."></noscript>
+<section id="demo" aria-label="Interactive byte filter" hidden>
+  <div class="controls">
+    <div role="group" aria-label="Choose a filter">
+      <button id="letters" aria-pressed="true">Keep letters</button>
+      <button id="digits" aria-pressed="false">Keep digits</button>
+      <button id="dots" aria-pressed="false">Remove dots</button>
+    </div>
+    <div class="shift">
+      <span id="move">Move the digits</span>
+      <button id="prev" aria-label="Previous input layout">←</button>
+      <button id="next" aria-label="Next input layout">→</button>
+    </div>
+  </div>
+  <div id="lanes" role="group" aria-label="Toggle individual bytes" aria-describedby="hint"></div>
+  <svg id="flow" viewBox="0 0 1088 310" aria-hidden="true"></svg>
+  <div class="readout">
+    <output id="result" aria-live="polite"></output>
+    <span id="hint">Select any byte to change the mask.</span>
+  </div>
+</section>
+<section class="intro">
+  <div>
+    <h1>Portable SIMD for Nimony</h1>
+    <p>Scan text, filter byte buffers and mix audio samples. Use a slice operation or work with individual lanes.</p>
+    <a href="guide/">Get started →</a>
+  </div>
+  <div id="snippet" hidden>
+    <pre><code><b class="k">import</b> simdfony/packs
+
+<span class="comment"># Input: <span id="source"></span></span>
+<b class="k">let</b> mask = <span class="nb">U8x16</span>.fromBitMask(<span class="mi"><span id="hex"></span>'u64</span>)
+<b class="k">let</b> output = compress(input, mask)</code></pre>
+    <a id="download" download="compress_mask.nim">Download this program ↓</a>
+    <template id="program">$program</template>
+  </div>
+</section>

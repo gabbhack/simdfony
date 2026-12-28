@@ -1,4 +1,4 @@
-## Single-source runtime contract validation for Simdfony V2 (§5.1, §5.2, §7.2).
+## Shared runtime checks for lengths, ranges and overlap.
 ##
 ## Rules enforced here:
 ## - Pure `check*` functions return `CheckError` without side effects (for `try*` forms).

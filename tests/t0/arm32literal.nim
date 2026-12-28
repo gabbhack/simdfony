@@ -1,4 +1,3 @@
-## T0 compiler regression client (§3.1 / docs/nimony-arm64-vdup.ru.md).
 ## Standalone (no Simdfony dependency): fills array[4, float32] with 3.25'f32.
 ## On unmodified NEXT (c50870a1) with `nimony n --cpu:arm64 -d:release`, Arkham's
 ## ARM64 VdupOp materializes 3.25 as binary64 and duplicates the low 32 zero bits,

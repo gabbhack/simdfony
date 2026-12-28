@@ -1,5 +1,4 @@
-## Fixed concrete pack aliases only.
-## Variable-width aliases (U8s, F32s, etc.) and -d:simdfonyV3/V4 are removed in V2.
+## Pack names specify the element type and number of lanes.
 template concreteShapes(T, base, small, medium, large: untyped) {.untyped.} =
   type
     small* = Pack[base, T]

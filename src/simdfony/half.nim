@@ -4,7 +4,7 @@
 ## F16C conversions and FP16/ASIMDHP arithmetic are queried separately.
 import simdfony/packs
 import simdfony/private/validation
-import simdfony/private/halfImpl
+import simdfony/private/half_impl
 
 func fromHalfBits*(bits: uint16): float32 {.inline.} =
   fromHalfBitsScalar(bits)
@@ -28,10 +28,14 @@ func hasHalfArithmetic*(): bool {.inline.} =
   ## AArch64 ASIMDHP) is available on this build and CPU.
   hasHalfArithmeticImpl()
 
-func addHalf*(a, b: uint16): uint16 {.inline.} = toHalfBits(fromHalfBits(a) + fromHalfBits(b))
-func subHalf*(a, b: uint16): uint16 {.inline.} = toHalfBits(fromHalfBits(a) - fromHalfBits(b))
-func mulHalf*(a, b: uint16): uint16 {.inline.} = toHalfBits(fromHalfBits(a) * fromHalfBits(b))
-func divHalf*(a, b: uint16): uint16 {.inline.} = toHalfBits(fromHalfBits(a) / fromHalfBits(b))
+func addHalf*(a, b: uint16): uint16 {.inline.} =
+  toHalfBits(fromHalfBits(a) + fromHalfBits(b))
+func subHalf*(a, b: uint16): uint16 {.inline.} =
+  toHalfBits(fromHalfBits(a) - fromHalfBits(b))
+func mulHalf*(a, b: uint16): uint16 {.inline.} =
+  toHalfBits(fromHalfBits(a) * fromHalfBits(b))
+func divHalf*(a, b: uint16): uint16 {.inline.} =
+  toHalfBits(fromHalfBits(a) / fromHalfBits(b))
 
 func addHalf*[N: static[int]](a, b: Pack[N, uint16]): Pack[N, uint16] {.inline.} =
   operateHalfPack(a, b, halfAdd)
@@ -45,14 +49,16 @@ func mulHalf*[N: static[int]](a, b: Pack[N, uint16]): Pack[N, uint16] {.inline.}
 func divHalf*[N: static[int]](a, b: Pack[N, uint16]): Pack[N, uint16] {.inline.} =
   operateHalfPack(a, b, halfDiv)
 
-func fromHalfBitsInto*(dst: var openArray[float32]; src: openArray[uint16]) =
+func fromHalfBitsInto*(dst: var openArray[float32], src: openArray[uint16]) =
   requireDisjointTyped(dst, src)
-  if system.len(src) == 0: return
+  if system.len(src) == 0:
+    return
   fromHalfBitsSlice(dst, src)
 
-func toHalfBitsInto*(dst: var openArray[uint16]; src: openArray[float32]) =
+func toHalfBitsInto*(dst: var openArray[uint16], src: openArray[float32]) =
   requireDisjointTyped(dst, src)
-  if system.len(src) == 0: return
+  if system.len(src) == 0:
+    return
   toHalfBitsSlice(dst, src)
 
 func validateHalfTriple(dst, a, b: openArray[uint16]) {.inline.} =
@@ -61,22 +67,26 @@ func validateHalfTriple(dst, a, b: openArray[uint16]) {.inline.} =
   requireNoPartialOverlap(dst, a)
   requireNoPartialOverlap(dst, b)
 
-func addHalfInto*(dst: var openArray[uint16]; a, b: openArray[uint16]) =
+func addHalfInto*(dst: var openArray[uint16], a, b: openArray[uint16]) =
   validateHalfTriple(dst, a, b)
-  if dst.len == 0: return
+  if dst.len == 0:
+    return
   operateHalfSlice(dst, a, b, halfAdd)
 
-func subHalfInto*(dst: var openArray[uint16]; a, b: openArray[uint16]) =
+func subHalfInto*(dst: var openArray[uint16], a, b: openArray[uint16]) =
   validateHalfTriple(dst, a, b)
-  if dst.len == 0: return
+  if dst.len == 0:
+    return
   operateHalfSlice(dst, a, b, halfSub)
 
-func mulHalfInto*(dst: var openArray[uint16]; a, b: openArray[uint16]) =
+func mulHalfInto*(dst: var openArray[uint16], a, b: openArray[uint16]) =
   validateHalfTriple(dst, a, b)
-  if dst.len == 0: return
+  if dst.len == 0:
+    return
   operateHalfSlice(dst, a, b, halfMul)
 
-func divHalfInto*(dst: var openArray[uint16]; a, b: openArray[uint16]) =
+func divHalfInto*(dst: var openArray[uint16], a, b: openArray[uint16]) =
   validateHalfTriple(dst, a, b)
-  if dst.len == 0: return
+  if dst.len == 0:
+    return
   operateHalfSlice(dst, a, b, halfDiv)

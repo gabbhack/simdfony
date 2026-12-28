@@ -60,6 +60,17 @@ jobs:
           echo "$PWD/.tools/zig" >> "$GITHUB_PATH"
           echo "NIMONY_NEXT=$PWD/.tools/next/nimony/bin/nimony" >> "$GITHUB_ENV"
           echo "ZIG=$PWD/.tools/zig/zig" >> "$GITHUB_ENV"
+      - name: Install and verify pinned linters
+        if: matrix.group == 'next-gates'
+        run: |
+          tools/bootstrap_lint.sh
+          tests/check_lint.sh
+      - name: Check filenames and formatting
+        if: matrix.group == 'next-gates'
+        run: tools/lint.sh --check-format
+      - name: Run scalar clients under Lengi
+        if: matrix.group == 'next-gates'
+        run: tools/lint.sh --lengi
       - name: Run V2 CI group (NEXT)
         env:
           V2_T6B_SKIP_BENCH: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
@@ -78,7 +89,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-user
           tools/bootstrap.sh --profile MASTER
-          printf 'PIN `%s`\n\nNEXT `%s`\n\nMASTER `%s`\n' \
+          printf "PIN \`%s\`\n\nNEXT \`%s\`\n\nMASTER \`%s\`\n" \
             "$(cat nimony.rev)" "$(cat nimony.next.rev)" "$(cat .tools/master/nimony/.nimony.rev)" \
             | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check client compatibility and run native T0 regressions

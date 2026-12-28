@@ -12,7 +12,7 @@ supported public entry points.
 `src/simdfony/private/trusted/` is split into two strict layers:
 
 1. **Base trusted modules** (never import `execution`, `plan`, or public modules):
-   - `spans.nim`: `SpanRelation` (`disjoint`, `identical`, `overlap`), `relate`,
+   - `spans.nim`: `SpanRelation` (`spanDisjoint`, `spanIdentical`, `spanOverlap`), `relate`,
      and cross-type byte-range `relateRaw` / `relateByteRanges`. Never takes
      `addr a[0]` on an empty slice and never computes `len * sizeof(T)` or end
      addresses that could overflow.

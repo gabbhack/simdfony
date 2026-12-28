@@ -44,7 +44,7 @@ assert count == 2 and buf[0] == 255'u8 and buf[1] == 128'u8
   each wrapped by a private non-generic `{.noinline.}` caller in `filter.nim`.
   On Linux x86-64 C release builds (GCC and Clang, without `-ffunction-sections`
   or `--gc-sections`), `tools/predicates.sh` verifies **0 / 1 / 6 / 1 / 0**
-  hardware bodies in the final ELF for `importOnly`, single `op`, all six `op`s,
+  hardware bodies in the final ELF for `import_only`, single `op`, all six `op`s,
   three modules sharing `!=`, and `-d:simdfonyScalar`.
 - **Fallback & invariant:** `src/simdfony/private/filterloops.nim` (`finishFilter`)
   handles tails, short spans (`n < 64`), non-VBMI2 CPUs, `reference`/`max128`/`max256`,

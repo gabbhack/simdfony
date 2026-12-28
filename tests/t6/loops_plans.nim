@@ -3,27 +3,37 @@
 import simdfony/loops, simdfony/execution, std/[assertions, syncio]
 
 # Within PIN native budget (cost <= 5, no literals):
-func affine*(x: var openArray[float32]; gain, bias: float32) {.simdLoop.} =
-  for i in 0 ..< x.len: x[i] = x[i] * gain + bias
+func affine*(x: var openArray[float32], gain, bias: float32) {.simdLoop.} =
+  for i in 0 ..< x.len:
+    x[i] = x[i] * gain + bias
 
-func blend*(dst: var openArray[float32]; a, b: openArray[float32]; w: float32) {.simdLoop.} =
-  for i in 0 ..< dst.len: dst[i] = a[i] * w + b[i]
+func blend*(
+    dst: var openArray[float32], a, b: openArray[float32], w: float32
+) {.simdLoop.} =
+  for i in 0 ..< dst.len:
+    dst[i] = a[i] * w + b[i]
 
-func tripleMinus*(dst: var openArray[float32]; a, b, c: openArray[float32]) {.simdLoop.} =
-  for i in 0 ..< dst.len: dst[i] = a[i] * b[i] - c[i]
+func tripleMinus*(
+    dst: var openArray[float32], a, b, c: openArray[float32]
+) {.simdLoop.} =
+  for i in 0 ..< dst.len:
+    dst[i] = a[i] * b[i] - c[i]
 
 # Outside PIN native budget (literal or cost > 5):
 when not (defined(nimNativeBackend) and defined(simdfonyLoopArray)):
   func constant*(dst: var openArray[float32]) {.simdLoop.} =
-    for i in 0 ..< dst.len: dst[i] = 3.25'f32
+    for i in 0 ..< dst.len:
+      dst[i] = 3.25'f32
 
-  func offset*(dst: var openArray[float32]; gain: float32) {.simdLoop.} =
-    for i in 0 ..< dst.len: dst[i] = dst[i] * gain + 3.25'f32
+  func offset*(dst: var openArray[float32], gain: float32) {.simdLoop.} =
+    for i in 0 ..< dst.len:
+      dst[i] = dst[i] * gain + 3.25'f32
 
-  func six*(x: var openArray[float32]; a, b, c, d, e, f: float32) {.simdLoop.} =
-    for i in 0 ..< x.len: x[i] = x[i] + a + b + c + d + e + f
+  func six*(x: var openArray[float32], a, b, c, d, e, f: float32) {.simdLoop.} =
+    for i in 0 ..< x.len:
+      x[i] = x[i] + a + b + c + d + e + f
 
-  func horner*(x: var openArray[float32]; a, b, c, d, e: float32) {.simdLoop.} =
+  func horner*(x: var openArray[float32], a, b, c, d, e: float32) {.simdLoop.} =
     for i in 0 ..< x.len:
       x[i] = (((a * x[i] + b) * x[i] + c) * x[i] + d) * x[i] + e
 
@@ -47,7 +57,8 @@ when not (defined(nimNativeBackend) and defined(simdfonyLoopArray)):
   six(d, 1'f32, 2'f32, 3'f32, 4'f32, 5'f32, 6'f32)
   assert d[3] == 30.75'f32
   # Vary the fixture so a constant broadcast in setup cannot hit §3.1.
-  for i in 0 ..< d.len: d[i] = float32(7 * i)
+  for i in 0 ..< d.len:
+    d[i] = float32(7 * i)
   horner(d, 1'f32, 2'f32, 3'f32, 4'f32, 5'f32)
   assert d[3] == 214415'f32
 echo "t6 plans ok"

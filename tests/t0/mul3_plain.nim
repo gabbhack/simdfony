@@ -6,7 +6,7 @@
 ##   Operation 'cmp' requires compatible types, got (i 64) and (ptr (f 32))
 import std/[syncio, assertions]
 
-func plain(d: var openArray[float32]; a, b, c: openArray[float32]) {.noinline.} =
+func plain(d: var openArray[float32], a, b, c: openArray[float32]) {.noinline.} =
   for i in 0 ..< d.len:
     d[i] = a[i] * b[i] + c[i]
 

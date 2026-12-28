@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # V2 zero-allocation gate (§10.1, §10.4):
 # 1. C builds (GCC & Clang, -d:useMimalloc, both Scalar and Padded loop tails):
-#    runs tests/contracts/noAlloc.nim with malloc/mi_* wrapping + mandatory newSeq positive control.
+#    runs tests/contracts/no_alloc.nim with malloc/mi_* wrapping + mandatory newSeq positive control.
 # 2. Native build (nimony n -d:release):
-#    runs tests/contracts/noAlloc.nim AND walks the full transitive call graph from
+#    runs tests/contracts/no_alloc.nim AND walks the full transitive call graph from
 #    checkNoAllocRegion in disassembled native code to verify zero reachable calls
 #    to allocator symbols (rawAlloc/alloc/malloc/calloc/realloc/mi_*/newSeq/prepareSeqAdd/setLen).
 # 3. Native nested-allocation positive control (-d:simdfonyTestNativeNestedAlloc):
@@ -38,7 +38,7 @@ for cc in gcc clang; do
     exe="$tmp/noalloc-$cc-$tail"
     "$NIMONY" c -d:"simdfony${tail}Tail" --cc:"$cc" -d:release -d:useMimalloc \
       --silentMake --path:"$SRC_DIR" --nimcache:"$exe.cache" -o:"$exe" \
-      tests/contracts/noAlloc.nim
+      tests/contracts/no_alloc.nim
     "$exe"
   done
 done
@@ -46,7 +46,7 @@ done
 echo "=== 2. Native build execution + transitive disassembly allocator-call inspection ==="
 exe="$tmp/noalloc-n"
 "$NIMONY" n -d:release --silentMake --path:"$SRC_DIR" \
-  --nimcache:"$exe.cache" -o:"$exe" -r tests/contracts/noAlloc.nim
+  --nimcache:"$exe.cache" -o:"$exe" -r tests/contracts/no_alloc.nim
 
 objdump -d -Mintel --no-show-raw-insn "$exe" > "$exe.s"
 check_native_transitive "$exe.s"
@@ -54,7 +54,7 @@ check_native_transitive "$exe.s"
 echo "=== 3. Native nested-allocation positive control (must catch nested newSeq) ==="
 pos="$tmp/noalloc-n-posctrl"
 "$NIMONY" n -d:release -d:simdfonyTestNativeNestedAlloc --silentMake --path:"$SRC_DIR" \
-  --nimcache:"$pos.cache" -o:"$pos" -r tests/contracts/noAlloc.nim
+  --nimcache:"$pos.cache" -o:"$pos" -r tests/contracts/no_alloc.nim
 objdump -d -Mintel --no-show-raw-insn "$pos" > "$pos.s"
 if check_native_transitive "$pos.s" >"$pos.log" 2>&1 ||
    ! grep -Eq 'call chain: .*nestedAllocHelper.* -> (newSeq|rawAlloc)' "$pos.log"; then

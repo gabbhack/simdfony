@@ -4,8 +4,8 @@ test_cases=(
   t1_spans
   t1_checks
   t2_plans
-  byteScans
-  byteMasks
+  byte_scans
+  byte_masks
   t4a_filter
   t4b_f32
   t4b_f32_child

@@ -5,12 +5,15 @@
 ## - priority: input1 overlaps dst AND input2 has wrong length -> MUST fail with length-mismatch!
 import simdfony/loops, simdfony/execution, std/[cmdline, syncio]
 
-func blend(dst: var openArray[float32]; a, b: openArray[float32]) {.simdLoopWith(blendWith).} =
+func blend(
+    dst: var openArray[float32], a, b: openArray[float32]
+) {.simdLoopWith(blendWith).} =
   for i in 0 ..< dst.len:
     dst[i] = a[i] + b[i]
 
-func ignoreSecond(dst: var openArray[float32]; unused: openArray[float32];
-                  k: float32) {.simdLoop.} =
+func ignoreSecond(
+    dst: var openArray[float32], unused: openArray[float32], k: float32
+) {.simdLoop.} =
   for i in 0 ..< dst.len:
     dst[i] = dst[i] + k
 

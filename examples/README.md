@@ -1,35 +1,44 @@
-# Simdfony examples
+# Examples
 
-From the repository root, use the [pinned Nimony compiler](../nimony.rev)
-to run any file in this directory. Each program checks its own result.
+Each file is a complete program. In a [project with Simdfony](../docs/guide.md),
+try `nimony c -r stereo.nim`. From a checkout, run
+`nimony c --path:src -r examples/stereo.nim`.
 
-```sh
-nimony c --path:src -r examples/find_comma.nim
-```
+## Sound
 
-The program prints `19`, the byte offset of the first comma. On Linux x86-64,
-replace `c` with `n` to try the native backend.
+- [Swap stereo channels](stereo.nim) · `loadInterleaved`, `storeInterleaved`
+- [Mix two tracks](mix_tracks.nim) · `axpy`, `tryAxpy`
+- [Find the first clipped sample](first_clip.nim) · `findBlocks`
+- [Limit the volume](limit_volume.nim) · `mapBlocks`, `clamp`
+- [Add an echo](echo_buffer.nim) · `tryAxpyWithin`
+- [Fade out a track](fade_out.nim) · `simdLoop`
+- [Build a drum pattern](drum_pattern.nim) · `expand`
 
-## Text and buffers
+## Text
 
-| Program | What to look for |
-| --- | --- |
-| [compact_name.nim](compact_name.nim) | Remove the dots from `S.i..m.d.f.o.n.y` and print the eight remaining letters. |
-| [compress_mask.nim](compress_mask.nim) | Switch between two messages with a 16-bit mask and check the zero-filled tail. |
-| [find_comma.nim](find_comma.nim) | Limit execution to 128 bits and resume the search after a match. |
-| [strip_cr.nim](strip_cr.nim) | Remove carriage returns in place and pass just the retained bytes to the next operation. |
-| [line_breaks.nim](line_breaks.nim) | Convert matching lanes into byte offsets, including those in the last partial block. |
-| [text_scan.nim](text_scan.nim) | Scan a number, stop at a quote and classify several byte classes in one pass. |
-| [text_masks.nim](text_masks.nim) | Carry quote state across chunks so a comma inside a string stays part of that string. |
+- [Find the next comma](find_comma.nim) · `findByteWith`
+- [Read a header value](header_value.nim) · `skipWhileIn`, `findAnyByte`
+- [Scan a quoted field](text_scan.nim) · `skipWhileInRange`, `scanUntil2OrBelow`
+- [Locate line breaks](line_breaks.nim) · `activePacks`, `trueLanes`
+- [Ignore quoted punctuation](text_masks.nim) · `oddRunFollowers`, `prefixXor`
+- [Check hexadecimal digits](hex_color.nim) · `inRange`, `firstTrue`
 
-## Floating point
+## Masks and buffers
 
-| Program | What to look for |
-| --- | --- |
-| [mix_tracks.nim](mix_tracks.nim) | Mix two tracks at half gain and reject a short input without writing. |
-| [dot_precision.nim](dot_precision.nim) | See why the same three products sum to zero in float32 and one in float64. |
-| [half_pixel.nim](half_pixel.nim) | Pack four color channels into eight bytes and recover them as float32. |
+- [Read two messages](compress_mask.nim) · `fromBitMask`, `compress`
+- [Remove padding](compact_name.nim) · `removeByte`
+- [Normalize line endings](strip_cr.nim) · `removeByte`, `countByte`
+- [Keep phone digits](keep_digits.nim) · `keepBlocks`
+- [Group priority events](priority_queue.nim) · `partitionBlocks`
 
-For a separate project, install Simdfony with Pnak as shown in the
-[README](../README.md), copy one file into the project and run
-`nimony c -r find_comma.nim` without `--path:src`.
+## Pixels
+
+- [Convert RGBA to BGRA](swap_rb.nim) · `swizzle`
+- [Switch palettes](palette.nim) · `prepareGather`, `tryGather`
+- [Store a half-precision pixel](half_pixel.nim) · `toHalfBitsInto`, `fromHalfBitsInto`
+- [Measure mean brightness](brightness.nim) · `foldBlocks`, `reduceAddAs`
+
+## Arithmetic
+
+- [Compare dot products](dot_precision.nim) · `dotOrdered`, `dotWide`
+- [Smooth a signal](smooth_signal.nim) · `F32x4.dot`

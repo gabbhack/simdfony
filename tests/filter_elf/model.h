@@ -4,7 +4,7 @@
 #ifndef SIMDFONY_V2_FILTER_MODEL_H
 #define SIMDFONY_V2_FILTER_MODEL_H
 
-#include "../../src/simdfony/private/trusted/filter.h"
+#include "filter.h"
 
 extern int sf_model_vbmi2;
 extern int sf_model_queries;

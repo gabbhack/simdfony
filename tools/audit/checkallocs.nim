@@ -79,6 +79,11 @@ func knownIndirect(lines: seq[string]; i: int; owner, op, reg: string): bool =
 
 const Unresolved = "unresolved indirect branch: "
 
+func isPrefix(token: string): bool =
+  token.startsWith("rex") or token in [
+    "notrack", "bnd", "data16", "addr32", "cs", "ds", "es", "fs", "gs", "ss",
+    "lock", "rep", "repz", "repnz", "xacquire", "xrelease"]
+
 func parseJumpOrCallTarget(lines: seq[string]; i: int; owner: string): string =
   # Matches instruction lines like: "  4034e2: call 40e1c0 <target+0x10>"
   let line = lines[i]
@@ -86,15 +91,18 @@ func parseJumpOrCallTarget(lines: seq[string]; i: int; owner: string): string =
   if colon <= 0: return ""
   let rest = line[colon + 1 .. ^1].strip()
   let toks = rest.splitWhitespace()
-  if toks.len < 2: return ""
-  let mnem = toks[0]
-  if mnem != "call" and mnem != "jmp" and not (mnem.len >= 2 and mnem[0] == 'j'):
+  var op = 0
+  while op < toks.len and isPrefix(toks[op]): inc op
+  if op + 1 >= toks.len: return ""
+  let mnem = toks[op]
+  if mnem != "call" and mnem != "callq" and not (mnem.len >= 2 and mnem[0] == 'j'):
     return ""
-  if not isHexStr(toks[1]):
-    if knownIndirect(lines, i, owner, mnem, toks[1]): return ""
+  let operand = toks[op + 1]
+  if not isHexStr(operand):
+    if knownIndirect(lines, i, owner, mnem, operand): return ""
     return Unresolved & line.strip()
-  if toks.len < 3: return ""
-  let raw = toks[2]
+  if op + 2 >= toks.len: return ""
+  let raw = toks[op + 2]
   if raw.len < 3 or raw[0] != '<': return ""
   let endIdx = raw.rfind('>')
   if endIdx <= 1: return ""

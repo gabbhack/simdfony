@@ -42,6 +42,9 @@ printf 'sample %s\n' addr addr cast copymem copymem overflowchecks plugin | diff
 cat >"$tmp/generator.nim" <<'NIM'
 import plugins
 b.bindSym "compiles"
+b.addRaw "(cast (u 32) x)"
+b.addRaw "(call copy_Mem.0.system x y 4)"
+b.addIdent "broadcast"
 b.addTag "cast"
 b.withTree CastX
 b.withTree AddrX
@@ -52,7 +55,8 @@ b.withTree ImportcP
 b.addTag CastTagId
 NIM
 scan "$tmp/generator.nim" src/simdfony/private/plugin/generator.nim | sort >"$tmp/seen"
-printf 'src/simdfony/private/plugin/generator.nim %s\n' addr cast cast cast emit importc ptr uncheckedarray | diff -u - "$tmp/seen"
+printf 'src/simdfony/private/plugin/generator.nim %s\n' \
+  addr cast cast cast cast copymem emit importc ptr uncheckedarray | diff -u - "$tmp/seen"
 
 inventory() {
   # Use stable labels for every checkout, including alternate roots with spaces.

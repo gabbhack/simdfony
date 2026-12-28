@@ -1,7 +1,6 @@
 ## ELF body-count client 1 (§7.6, §11.5): import filter without calling any op -> 0 hardware bodies.
-import std/syncio
-import simdfony/[execution, byteTypes, bytes]
+import std/[assertions, syncio]
+import simdfony/bytes
 
-discard byteNe
-discard autoSelect
+if not isAscii("a", 0): failedAssertImpl("expected ASCII")
 echo "importOnly ok"

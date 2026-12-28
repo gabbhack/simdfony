@@ -371,7 +371,9 @@ let cb: proc(dst: var openArray[float32]; a, b: openArray[float32];
   single `for i in 0 ..< dst.len: dst[i] = expr` using `dst[i]`, `input[i]`,
   scalar params, `f32` literals, parentheses, unary `-`, and binary `+ - * /`.
   Documentation comments are allowed before the routine in a `simdLoop:` block.
-  A loop index cannot carry pragmas. Syntax errors identify the source position.
+  Only the routine name can carry the export marker `*`. The plugin rejects
+  export markers on parameters and loop indices, and pragmas on loop indices.
+  Syntax errors identify the source position.
 - **Explicit policy companion:** `{.simdLoopWith(blendWith).}` generates two
   distinct public names: `blend(...)` and `blendWith(exec: Execution; ...)`.
 - **Upfront checks:** validates equal lengths and non-partial-overlap for **all**

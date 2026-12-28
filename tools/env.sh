@@ -535,9 +535,8 @@ v2_artifact_paths() {
   base_dir="$V2_BUILD_ROOT/${V2_PROFILE}-${short_sha}-${V2_PATCH_ID}/${backend}-${target}-${safe_cc}"
   mkdir -p "$base_dir/bin" "$base_dir/cache" "$base_dir/log"
 
-  # Isolate Nimony's stdlib cache ($XDG_CACHE_HOME/nimony/stdlib) per profile,
-  # patch, binary hash, and SHOGGOTH_NO_VECTORIZE strictly under build/v2-ci/.
-  export XDG_CACHE_HOME="$V2_BUILD_ROOT/xdg/${V2_PROFILE}-${short_sha}-${V2_PATCH_ID}-${V2_BIN_HASH}-${vec_tag}"
+  # Keep host and cross-target standard libraries separate even on warm builds.
+  export XDG_CACHE_HOME="$V2_BUILD_ROOT/xdg/${V2_PROFILE}-${short_sha}-${V2_PATCH_ID}-${V2_BIN_HASH}-${vec_tag}/$target"
   export ZIG_GLOBAL_CACHE_DIR="$V2_BUILD_ROOT/zig-cache"
   mkdir -p "$XDG_CACHE_HOME" "$ZIG_GLOBAL_CACHE_DIR"
 
@@ -551,6 +550,8 @@ v2_prepare_cc_wrappers() {
   local cc_dir="$V2_BUILD_ROOT/cc"
   mkdir -p "$cc_dir"
 
+  # Nimony treats the last dash-separated part of --cc as a define.
+  # A name ending in -arm selects the 32-bit lseek64 binding on AArch64 musl.
   V2_ARM64_CC="$cc_dir/arm64-cc"
   cat >"$V2_ARM64_CC" <<SH
 #!/bin/sh

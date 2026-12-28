@@ -94,4 +94,21 @@ fi
 echo "Native '&+>' operator and callback both caught:"
 cat "$op_pos.log"
 
+# Both prefixed direct and indirect branches must be followed.
+prefix="$tmp/noalloc-prefix"
+cat >"$prefix.s" <<'ASM'
+100 <checkNoAllocRegion.0.sample>:
+ 100: bnd call 200 <callback>
+200 <callback>:
+ 200: notrack jmp rax
+ 203: bnd rex.W call QWORD PTR [rip+0x40]
+ASM
+if check_native_transitive "$prefix.s" >"$prefix.log" 2>&1 ||
+   ! grep -Fq 'unresolved indirect branch: 200: notrack jmp rax' "$prefix.log" ||
+   ! grep -Fq 'unresolved indirect branch: 203: bnd rex.W call' "$prefix.log"; then
+  echo "FAIL: missed a prefixed x86 branch" >&2
+  cat "$prefix.log" >&2
+  exit 1
+fi
+
 echo "V2 allocations gate ALL PASSED"

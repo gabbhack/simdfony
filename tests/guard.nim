@@ -29,6 +29,7 @@ when defined(nimNativeBackend):
   const page = 65536
   const mapFixed = 0x10.cint
   proc allocGuard(bytes: csize_t): ptr UncheckedArray[byte] =
+    if bytes > csize_t(page): failedAssertImpl("guard request exceeds the native data page")
     let flags = MAP_PRIVATE or MAP_ANONYMOUS
     let p = mmap(nil, csize_t(2 * page), 0, flags, -1, 0)
     if mmapFailed(p): failedAssertImpl("guard reservation failed")
@@ -160,15 +161,19 @@ proc fillF32(dst: var openArray[float32]; value: float32) {.noinline.} =
   for i in 0 ..< dst.len: dst[i] = value
 
 proc testFloat32Guard(p, q: ptr UncheckedArray[byte]) =
+  const srcBefore = -999'f32
+  const dstBefore = -777'f32
   var src = cast[ptr UncheckedArray[float32]](p).toOpenArray(0, floatCapacity - 1)
   var dst = cast[ptr UncheckedArray[float32]](q).toOpenArray(0, floatCapacity - 1)
 
   for n in guardLengths():
     let base = floatCapacity - n
-    fillF32(src, 2'f32)
-    fillF32(dst, 3'f32)
-    let x = src.toOpenArray(base, floatCapacity - 1)
+    fillF32(src, srcBefore)
+    fillF32(dst, dstBefore)
+    var x = src.toOpenArray(base, floatCapacity - 1)
     var y = dst.toOpenArray(base, floatCapacity - 1)
+    fillF32(x, 2'f32)
+    fillF32(y, 3'f32)
 
     for exec in [autoSelect, reference, max128, max256, max512]:
       must(dotFastWith(exec, x, y) == float32(n * 6), "guard dotFastWith")
@@ -193,10 +198,11 @@ proc testFloat32Guard(p, q: ptr UncheckedArray[byte]) =
 
     # simdLoop right up to both guard pages
     blendGuard(y, x, y, 2'f32)
-    for i in 0 ..< floatCapacity:
-      must(src[i] == 2'f32, "guard src modified")
-      if i < base: must(dst[i] == 3'f32, "guard dst sentinel before slice modified")
-      else: must(dst[i] == 14'f32, "guard blendGuard result")
+    for i in 0 ..< base:
+      must(src[i] == srcBefore and dst[i] == dstBefore, "guard float left sentinel modified")
+    for i in 0 ..< n:
+      must(x[i] == 2'f32, "guard src modified")
+      must(y[i] == 14'f32, "guard blendGuard result")
 
 proc testHalfGuard(p, q, r: ptr UncheckedArray[byte]) =
   let a = cast[ptr UncheckedArray[uint16]](p)

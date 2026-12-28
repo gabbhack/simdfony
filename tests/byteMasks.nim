@@ -310,9 +310,12 @@ proc testJsonComposition() =
 
 proc runChild(mode: string; offset: int) =
   let dyn = byte(offset)
+  let data = [1'u8, 2, 3, 4]
   case mode
+  of "ok":
+    for _, part in data.activePacks(Pack[4, byte]):
+      echo "OK:", part.inRange(2'u8 + dyn, 3'u8 + dyn).countTrue
   of "inRange-bad":
-    let data = [1'u8, 2, 3, 4]
     for _, part in data.activePacks(Pack[4, byte]):
       discard part.inRange(10'u8 + dyn, 9'u8 + dyn)
     echo "REACHED"
@@ -335,7 +338,7 @@ proc main() =
     checkChildFailures([
       ("inRange-bad", "Simdfony: invalid-range"),
       ("inRange-bad-empty", "Simdfony: invalid-range")
-    ])
+    ], "OK:2")
   echo "byteMasks ok (T3b exhaustive 1..16, 32/64 edge+PRNG, composition law, JSON FSM splits)"
 
 main()

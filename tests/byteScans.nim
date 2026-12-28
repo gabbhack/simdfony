@@ -2,9 +2,9 @@
 ##
 ## Run without args: runs all correctness, edge-case, multi-Execution, trace-plan,
 ## and child-process `-d:noAssertions` failure-contract tests.
-import std/[assertions, strutils, syncio]
+import std/[assertions, syncio]
 when not defined(riscv64):
-  import std/[cmdline, envvars, osproc]
+  import support/childChecks
 import simdfony/[execution, bytes]
 import simdfony/private/[facts, plan]
 when flagTracePlan:
@@ -475,14 +475,13 @@ when flagTracePlan:
 # --- Child-process -d:noAssertions contract tests (§5.1, §10.1) ---
 
 when not defined(riscv64):
-  proc runChild(mode: string) =
-    let dynOffset = if paramCount() > 99: 1 else: 0
+  proc runChild(mode: string; dynOffset: int) =
     let buf = [0x61'u8, 0x62, 0x63, 0x64]
     let str = "abcd"
     let empty = ""
     case mode
     of "ok":
-      discard findByte(buf, 0 + dynOffset, 0x62'u8)
+      must(findByte(buf, dynOffset, 0x62'u8) == 1, "findByte child result")
       echo "AFTER_CALL"
     of "first-neg-byte":
       discard findByte(buf, -1 - dynOffset, 0x62'u8)
@@ -515,52 +514,9 @@ when not defined(riscv64):
     else:
       failedAssertImpl("unknown child mode: " & mode)
 
-  proc runCmd(cmd: string): (string, int) =
-    try:
-      result = execCmdEx(cmd)
-    except:
-      failedAssertImpl("execCmdEx failed for: " & cmd)
-
-  proc testChildFailures() =
-    let runner = getEnv("SIMDFONY_TEST_RUNNER")
-    let exe = if runner.len > 0: runner & " " & quoteShell(paramStr(0)) else: quoteShell(paramStr(0))
-    let (okOut, okCode) = runCmd(exe & " --child ok")
-    must(okCode == 0 and "AFTER_CALL" in okOut, "positive control failed: " & okOut)
-
-    const modes = [
-      "first-neg-byte",
-      "first-neg-char",
-      "first-low-int",
-      "first-gt-len-byte",
-      "first-gt-len-char",
-      "first-high-int",
-      "lo-gt-hi-nonempty",
-      "lo-gt-hi-empty-suffix",
-      "lo-gt-hi-empty-str"
-    ]
-    for mode in modes:
-      let (outp, code) = runCmd(exe & " --child " & mode)
-      must(code == 1, "mode " & mode & ": expected exit 1, got " & $code & " out=" & outp)
-      must("[Assertion Failure] Simdfony: invalid-range" in outp,
-           "mode " & mode & ": missing invalid-range in: " & outp)
-      must("AFTER_CALL" notin outp, "mode " & mode & ": code after failing call executed")
-
-when not defined(riscv64):
-  if paramCount() >= 2 and paramStr(1) == "--child":
-    runChild(paramStr(2))
-  else:
-    let skipChild = paramCount() >= 1 and paramStr(1) == "--skip-child"
-    testDocExamplesAndTypes()
-    testScanUntilExhaustive()
-    testFindAnyAndSkipIn()
-    testSkipWhileInRange()
-    testFindCountAscii()
-    when flagTracePlan:
-      testTracePlanProbes()
-    if not skipChild:
-      testChildFailures()
-    echo "byteScans ok"
-else:
+proc main() =
+  when not defined(riscv64):
+    if runChildIfRequested(runChild): return
   testDocExamplesAndTypes()
   testScanUntilExhaustive()
   testFindAnyAndSkipIn()
@@ -568,4 +524,19 @@ else:
   testFindCountAscii()
   when flagTracePlan:
     testTracePlanProbes()
+  when not defined(riscv64):
+    const invalid = "Simdfony: invalid-range"
+    checkChildFailures([
+      ("first-neg-byte", invalid),
+      ("first-neg-char", invalid),
+      ("first-low-int", invalid),
+      ("first-gt-len-byte", invalid),
+      ("first-gt-len-char", invalid),
+      ("first-high-int", invalid),
+      ("lo-gt-hi-nonempty", invalid),
+      ("lo-gt-hi-empty-suffix", invalid),
+      ("lo-gt-hi-empty-str", invalid)
+    ], "AFTER_CALL", "AFTER_CALL")
   echo "byteScans ok"
+
+main()

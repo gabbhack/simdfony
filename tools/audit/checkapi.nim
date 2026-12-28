@@ -4,6 +4,7 @@
 ## 2. Root `simdfony` re-exports ONLY `simdfony/{execution,bytes,f32}.nim`.
 ## 3. Every required pure overload in `tools/audit/api_purity.txt` keeps its signature.
 ## 4. Zero `func` -> `proc` weakenings and zero unexpected public `proc` declarations.
+## 5. No private types in exported signatures or mutable global bindings.
 import std/[algorithm, cmdline, syncio, strutils]
 
 proc readAll(path: string): string =
@@ -42,6 +43,13 @@ proc main() =
     if toks.len < 2: continue
     let sym = toks[0]
     let kind = toks[1]
+
+    if toks.len > 2 and toks[2] == "private-type":
+      errLine("FAIL: private type in public signature: " & line)
+      failed = true
+    if kind in ["var", "gvar", "tvar"]:
+      errLine("FAIL: unexpected public mutable binding: " & line)
+      failed = true
 
     if kind == "func":
       seenFuncs.add line

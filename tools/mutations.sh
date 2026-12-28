@@ -54,7 +54,7 @@ run_nim() {
 run_filter_model() {
   cat > "$PWD/build/model-cc" <<SH &&
 #!/bin/sh
-exec gcc -include "$PWD/tests/filter_elf/model.h" "\$@"
+exec gcc -I"$PWD/src/simdfony/private/trusted" -include "$PWD/tests/filter_elf/model.h" "\$@"
 SH
   chmod +x "$PWD/build/model-cc" &&
   "$NIMONY" c -d:release -d:simdfonyFilterModel --path:src --silentMake \

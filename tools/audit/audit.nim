@@ -101,9 +101,10 @@ proc main() =
       if parents.len > 0 and parents[^1] == "template" and templateName.len == 0:
         templateName = name
     of StrLit:
-      # Plugin code builds NIF tags and qualified symbol names from strings.
+      # Plugin builders accept raw NIF trees as well as qualified names.
       if not generator: continue
-      for part in r.decodeStr(token).split('.'):
+      for part in r.decodeStr(token).split(AllChars - IdentChars):
+        if part.len == 0: continue
         let word = auditWord(part, generator)
         if watched(word): echo label, " ", word
       continue

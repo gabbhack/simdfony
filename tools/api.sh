@@ -6,7 +6,7 @@
 #   3. V3 (PIN: --cpu:x86v3; NEXT: --cpu:amd64 --cpuExtension:x86v3)
 #   4. scalable (--cpu:arm64 -d:simdfonyScalable)
 # Verifies:
-# - ZERO private re-exports (`simdfony/private/...`) from any public module
+# - No private re-exports, private types in signatures or public mutable bindings
 # - Root `simdfony.nim` re-exports ONLY `simdfony/{execution,bytes,f32}.nim`
 # - Every committed `func` overload keeps its full signature and purity
 # - Identical public API surface across baseline, reference, V3, and scalable builds
@@ -97,6 +97,39 @@ self_test_reject "func-to-proc" "FAIL: func->proc weakening against api_purity.t
 { cat "$tmp/p_good"; echo 'sample.extra proc . (params) .'; } >"$tmp/p_proc"
 self_test_reject "public-proc-disallowed" "FAIL: unexpected public proc (func->proc weakening): sample.extra" 1 "$tmp/p_proc"
 
+# 6–10. Resolve Box[Local] -> Local.secret -> Hidden across type declarations.
+# Private fields and the template body must not leak into the type check.
+cat >"$tmp/hidden.s.nif" <<'EOF'
+(.nif27)
+(stmts@,1,src/simdfony/private/hidden.nim
+ (type :Hidden.0. x . . (object .)))
+EOF
+cat >"$tmp/selection.s.nif" <<'EOF'
+(.nif27)
+(stmts@,1,src/simdfony/selection.nim
+ (type :Opaque.0. x . . (object . (fld :hidden.0 . . Hidden.0.hidden .)))
+ (template :safe.0. x . . (params) Opaque.0. . . (stmts Hidden.0.hidden))
+ (type :Alias.0. x . . Hidden.0.hidden)
+ (template :returns.0. x . . (params) Box.0.Iabc. . . .)
+ (type :Box.0.Iabc. . (at Box.0.other Local.0.) . (object .))
+ (type :Local.0. . . . (object . (fld :secret.0 x . Hidden.0.hidden .)))
+ (var :v.0. x . (i 64) .)
+ (gvar :g.0. x . (i 64) .)
+ (tvar :t.0. x . (i 64) .))
+EOF
+"$tmp/api" --private-types src/simdfony/private/ "$tmp/hidden.s.nif" "$tmp/selection.s.nif" >"$tmp/hidden"
+"$tmp/api" "$tmp/selection.s.nif" selection "$tmp/" "$tmp/hidden" >"$tmp/surface"
+head -n 2 "$tmp/surface" >>"$tmp/p_good"
+"$tmp/checkapi" "$tmp/p_purity" "$tmp/p_good"
+for kind in type template var gvar tvar; do
+  case $kind in
+    type|template) expected='FAIL: private type in public signature:' ;;
+    *) expected='FAIL: unexpected public mutable binding:' ;;
+  esac
+  { cat "$tmp/p_good"; tail -n +3 "$tmp/surface" | grep -F " $kind "; } >"$tmp/p_bad"
+  self_test_reject "$kind" "$expected" 1 "$tmp/p_bad"
+done
+
 collect_profile() {
   local label=$1
   shift
@@ -109,6 +142,7 @@ import simdfony/[execution, bytes, byteTypes, f32, packs, blocks, half, fixed, l
 NIM
   "$NIMONY" check --silentMake --path:"$SRC_DIR" --nimcache:"$sem" "$@" "$client"
 
+  "$tmp/api" --private-types "$SRC_DIR/simdfony/private/" "$sem/"*.s.nif >"$sem/private-types"
   local src name file src_abs
   # Semantic indexes preserve the path spelling passed to Nimony, including aliases.
   src_abs=$(realpath --no-symlinks "$SRC_DIR")
@@ -119,7 +153,7 @@ NIM
         echo "Missing or ambiguous semantic module for $label: $src" >&2
         exit 1
       fi
-      "$tmp/api" "$file" "$name" "$src_abs/"
+      "$tmp/api" "$file" "$name" "$src_abs/" "$sem/private-types"
       "$tmp/api" "${file%.nif}.idx.nif" "$name" "$src_abs/"
     done
   } | sort >"$out"

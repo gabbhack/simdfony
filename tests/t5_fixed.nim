@@ -88,6 +88,10 @@ proc testMoveOnlyAndPacks() =
 proc runChild(mode: string; dyn: int) =
   var a = [1'f32, 1, 1, 1, 1, 1]
   case mode
+  of "ok":
+    F32x4.axpy(a, a, 1'f32)
+    must(F32x4.dot(a, a) == 24'f32, "fixed child axpy + dot")
+    echo "OK:24"
   of "axpy-len":
     F32x4.axpy(a.toOpenArray(0, 3 + dyn), a.toOpenArray(0, 4 + dyn), 1'f32)
     echo "REACHED"
@@ -109,7 +113,7 @@ proc main() =
       ("axpy-len", "Simdfony: length-mismatch"),
       ("axpy-overlap", "Simdfony: span-overlap"),
       ("dot-len", "Simdfony: length-mismatch")
-    ])
+    ], "OK:24")
   echo "t5_fixed ok (move-only backend, 5 fixed kernels)"
 
 main()

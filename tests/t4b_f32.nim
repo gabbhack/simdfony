@@ -355,13 +355,18 @@ proc testLengthsAndOffsets() =
       # Exercise the native four-lane controls independently of plan selection.
       when flagNativeBackend and not flagScalar and currentArch == archAmd64:
         must(dotNative4(xs, ysRead) == float32(expectedDot), "dotNative4 len=" & $n & " off=" & $off)
-        fillF32(yBuf, sentinel)
-        for i in 0 ..< n: yBuf[lo + i] = yInit[lo + i]
-        axpyNative4(yBuf.toOpenArray(lo, hi), xs, alpha)
-        must(yBuf[lo - 1] == sentinel and yBuf[lo + n] == sentinel, "axpyNative4 sentinel")
-        for i in 0 ..< n:
-          must(yBuf[lo + i] == oracleAxpyElem(ysRead[i], xs[i], alpha),
-               "axpyNative4 len=" & $n & " off=" & $off & " i=" & $i)
+        for same in [false, true]:
+          fillF32(yBuf, sentinel)
+          for i in 0 ..< n: yBuf[lo + i] = ysRead[i]
+          if same:
+            axpyNative4(yBuf.toOpenArray(lo, hi), yBuf.toOpenArray(lo, hi), alpha)
+          else:
+            axpyNative4(yBuf.toOpenArray(lo, hi), xs, alpha)
+          must(yBuf[lo - 1] == sentinel and yBuf[lo + n] == sentinel, "axpyNative4 sentinel")
+          for i in 0 ..< n:
+            let xi = if same: ysRead[i] else: xs[i]
+            must(yBuf[lo + i] == oracleAxpyElem(ysRead[i], xi, alpha),
+                 "axpyNative4 same=" & $same & " len=" & $n & " off=" & $off & " i=" & $i)
 
       # axpyWith identical spans (y == x) across all modes
       if n <= 68 or n == 257 or n == 521 or n == 1025:

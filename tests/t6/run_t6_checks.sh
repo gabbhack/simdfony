@@ -166,6 +166,14 @@ for target in "${targets[@]}"; do
   echo "PASS [pin-plans] $target (7/7 expressions match PIN baseline)"
 done
 
+# Check portable C even when the RVV cross-compiler or emulator is unavailable.
+portable="$CACHE_ROOT/c-riscv64.cache"
+"$NIMONY" check --cpu:riscv64 -d:release --path:"$SRC_DIR" --silentMake \
+  --nimcache:"$portable" tests/t6/loops_plans.nim
+tree=$(grep -lE '^\(stmts@,[^,]*,tests/t6/loops_plans.nim' "$portable"/*.s.nif)
+"$CHECKT6" pin-parity "$tree" c-riscv64
+echo "PASS [pin-plans] c-riscv64 (7/7 indexed without RVV)"
+
 echo "=== 6. Scalable Cross-Builds (Arm64 SVE & RISC-V RVV) under QEMU ==="
 if [[ -n $ZIG_BIN && -x $ZIG_BIN && -n $QEMU_ARM && -x $QEMU_ARM && -n $QEMU_RV && -x $QEMU_RV ]]; then
   cat > "$CACHE_ROOT/sve-cc" <<SH

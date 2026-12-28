@@ -7,15 +7,22 @@ permissions:
   contents: read
 jobs:
   mutations:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [PIN, NEXT]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - run: |
+      - name: Run mutation tests
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-user clang
-          tools/bootstrap.sh
-          export PATH="$PWD/.tools/nimony/bin:$PWD/.tools/zig:$PATH"
+          tools/bootstrap.sh --profile "$PROFILE"
+          export PATH="$PWD/.tools/${PROFILE,,}/nimony/bin:$PWD/.tools/zig:$PATH"
           tools/mutations.sh

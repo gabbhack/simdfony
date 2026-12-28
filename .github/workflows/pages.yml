@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - run: |
           python3 -m venv "$RUNNER_TEMP/docs"
-          "$RUNNER_TEMP/docs/bin/pip" install Markdown==3.10.2
+          "$RUNNER_TEMP/docs/bin/pip" install Markdown==3.10.2 Pygments==2.21.0
           "$RUNNER_TEMP/docs/bin/python" site/build.py
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

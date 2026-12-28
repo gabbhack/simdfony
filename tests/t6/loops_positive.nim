@@ -102,10 +102,11 @@ proc testMultiAndAliasing() =
     z[i] = float32(i + 1)
   for n in 0 .. x.len:
     if n > 66 and n notin 127 .. 131: continue
-    for i in 0 ..< dst.len: dst[i] = -7'f32
+    # Distinct sentinels detect stray copies without a literal broadcast (§3.1).
+    for i in 0 ..< dst.len: dst[i] = float32(-7 - i)
     blend(dst.toOpenArray(0, n - 1), x.toOpenArray(0, n - 1), y.toOpenArray(0, n - 1), 2'f32)
     for i in 0 ..< n: assert dst[i] == float32(5 * i + 1)
-    for i in n ..< dst.len: assert dst[i] == -7'f32
+    for i in n ..< dst.len: assert dst[i] == float32(-7 - i)
 
     # Exact aliasing dst == a
     blend(dst.toOpenArray(0, n - 1), dst.toOpenArray(0, n - 1), y.toOpenArray(0, n - 1), 2'f32)
@@ -115,7 +116,7 @@ proc testMultiAndAliasing() =
     if n < x.len:
       blend(dst.toOpenArray(0, n - 1), x.toOpenArray(0, n - 1), x.toOpenArray(1, n), 2'f32)
       for i in 0 ..< n: assert dst[i] == float32(3 * i + 1)
-    for i in n ..< dst.len: assert dst[i] == -7'f32
+    for i in n ..< dst.len: assert dst[i] == float32(-7 - i)
 
     # Unused input slice with valid identical/disjoint span
     withUnused(dst.toOpenArray(0, n - 1), y.toOpenArray(0, n - 1), 5'f32)

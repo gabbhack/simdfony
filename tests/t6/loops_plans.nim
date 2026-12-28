@@ -46,7 +46,8 @@ when not (defined(nimNativeBackend) and defined(simdfonyLoopArray)):
   assert d[3] == 9.75'f32
   six(d, 1'f32, 2'f32, 3'f32, 4'f32, 5'f32, 6'f32)
   assert d[3] == 30.75'f32
-  for i in 0 ..< d.len: d[i] = 21'f32
+  # Vary the fixture so a constant broadcast in setup cannot hit §3.1.
+  for i in 0 ..< d.len: d[i] = float32(7 * i)
   horner(d, 1'f32, 2'f32, 3'f32, 4'f32, 5'f32)
   assert d[3] == 214415'f32
 echo "t6 plans ok"

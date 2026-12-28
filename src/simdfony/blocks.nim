@@ -365,11 +365,27 @@ template mapBlocksInto*(V, dst, src, item, expression: untyped) {.untyped.} =
       let item = current
       mapped = expression
 
+# Keep each iterator name unique so Nimony binds it before template expansion.
+iterator foldPacks[N: static[int]; T: Lane](xs: openArray[T];
+    V: typedesc[Pack[N, T]]): ActivePack[N, T] =
+  for _, part in activePacks(xs, V): yield part
+
+iterator foldChars[N: static[int]](xs: openArray[char];
+    V: typedesc[Pack[N, byte]]): ActivePack[N, byte] =
+  for _, part in activePacks(xs, V): yield part
+
+iterator foldItems[N: static[int]; T: Lane; U](xs: openArray[U];
+    V: typedesc[Pack[N, T]]): ActivePack[N, T] {.untyped.} =
+  when U is char:
+    for part in foldChars(xs, V): yield part
+  else:
+    for part in foldPacks(xs, V): yield part
+
 template foldBlocks*(V, xs, initial, acc, item, expression: untyped): untyped {.untyped.} =
   ## One left fold step per nonempty ActivePack, in ascending offset order (§5.2).
   block:
     var state = initial
-    for _, part in activePacks(xs, V):
+    for part in foldItems(xs, V):
       let acc = state
       let item = part
       state = expression

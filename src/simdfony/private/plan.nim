@@ -39,6 +39,7 @@ type
     f32Plain     ## Portable indexed loop
     f32Block4    ## 128-bit fixed (4 x float32)
     f32Block8    ## 256-bit fixed (8 x float32, AVX2)
+    f32Block8Fma ## 256-bit fixed with fused multiply-add (AVX2 + FMA)
     f32Block16   ## 512-bit fixed (16 x float32, AVX-512F+BW)
     f32Sve       ## Arm64 SVE scalable loop (autoSelect only)
     f32Rvv       ## RISC-V RVV scalable loop (autoSelect only)
@@ -93,13 +94,6 @@ func allows512*(exec: Execution): bool {.inline.} =
   exec == autoSelect or exec == max512
 
 # --- Scan plan (byte scans & searches) ---
-
-func scanPrefixLimit*(exec: Execution; op: ScanOp): int {.inline.} =
-  ## Suggested short indexed prefix length before probing/entering wide scan loops (§7.3).
-  if exec == reference: return 0
-  case op
-  of scanOpFind, scanOpSkip, scanOpUntil: scanPrefixBytes
-  of scanOpCount, scanOpAscii: 0
 
 func needsScanProbe*(build: BuildFacts; exec: Execution; length: int;
                      op: ScanOp = scanOpFind): bool {.inline.} =
@@ -192,6 +186,7 @@ func chooseF32*(build: BuildFacts; cpu: CpuFacts; exec: Execution; length: int;
       if allows512(exec) and length >= f32Min16 and hasAvx512Bw(cpu):
         return f32Block16
       if allows256(exec) and length >= f32Min8 and hasAvx2(cpu):
+        if featFma in cpu: return f32Block8Fma
         return f32Block8
     if (build.hasSse2 or build.hasNeon) and length >= f32Min4:
       return f32Block4

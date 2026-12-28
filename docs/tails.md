@@ -159,7 +159,7 @@ pass per implementation with gain 3.25, non-unit factors and power-of-two
 divisors, checked against an independent single-element oracle before any
 CSV output. The timed inputs above did not change.
 Check both buffers and end sentinels outside timing. The trial order is
-[balanced](validation.md#paired-performance-profiles), with one warm-up and
+[balanced](https://github.com/gabbhack/simdfony/blob/015c8fc5173bdf0db2c227a6ce67d2d6a2dec384/docs/validation.md#paired-performance-profiles), with one warm-up and
 nine timed trials. CSV gives median and IQR. For absolute times take the
 median over runs and offsets (pool both builds for a common reference).
 For ratios, pair by run, expression, offset and length, take the median

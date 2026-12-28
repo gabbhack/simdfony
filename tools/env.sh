@@ -14,7 +14,8 @@
 # Never hardcodes machine-specific /tmp paths; resolves strictly from explicit
 # env vars, repo-local .tools/{pin,next}, or PATH.
 
-V2_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/paths.sh"
+SIMDFONY_SRC="${SRC_DIR:-${SIMDFONY_SRC:-$V2_REPO_ROOT/src}}"
 
 v2_read_rev_file() {
   local path=$1 sha=""
@@ -30,39 +31,6 @@ v2_read_rev_file() {
 
 V2_PIN_SHA="$(v2_read_rev_file "$V2_REPO_ROOT/nimony.rev")"
 V2_NEXT_SHA="$(v2_read_rev_file "$V2_REPO_ROOT/nimony.next.rev")"
-
-# Build & cache root: strictly isolated under build/v2-ci/
-V2_BUILD_ROOT="${V2_BUILD_ROOT:-$V2_REPO_ROOT/build/v2-ci}"
-
-# Library source root: honors SRC_DIR, then SIMDFONY_SRC, defaulting to src.
-SIMDFONY_SRC="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
-
-# Resolve a source-tree path cleanly whether absolute or relative (never prefixing
-# absolute paths with $V2_REPO_ROOT/).
-v2_resolve_src_path() {
-  local p=$1 base=${2:-$V2_REPO_ROOT}
-  if [[ $p == /* ]]; then
-    printf '%s\n' "$p"
-  elif [[ -n $base && $base != "$V2_REPO_ROOT" && -e "$base/$p" ]]; then
-    (cd "$base" && realpath "$p" 2>/dev/null) || printf '%s/%s\n' "$base" "$p"
-  else
-    printf '%s/%s\n' "$V2_REPO_ROOT" "$p"
-  fi
-}
-
-# Normalize a caller-provided SRC_DIR / --src path against the caller's original cwd.
-# Preserves relative paths from repo root, keeps absolute paths untouched, and
-# resolves relative paths from another cwd to an absolute path.
-v2_normalize_src_arg() {
-  local p=$1 orig_pwd=${2:-$V2_REPO_ROOT}
-  if [[ $p == /* ]]; then
-    printf '%s\n' "$p"
-  elif [[ -n $orig_pwd && $orig_pwd != "$V2_REPO_ROOT" && -e "$orig_pwd/$p" ]]; then
-    (cd "$orig_pwd" && realpath "$p" 2>/dev/null) || printf '%s/%s\n' "$orig_pwd" "$p"
-  else
-    printf '%s\n' "$p"
-  fi
-}
 
 # Discover executable tools strictly from explicit env vars, repo-local .tools/, or PATH.
 v2_find_first_exec() {
@@ -239,9 +207,7 @@ v2_full_file_hash() {
 }
 
 v2_headers_hash() {
-  local src_dir=$1 resolved trusted
-  resolved="$(v2_resolve_src_path "$src_dir")"
-  trusted="$resolved/simdfony/private/trusted"
+  local trusted="$1/simdfony/private/trusted"
   if [[ -d $trusted ]]; then
     local -a hdrs=()
     mapfile -t hdrs < <(find "$trusted" -maxdepth 2 -name '*.h' -type f 2>/dev/null | LC_ALL=C sort)
@@ -254,11 +220,10 @@ v2_headers_hash() {
 }
 
 v2_src_uses_v2_layout() {
-  local src_dir=$1 resolved
-  resolved="$(v2_resolve_src_path "$src_dir")"
-  [[ -f "$resolved/simdfony/execution.nim" ||
-     -f "$resolved/simdfony/packs.nim" ||
-     -f "$resolved/simdfony/loops.nim" ||
+  local src_dir=$1
+  [[ -f "$src_dir/simdfony/execution.nim" ||
+     -f "$src_dir/simdfony/packs.nim" ||
+     -f "$src_dir/simdfony/loops.nim" ||
      "$src_dir" == "src-v2" ]]
 }
 

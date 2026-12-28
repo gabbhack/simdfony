@@ -1,8 +1,9 @@
 ## Native-only SWAR on little-endian amd64 and arm64. Ordinary unaligned
 ## integer loads are legal on these native targets. Never use these typed
 ## loads on the C backend (alignment and effective-type rules differ).
-const nativeWords* = defined(nimNativeBackend) and not defined(simdfonyScalar) and
-  (defined(amd64) or defined(arm64))
+from simdfony/private/facts import hasNativeWords
+
+const nativeWords* = hasNativeWords
 
 when nativeWords:
   const

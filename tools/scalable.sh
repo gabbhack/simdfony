@@ -9,7 +9,7 @@
 #   - C riscv64 RVV 128/256/512/1024b (+ rvv_vl_half_avl policy when supported) under qemu-riscv64
 #   - autoSelect vs max512 contract (§6.2): scalable NEVER executes under max512 even when VL<=512
 #     (verified both via -d:simdfonyTracePlan and QEMU -d in_asm -dfilter PC tracing on resolved symbols)
-#   - V2 tests (t2_plans, byteScans, t4b_f32, t5_packs, t5_blocks, t6_basic) under SVE & RVV
+#   - Plans, byte scans/masks, float32, packs, blocks, fixed, half, guards and loops under SVE & RVV
 #   - Baseline AArch64 half arithmetic on cortex-a53 (software) vs max (hardware ASIMDHP)
 #
 # Usage:
@@ -20,14 +20,14 @@ cd "$(dirname "$0")/.."
 source tools/env.sh
 
 PROFILE="${PROFILE:-PIN}"
-SIMDFONY_SRC="$(v2_normalize_src_arg "${SRC_DIR:-$SIMDFONY_SRC}" "$ORIG_PWD")"
+CLI_SRC="$SIMDFONY_SRC"
 
 while (( $# > 0 )); do
   case "$1" in
     --profile) shift; PROFILE="$1" ;;
     --profile=*) PROFILE="${1#*=}" ;;
-    --src) shift; SIMDFONY_SRC="$(v2_normalize_src_arg "$1" "$ORIG_PWD")" ;;
-    --src=*) SIMDFONY_SRC="$(v2_normalize_src_arg "${1#*=}" "$ORIG_PWD")" ;;
+    --src) shift; CLI_SRC="${1:?--src requires a directory}" ;;
+    --src=*) CLI_SRC="${1#*=}" ;;
     -h|--help)
       sed -n '2,18p' "$0"
       exit 0
@@ -40,8 +40,7 @@ while (( $# > 0 )); do
   shift
 done
 
-export SRC_DIR="$SIMDFONY_SRC"
-export SIMDFONY_SRC="$SIMDFONY_SRC"
+v2_set_src "$ORIG_PWD" "$CLI_SRC"
 
 v2_load_profile "$PROFILE"
 if (( ! V2_PROFILE_AVAILABLE )); then
@@ -226,14 +225,11 @@ proc main() =
 main()
 NIM
 
-# Discover available V2 test suites to run under scalable SVE/RVV.
-V2_SCALABLE_TESTS=()
-for cand in tests/t2_plans.nim tests/byteScans.nim tests/t4b_f32.nim \
-            tests/t6/loops_positive.nim tests/t6/loops_bindings.nim; do
-  if [[ -f $cand ]]; then
-    V2_SCALABLE_TESTS+=("$cand")
-  fi
-done
+V2_SCALABLE_TESTS=(
+  tests/t2_plans.nim tests/byteScans.nim tests/byteMasks.nim tests/t4b_f32.nim
+  tests/t5_packs.nim tests/t5_blocks.nim tests/t5_fixed.nim tests/t5_half.nim
+  tests/guard.nim tests/t6/loops_positive.nim tests/t6/loops_bindings.nim
+)
 
 trace_entry() {
   local isa=$1 runner=$2 cpu=$3 bytes=$4 exe=$5 addr=$6 label=$7
@@ -283,6 +279,10 @@ run_isa_suite() {
     local base="${t//\//_}"
     base="${base%.nim}"
     build_cross "$isa-$base" "$cpu" "$cc" "$t" -d:simdfonyScalable
+    if [[ $isa == rvv && $t == tests/t5_packs.nim ]]; then
+      "$LLVM_OBJDUMP" -d "$SCALABLE_EXE" >"$SCALABLE_EXE.s"
+      grep -q 'vcompress\.vm' "$SCALABLE_EXE.s" || { echo "FAIL: missing RVV pack compaction" >&2; exit 1; }
+    fi
     built_tests+=("$SCALABLE_EXE")
   done
 
@@ -339,11 +339,8 @@ run_isa_suite() {
 
     local bin
     for bin in "${built_tests[@]}"; do
-      if [[ $bin == *byteScans* ]]; then
-        "$runner" -cpu "$qcpu" "$bin" --skip-child >/dev/null
-      else
-        "$runner" -cpu "$qcpu" "$bin" >/dev/null
-      fi
+      # The baseline arm64 suite runs child-process checks through SIMDFONY_TEST_RUNNER.
+      "$runner" -cpu "$qcpu" "$bin" --skip-child >/dev/null
     done
   }
 
@@ -374,18 +371,16 @@ run_isa_suite sve arm64 "$V2_ARM64_CC" "$QEMU_ARM"
 run_isa_suite rvv riscv64 "$V2_RVV_CC" "$QEMU_RV"
 
 # 3. Baseline AArch64 binary with runtime ASIMDHP half arithmetic (cortex-a53 vs max).
-if [[ -f tests/t5_half.nim ]]; then
-  echo "[$V2_PROFILE] arm64 baseline half arithmetic (cortex-a53 vs max)"
-  build_cross "arm64-half" arm64 "$V2_ARM64_CC" tests/t5_half.nim
-  half_exe="$SCALABLE_EXE"
-  "$LLVM_OBJDUMP" -d "$half_exe" >"$half_exe.s"
-  for op in add sub mul div; do
-    grep -m1 -E "f${op}.*\\.8h" "$half_exe.s" >/dev/null
-  done
-  for cpu in cortex-a53 max; do
-    "$QEMU_ARM" -cpu "$cpu" "$half_exe" >"$WORK/arm64-half-$cpu.log"
-    echo "  arm64 half on $cpu: ok"
-  done
-fi
+echo "[$V2_PROFILE] arm64 baseline half arithmetic (cortex-a53 vs max)"
+build_cross "arm64-half" arm64 "$V2_ARM64_CC" tests/t5_half.nim
+half_exe="$SCALABLE_EXE"
+"$LLVM_OBJDUMP" -d "$half_exe" >"$half_exe.s"
+for op in add sub mul div; do
+  grep -m1 -E "f${op}.*\\.8h" "$half_exe.s" >/dev/null
+done
+for cpu in cortex-a53 max; do
+  "$QEMU_ARM" -cpu "$cpu" "$half_exe" --skip-child >"$WORK/arm64-half-$cpu.log"
+  echo "  arm64 half on $cpu: ok"
+done
 
 echo "V2 scalable checks PASSED ($V2_PROFILE, src=$SIMDFONY_SRC)"

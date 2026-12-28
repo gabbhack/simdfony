@@ -22,7 +22,7 @@ seven expressions. The measurements below predate that change.
   AVX-512BW and VBMI2. GCC 16.2.1, Clang 23.1.7 and the pinned native backend.
 - `CPU=3`, release, warm buffers, default sizes. No fixed CPU frequency, cold
   cache claims, perf counter estimates or emulated timings. Run after builds
-  finish. See [the harness](validation.md#paired-performance-profiles) for
+  finish. See [the harness](https://github.com/gabbhack/simdfony/blob/06deaef3dd4cd21edd5e1ce4fe5e4a660dc59715/docs/validation.md#paired-performance-profiles) for
   trial balancing, data generation, working sets and correctness checks.
 - Three sweeps. Each cell below is the median of nine CSV medians (three
   offsets × three sweeps), in **ns per pass** unless indicated. Each CSV

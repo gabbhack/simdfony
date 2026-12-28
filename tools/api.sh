@@ -8,21 +8,20 @@
 # Verifies:
 # - ZERO private re-exports (`simdfony/private/...`) from any public module
 # - Root `simdfony.nim` re-exports ONLY `simdfony/{execution,bytes,f32}.nim`
-# - ZERO `func` -> `proc` weakening across configurations
+# - Every committed `func` overload keeps its full signature and purity
 # - Identical public API surface across baseline, reference, V3, and scalable builds
 set -euo pipefail
+ORIG_PWD=$PWD
 cd -P "$(dirname "$0")/.."
+source tools/paths.sh
+v2_set_src "$ORIG_PWD"
 export LC_ALL=C
 
 NIMONY=${NIMONY:-nimony}
 : "${NIMONY_ROOT:=$(dirname "$(dirname "$(realpath "$(command -v "$NIMONY")")")")}"
-SRC_DIR="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
 PROFILE=${PROFILE:-PIN}
 PURITY_FILE="${V2_API_PURITY:-$PWD/tools/audit/api_purity.txt}"
-OUT_ROOT="${V2_API_OUT:-$PWD/build/v2-gates}"
-mkdir -p "$OUT_ROOT"
-tmp=$(mktemp -d "$OUT_ROOT/api.XXXXXX")
-trap 'rm -rf -- "$tmp"' EXIT
+v2_temp_dir "${V2_API_OUT:-$V2_BUILD_ROOT/gates}" api
 
 [[ -f "$PURITY_FILE" ]] || { echo "Missing committed API purity baseline: $PURITY_FILE" >&2; exit 1; }
 
@@ -36,9 +35,17 @@ trap 'rm -rf -- "$tmp"' EXIT
 # Start from a passing baseline fixture matching its own purity list, verify positive
 # control passes, then mutate ONLY one rule per negative test and assert BOTH non-zero
 # exit AND the exact expected diagnostic (with zero unrelated rule failures).
-printf 'sample.foo\n' >"$tmp/p_purity"
-cat >"$tmp/p_good" <<'EOF'
-sample.foo func . (params) .
+# Two overloads differ only in the module defining their parameter type.
+cat >"$tmp/sample.s.nif" <<'EOF'
+(.nif27)
+(stmts
+ (func :foo.0. x . . (params (param :x.0 . . Value.0.left .)) .)
+ (func :foo.1. x . . (params (param :x.1 . . Value.0.right .)) .))
+EOF
+"$tmp/api" "$tmp/sample.s.nif" sample "$tmp/" >"$tmp/p_purity"
+printf 'sample.foo func . (params (param x . . Value.%s .)) .\n' left right | diff -u - "$tmp/p_purity"
+cp "$tmp/p_purity" "$tmp/p_good"
+cat >>"$tmp/p_good" <<'EOF'
 simdfony (export simdfony/execution.nim)
 simdfony (export simdfony/bytes.nim)
 simdfony (export simdfony/f32.nim)
@@ -78,12 +85,12 @@ self_test_reject "private-reexport" "Unexpected private re-export:" 1 "$tmp/p_pr
 { cat "$tmp/p_good"; echo 'simdfony (export simdfony/packs.nim)'; } >"$tmp/p_root"
 self_test_reject "root-leak" "Unexpected root simdfony re-export:" 1 "$tmp/p_root"
 
-# 3. missing-pure-func: valid baseline minus the required pure func
-grep -Fv 'sample.foo func' "$tmp/p_good" >"$tmp/p_missing"
-self_test_reject "missing-pure-func" "FAIL: missing required pure func from api_purity.txt: sample.foo" 1 "$tmp/p_missing"
+# 3. Removing just one overload must fail even though the same name remains.
+grep -Fv 'Value.right' "$tmp/p_good" >"$tmp/p_missing"
+self_test_reject "missing-pure-overload" "FAIL: missing required pure func from api_purity.txt: sample.foo" 1 "$tmp/p_missing"
 
 # 4. func-to-proc: valid baseline with required func weakened to proc
-sed 's/^sample\.foo func /sample.foo proc /' "$tmp/p_good" >"$tmp/p_weaken"
+sed '/Value.left/s/^sample\.foo func /sample.foo proc /' "$tmp/p_good" >"$tmp/p_weaken"
 self_test_reject "func-to-proc" "FAIL: func->proc weakening against api_purity.txt: sample.foo" 2 "$tmp/p_weaken"
 
 # 5. public-proc-disallowed: valid baseline + 1 extra public proc not in purity list
@@ -103,12 +110,15 @@ NIM
   "$NIMONY" check --silentMake --path:"$SRC_DIR" --nimcache:"$sem" "$@" "$client"
 
   local src name file src_abs
-  src_abs=$(realpath "$SRC_DIR")
+  # Semantic indexes preserve the path spelling passed to Nimony, including aliases.
+  src_abs=$(realpath --no-symlinks "$SRC_DIR")
   {
     for src in "$SRC_DIR/simdfony.nim" "$SRC_DIR"/simdfony/*.nim; do
       name=$(basename "$src" .nim)
-      file=$(grep -lF "(stmts@,1,$src" "$sem/"*.s.nif)
-      [[ -f "$file" ]] || { echo "Missing or ambiguous semantic module for $label: $src" >&2; exit 1; }
+      if ! file=$(grep -lF "(stmts@,1,$src" "$sem/"*.s.nif) || [[ ! -f $file ]]; then
+        echo "Missing or ambiguous semantic module for $label: $src" >&2
+        exit 1
+      fi
       "$tmp/api" "$file" "$name" "$src_abs/"
       "$tmp/api" "${file%.nif}.idx.nif" "$name" "$src_abs/"
     done

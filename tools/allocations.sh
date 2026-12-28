@@ -9,17 +9,18 @@
 # 3. Native nested-allocation positive control (-d:simdfonyTestNativeNestedAlloc):
 #    proves the transitive native call-graph scanner catches a nested `newSeq` inside a
 #    `{.noinline.}` callee invoked from checkNoAllocRegion.
+# 4. Check an operator containing '+' and '>' and an unresolved callback independently.
 set -euo pipefail
+ORIG_PWD=$PWD
 cd "$(dirname "$0")/.."
+source tools/paths.sh
+v2_set_src "$ORIG_PWD"
 export LC_ALL=C
 
 NIMONY=${NIMONY:-nimony}
-SRC_DIR="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
-OUT_DIR="${V2_ALLOCATIONS_OUT:-$PWD/build/v2-gates/allocations}"
-mkdir -p "$OUT_DIR"
+v2_temp_dir "${V2_ALLOCATIONS_OUT:-$V2_BUILD_ROOT/gates}" allocations
 
-CHECKALLOCS="$OUT_DIR/checkallocs"
-rm -rf "$CHECKALLOCS.cache" "$CHECKALLOCS"
+CHECKALLOCS="$tmp/checkallocs"
 "$NIMONY" n --silentMake -d:release --nimcache:"$CHECKALLOCS.cache" \
   -o:"$CHECKALLOCS" tools/audit/checkallocs.nim
 
@@ -34,8 +35,7 @@ for cc in gcc clang; do
     continue
   fi
   for tail in Scalar Padded; do
-    exe="$OUT_DIR/noalloc-$cc-$tail"
-    rm -rf "$exe.cache" "$exe"
+    exe="$tmp/noalloc-$cc-$tail"
     "$NIMONY" c -d:"simdfony${tail}Tail" --cc:"$cc" -d:release -d:useMimalloc \
       --silentMake --path:"$SRC_DIR" --nimcache:"$exe.cache" -o:"$exe" \
       tests/contracts/noAlloc.nim
@@ -44,8 +44,7 @@ for cc in gcc clang; do
 done
 
 echo "=== 2. Native build execution + transitive disassembly allocator-call inspection ==="
-exe="$OUT_DIR/noalloc-n"
-rm -rf "$exe.cache" "$exe"
+exe="$tmp/noalloc-n"
 "$NIMONY" n -d:release --silentMake --path:"$SRC_DIR" \
   --nimcache:"$exe.cache" -o:"$exe" -r tests/contracts/noAlloc.nim
 
@@ -53,12 +52,12 @@ objdump -d -Mintel --no-show-raw-insn "$exe" > "$exe.s"
 check_native_transitive "$exe.s"
 
 echo "=== 3. Native nested-allocation positive control (must catch nested newSeq) ==="
-pos="$OUT_DIR/noalloc-n-posctrl"
-rm -rf "$pos.cache" "$pos" "$pos.s" "$pos.log"
+pos="$tmp/noalloc-n-posctrl"
 "$NIMONY" n -d:release -d:simdfonyTestNativeNestedAlloc --silentMake --path:"$SRC_DIR" \
   --nimcache:"$pos.cache" -o:"$pos" -r tests/contracts/noAlloc.nim
 objdump -d -Mintel --no-show-raw-insn "$pos" > "$pos.s"
-if check_native_transitive "$pos.s" >"$pos.log" 2>&1; then
+if check_native_transitive "$pos.s" >"$pos.log" 2>&1 ||
+   ! grep -Eq 'call chain: .*nestedAllocHelper.* -> (newSeq|rawAlloc)' "$pos.log"; then
   echo "FAIL: native transitive scanner MISSED nested allocation positive control!" >&2
   cat "$pos.log" >&2
   exit 1
@@ -66,32 +65,33 @@ fi
 echo "Native nested-allocation positive control caught cleanly:"
 head -n 4 "$pos.log"
 
-echo "=== 4. Native operator-symbol positive control (must catch newSeq inside '&+') ==="
-op_pos="$OUT_DIR/noalloc-n-op-posctrl"
-rm -rf "$op_pos.cache" "$op_pos" "$op_pos.nim" "$op_pos.s" "$op_pos.log"
+echo "=== 4. Native operator and indirect-call controls ==="
+op_pos="$tmp/noalloc-n-op-posctrl"
 cat > "$op_pos.nim" <<'NIM'
 import std/syncio
-proc `&+`(a, b: int): int {.noinline.} =
+proc `&+>`(a, b: int): int {.noinline.} =
   let tmp = newSeq[byte](a + b)
   tmp.len
+proc secretAlloc(n: int): int {.noinline.} =
+  let tmp = newSeq[byte](n)
+  tmp.len
+proc raiseVolume(fn: proc(n: int): int {.nimcall.}; n: int): int {.noinline.} =
+  fn(n)
 proc checkNoAllocRegion*(n: int): int {.noinline.} =
-  n &+ 16
+  raiseVolume(secretAlloc, n) &+> 16
 echo checkNoAllocRegion(32)
 NIM
 "$NIMONY" n -d:release --silentMake --nimcache:"$op_pos.cache" \
   -o:"$op_pos" -r "$op_pos.nim" >/dev/null
 objdump -d -Mintel --no-show-raw-insn "$op_pos" > "$op_pos.s"
-if check_native_transitive "$op_pos.s" >"$op_pos.log" 2>&1; then
-  echo "FAIL: native transitive scanner MISSED allocation inside '&+' operator!" >&2
+if check_native_transitive "$op_pos.s" >"$op_pos.log" 2>&1 ||
+   ! grep -Eq 'call chain: .*&\+>.* -> (newSeq|rawAlloc)' "$op_pos.log" ||
+   ! grep -Eq 'call chain: .*raiseVolume.* -> unresolved indirect branch:' "$op_pos.log"; then
+  echo "FAIL: expected both the '&+>' allocator and an unresolved callback:" >&2
   cat "$op_pos.log" >&2
   exit 1
 fi
-if ! grep -Fq '&+' "$op_pos.log"; then
-  echo "FAIL: native operator positive control failed without '&+' in call chain:" >&2
-  cat "$op_pos.log" >&2
-  exit 1
-fi
-echo "Native '&+' operator-symbol positive control caught cleanly:"
-head -n 4 "$op_pos.log"
+echo "Native '&+>' operator and callback both caught:"
+cat "$op_pos.log"
 
 echo "V2 allocations gate ALL PASSED"

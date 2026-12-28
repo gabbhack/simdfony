@@ -13,7 +13,7 @@
 #     and executes cleanly under qemu-x86_64 -cpu Conroe.
 #   - C amd64 static V3 (profile-specific V3 flags): AVX2 byte scans (vpcmpeqb/vpmovmskb ymm),
 #     F16C half conversions (vcvtph2ps/vcvtps2ph ymm), AVX-512 FP16 ops on GCC>=12, and
-#     max128 ceiling does not leak ymm instructions.
+#     max128 selects 128-bit kernels without CPU probes, even under static V3.
 #   - Native amd64 static V3 (profile-specific V3 flags): AVX vmulps/vaddps in hot loop.
 #
 # Usage:
@@ -24,14 +24,14 @@ cd "$(dirname "$0")/.."
 source tools/env.sh
 
 PROFILE_MODE="${PROFILE:-PIN}"
-SIMDFONY_SRC="$(v2_normalize_src_arg "${SRC_DIR:-$SIMDFONY_SRC}" "$ORIG_PWD")"
+CLI_SRC="$SIMDFONY_SRC"
 
 while (( $# > 0 )); do
   case "$1" in
     --profile) shift; PROFILE_MODE="$1" ;;
     --profile=*) PROFILE_MODE="${1#*=}" ;;
-    --src) shift; SIMDFONY_SRC="$(v2_normalize_src_arg "$1" "$ORIG_PWD")" ;;
-    --src=*) SIMDFONY_SRC="$(v2_normalize_src_arg "${1#*=}" "$ORIG_PWD")" ;;
+    --src) shift; CLI_SRC="${1:?--src requires a directory}" ;;
+    --src=*) CLI_SRC="${1#*=}" ;;
     -h|--help)
       sed -n '2,23p' "$0"
       exit 0
@@ -51,8 +51,7 @@ case "$PROFILE_MODE" in
   *) echo "Unknown --profile: $PROFILE_MODE (expected PIN, NEXT, both)" >&2; exit 2 ;;
 esac
 
-export SRC_DIR="$SIMDFONY_SRC"
-export SIMDFONY_SRC="$SIMDFONY_SRC"
+v2_set_src "$ORIG_PWD" "$CLI_SRC"
 
 v2_discover_tools
 
@@ -285,6 +284,17 @@ run_profile_codegen() {
   local work="$V2_BUILD_ROOT/codegen/${V2_PROFILE}-${V2_EXPECTED_SHA:0:8}"
   mkdir -p "$work/bin" "$work/cache" "$work/log" "$work/asm"
 
+  # A preceding control loop must neither prove nor hide vector accumulation.
+  local dot_control="$work/asm/dot-control.s"
+  printf '%s\n' '10: sub ecx,0x1' '13: jne 10' '20: vmulps ymm0,ymm1,ymm2' \
+    '25: vaddps ymm4,ymm4,ymm0' >"$dot_control"
+  if check_dot_loop_accum "$dot_control" ymm >/dev/null 2>&1; then
+    echo "FAIL: accepted vector arithmetic outside the loop" >&2
+    exit 1
+  fi
+  echo '28: jne 20' >>"$dot_control"
+  check_dot_loop_accum "$dot_control" ymm
+
   local probe_nim="$work/v2_codegen_probe.nim"
   cat >"$probe_nim" <<'NIM'
 ## V2 codegen verification client covering bytes, f32, half, and simdLoop.
@@ -468,8 +478,11 @@ SH
     export ZIG_GLOBAL_CACHE_DIR="$V2_BUILD_ROOT/zig-cache"
     mkdir -p "$ZIG_GLOBAL_CACHE_DIR"
     compile_probe "c-base-musl" c "--cc:$musl_cc"
-    "$QEMU_X86" -cpu Conroe "$CG_EXE" >/dev/null
-    echo "  C baseline Conroe QEMU (static musl): ok"
+    local cpu
+    for cpu in Conroe Nehalem Haswell Haswell,-popcnt Haswell,-fma; do
+      "$QEMU_X86" -cpu "$cpu" "$CG_EXE" >/dev/null
+      echo "  C baseline $cpu QEMU (static musl): ok"
+    done
   fi
 
   # 3. C amd64 static V3 (profile-appropriate flags; no -d:simdfonyV3 needed for V2!).
@@ -505,7 +518,7 @@ SH
   #     - -d:simdfonyTracePlan host check asserts <=128-bit paths (scanBlock16, f32Block4)
   #       and probeCalls == 0 on 256-byte / 256-float inputs.
   #     - When zig + qemu-x86_64 are available, static musl builds ALSO verify Nehalem
-  #       execution and cpu max -d in_asm (0 ymm/zmm/cpuid executed at runtime).
+  #       execution and cpu max -d in_asm (no wide dispatch or CPU probes).
   local max128_nim="$work/v2_max128_probe.nim"
   cat >"$max128_nim" <<'NIM'
 import std/[assertions, syncio]
@@ -699,14 +712,16 @@ SH
     sf_ranges="$("$V2_CHECKCODEGEN" sf-ranges "$work/asm/c-v3-max128-musl.nm")"
     qtrace="$work/asm/c-v3-max128-qemu-max.log"
     "$QEMU_X86" -cpu max -d in_asm -dfilter "$sf_ranges" -D "$qtrace" "$CG_EXE" >/dev/null
-    if grep -Eq '\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b' "$qtrace"; then
-      echo "FAIL [$V2_PROFILE]: static V3 max128 executed forbidden ymm/zmm/cpuid/xgetbv under qemu-x86_64 -cpu max!" >&2
-      grep -m5 -E '\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b' "$qtrace" >&2
+    # V3 permits compiler-generated YMM instructions, never an explicit wide kernel (§6.2).
+    local forbidden='\b(zmm[0-9]+|cpuid|xgetbv)\b|^IN: sf_(probe_|read_xcr0|.*_(avx2|avx512))'
+    if grep -Eq "$forbidden" "$qtrace"; then
+      echo "FAIL [$V2_PROFILE]: static V3 max128 executed a wide kernel, ZMM or a CPU probe under QEMU!" >&2
+      grep -m5 -E "$forbidden" "$qtrace" >&2
       exit 1
     fi
     grep -Eq 'v?pmovmskb.*xmm' "$qtrace" || { echo "FAIL [$V2_PROFILE]: static V3 max128 did not execute 128-bit pmovmskb xmm under QEMU!" >&2; exit 1; }
     grep -Eq 'v?(mul|add|fmadd[0-9]+)ps.*xmm' "$qtrace" || { echo "FAIL [$V2_PROFILE]: static V3 max128 did not execute 128-bit f32 xmm under QEMU!" >&2; exit 1; }
-    echo "  C max128 QEMU        : ok (Nehalem pass + baseline & V3 cpu max in_asm 0 ymm/zmm/cpuid, xmm verified)"
+    echo "  C max128 QEMU        : ok (Nehalem pass + baseline and V3 xmm kernels, no CPU probes)"
   fi
   probe_nim="$orig_probe"
 

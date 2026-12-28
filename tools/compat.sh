@@ -8,16 +8,10 @@ ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 
-RAW_SRC="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
-if [[ $RAW_SRC != /* && $ORIG_PWD != "$PWD" && -e "$ORIG_PWD/$RAW_SRC" ]]; then
-  SRC_DIR="$(cd "$ORIG_PWD" && realpath "$RAW_SRC" 2>/dev/null || printf '%s/%s' "$ORIG_PWD" "$RAW_SRC")"
-else
-  SRC_DIR="$RAW_SRC"
-fi
-export SRC_DIR="$SRC_DIR"
-export SIMDFONY_SRC="$SRC_DIR"
-OUT_DIR="${V2_COMPAT_OUT:-$PWD/build/v2-compat}"
-mkdir -p "$OUT_DIR"
+source tools/paths.sh
+v2_set_src "$ORIG_PWD"
+v2_temp_dir "${V2_COMPAT_OUT:-$V2_BUILD_ROOT/compat}" compat
+OUT_DIR="$tmp"
 
 # Generate C test units referencing all 10 V2 headers under $SRC_DIR/simdfony/private/trusted/.
 cat >"$OUT_DIR/headers_v2.c" <<EOF

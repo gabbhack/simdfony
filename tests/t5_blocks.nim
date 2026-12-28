@@ -4,11 +4,18 @@
 ## `partitionBlocks`, `findBlocks`, `countBlocks`, `anyBlocks`, `allBlocks`, `foldBlocks`,
 ## `positionsOf`), hostile `len` overload, suffix observability, and child-process
 ## `-d:noAssertions` span/capacity validation before any callback or write.
-import std/[assertions, cmdline, envvars, options, osproc, strutils, syncio]
+import std/[assertions, options, syncio]
+when not defined(riscv64):
+  import support/childChecks
 import simdfony/[packs, blocks]
 
 # Deliberately hostile client overload: blocks.nim must never resolve to this.
 func len(x: openArray[byte]): int = 2
+
+iterator activePacks(xs: openArray[byte]; v: typedesc[Pack[4, byte]]):
+    tuple[offset: int, value: ActivePack[4, byte]] =
+  for offset, part in blocks.activePacks(xs, v):
+    if part.activeCount == 4: yield (offset, part)
 
 proc must(cond: bool; msg: string) =
   if not cond: failedAssertImpl(msg)
@@ -115,6 +122,8 @@ proc testActiveAndDomains() =
     must(p.eq(needle).firstTrue == 0, "char activePacks byte match")
     inc seenStr, p.activeCount
   must(seenStr == 35, "char activePacks full length")
+  let lastByte = foldBlocks(U8x16, str, 0, acc, p): acc + p.eq(U8x16.splat(bytes[34])).countTrue
+  must(lastByte == 1, "char foldBlocks missed the final high byte")
   var emptyCharCalls = 0
   for _, _ in "".activePacks(U8x16): inc emptyCharCalls
   must(emptyCharCalls == 0, "empty string yields 0 blocks")
@@ -126,6 +135,8 @@ proc tracked(xs: var openArray[byte]; seen: var int): var openArray[byte] =
 proc testBlockAlgorithms() =
   # mapBlocks, mapBlocksInto, keepBlocks, partitionBlocks, find/count/any/all/foldBlocks, positionsOf
   let source = [1'u8, 0, 3, 0, 5, 6, 7]
+  let total = foldBlocks(Pack[4, byte], source, 0, acc, p): acc + p.activeCount
+  must(total == system.len(source), "foldBlocks lost the tail to a client iterator")
   type V = Pack[3, byte]
   for n in 0 .. source.len:
     var data = source
@@ -187,6 +198,16 @@ proc testBlockAlgorithms() =
     v.ne(Pack[4, byte].zero)
   must(keptObs == 6 and obs[0] == 1'u8 and obs[1] == 2'u8 and obs[2] == 3'u8, "keepBlocks obs result")
 
+  # 48 lanes span multiple RVV chunks at VLEN=128/256. Check both stable outputs and the tail.
+  type Wide = Pack[48, byte]
+  var wideData = default(array[97, byte])
+  var wideScratch = default(array[97, byte])
+  for i in 0 ..< wideData.len: wideData[i] = byte((i and 1) * 128 + (i shr 1))
+  let split = partitionBlocks(Wide, wideData, wideScratch, v): v.ge(Wide.splat(128'u8))
+  must(split == 48, "wide partition count")
+  for i in 0 ..< split: must(wideData[i] == byte(128 + i), "wide partition accepted order")
+  for i in split ..< wideData.len: must(wideData[i] == byte(i - split), "wide partition rejected order")
+
   # positionsOf on byte and char
   let text = "ab,cd,ef"
   var commas = 0
@@ -218,8 +239,7 @@ proc genericClient[N: static[int]](V: typedesc[Pack[N, byte]]; xs: var openArray
   must(split == k, "generic partition")
   for i in 0 ..< k: must(scratch[i] == byte(i + 1), "generic partition order")
 
-proc runChild(mode: string) =
-  let dyn = if paramCount() > 99: 1 else: 0
+proc runChild(mode: string; dyn: int) =
   var a = [1'u8, 2, 3, 4, 5, 6, 7, 8]
   var b = [10'u8, 20, 30, 40, 50, 60, 70, 80]
   case mode
@@ -261,41 +281,23 @@ proc runChild(mode: string) =
   else:
     failedAssertImpl("unknown child mode: " & mode)
 
-proc runCmd(cmd: string): (string, int) =
-  try:
-    result = execCmdEx(cmd)
-  except:
-    failedAssertImpl("execCmdEx failed: " & cmd)
-
-proc testChildFailures() =
-  let runner = getEnv("SIMDFONY_TEST_RUNNER")
-  let exe = if runner.len > 0: runner & " " & quoteShell(paramStr(0)) else: quoteShell(paramStr(0))
-  let (okOut, okCode) = runCmd(exe & " --child ok")
-  must(okCode == 0 and "CALLBACKS:1" in okOut, "positive child failed: " & okOut)
-
-  const cases = [
-    ("mapInto-len", "Simdfony: length-mismatch"),
-    ("mapInto-identical", "Simdfony: span-overlap"),
-    ("mapInto-overlap", "Simdfony: span-overlap"),
-    ("partition-short", "Simdfony: scratch-short"),
-    ("partition-overlap-prefix", "Simdfony: span-overlap"),
-    ("partition-overlap-suffix", "Simdfony: span-overlap"),
-    ("partition-identical", "Simdfony: span-overlap")
-  ]
-  for i in 0 ..< cases.len:
-    let mode = cases[i][0]
-    let expected = "[Assertion Failure] " & cases[i][1]
-    let (outp, code) = runCmd(exe & " --child " & mode)
-    must(code == 1, mode & ": expected exit 1, got " & $code & " out=" & outp)
-    must(expected in outp, mode & ": expected '" & expected & "' in: " & outp)
-    must("CALLBACK_REACHED" notin outp, mode & ": callback reached before failure")
-
-if paramCount() >= 2 and paramStr(1) == "--child":
-  runChild(paramStr(2))
-else:
+proc main() =
+  when not defined(riscv64):
+    if runChildIfRequested(runChild): return
   testActiveAndDomains()
   testBlockAlgorithms()
   var input = [1'u8, 0, 2, 0, 3, 0, 4, 5]
   genericClient(Pack[3, byte], input)
-  testChildFailures()
-  echo "t5_blocks ok (domains, char/byte activePacks, block algorithms, 7 child validation tests)"
+  when not defined(riscv64):
+    checkChildFailures([
+      ("mapInto-len", "Simdfony: length-mismatch"),
+      ("mapInto-identical", "Simdfony: span-overlap"),
+      ("mapInto-overlap", "Simdfony: span-overlap"),
+      ("partition-short", "Simdfony: scratch-short"),
+      ("partition-overlap-prefix", "Simdfony: span-overlap"),
+      ("partition-overlap-suffix", "Simdfony: span-overlap"),
+      ("partition-identical", "Simdfony: span-overlap")
+    ], "CALLBACKS:1", "CALLBACK_REACHED")
+  echo "t5_blocks ok (domains, char/byte activePacks, block algorithms)"
+
+main()

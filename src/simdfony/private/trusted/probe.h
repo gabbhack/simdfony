@@ -122,7 +122,7 @@ static inline uint32_t sf_decode_arm64_features(
 
 /* Do not depend on libgcc's __cpu_model (absent from some musl toolchains).
    Only execute XGETBV after CPUID confirms OSXSAVE and AVX. */
-static __attribute__((target("xsave"), unused)) uint64_t sf_read_xcr0(void) {
+static __attribute__((target("xsave"), noinline, unused)) uint64_t sf_read_xcr0(void) {
     return _xgetbv(0);
 }
 

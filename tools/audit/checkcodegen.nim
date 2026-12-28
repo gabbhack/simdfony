@@ -170,7 +170,6 @@ proc cmdDotAccum(asmFile, reg: string) =
   var mulLine = 0
   var addLine = 0
   var fusedLine = 0
-  var ok = false
   var lineNo = 0
   for line in content.splitLines():
     inc lineNo
@@ -196,12 +195,11 @@ proc cmdDotAccum(asmFile, reg: string) =
         if labels[idx] == targetLabel:
           startLine = labelLines[idx]
           break
-      if startLine > 0:
-        ok = (fusedLine >= startLine) or (mulLine >= startLine and addLine >= startLine)
-        break
-  if not ok:
-    echo "Missing ", reg, " dot accumulation in ", asmFile
-    quit(1)
+      # A shorter control loop may precede the vectorized accumulation.
+      if startLine > 0 and
+          (fusedLine >= startLine or (mulLine >= startLine and addLine >= startLine)):
+        return
+  quit("Missing " & reg & " dot accumulation in " & asmFile, 1)
 
 proc cmdTextRange(objdumpHFile: string) =
   let content = loadText(objdumpHFile)

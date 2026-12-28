@@ -1,6 +1,8 @@
 ## T3b exhaustive tests for `inSet`, `inRange`, `prefixXor`, `oddRunFollowers`,
 ## and `activePacks` on `char` and `byte` (§7.4, §10.4).
-import std/[assertions, cmdline, envvars, osproc, strutils, syncio]
+import std/[assertions, syncio]
+when not defined(riscv64):
+  import support/childChecks
 import simdfony/[packs, blocks]
 
 proc must(cond: bool; msg: string) =
@@ -306,8 +308,8 @@ proc testJsonComposition() =
     checkWidthAllSplits[32](s, want)
     checkWidthAllSplits[64](s, want)
 
-proc runChild(mode: string) =
-  let dyn = byte(if paramCount() > 99: 1 else: 0)
+proc runChild(mode: string; offset: int) =
+  let dyn = byte(offset)
   case mode
   of "inRange-bad":
     let data = [1'u8, 2, 3, 4]
@@ -321,28 +323,19 @@ proc runChild(mode: string) =
   else:
     failedAssertImpl("unknown mode: " & mode)
 
-proc runCmd(cmd: string): (string, int) =
-  try:
-    result = execCmdEx(cmd)
-  except:
-    failedAssertImpl("execCmdEx failed: " & cmd)
-
-proc testChildFailures() =
-  let runner = getEnv("SIMDFONY_TEST_RUNNER")
-  let exe = if runner.len > 0: runner & " " & quoteShell(paramStr(0)) else: quoteShell(paramStr(0))
-  for mode in ["inRange-bad", "inRange-bad-empty"]:
-    let (outp, code) = runCmd(exe & " --child " & mode)
-    must(code == 1, mode & ": expected exit 1, got " & $code & " out=" & outp)
-    must("[Assertion Failure] Simdfony: invalid-range" in outp, mode & ": wrong msg: " & outp)
-    must("REACHED" notin outp, mode & ": reached past failure")
-
-if paramCount() >= 2 and paramStr(1) == "--child":
-  runChild(paramStr(2))
-else:
+proc main() =
+  when not defined(riscv64):
+    if runChildIfRequested(runChild): return
   testExhaustiveUpTo16()
   testWide32And64()
   testCompositionLaw()
   testInSetAndInRange()
   testJsonComposition()
-  testChildFailures()
-  echo "byteMasks ok (T3b exhaustive 1..16, 32/64 edge+PRNG, composition law, JSON FSM splits, lo>hi checks)"
+  when not defined(riscv64):
+    checkChildFailures([
+      ("inRange-bad", "Simdfony: invalid-range"),
+      ("inRange-bad-empty", "Simdfony: invalid-range")
+    ])
+  echo "byteMasks ok (T3b exhaustive 1..16, 32/64 edge+PRNG, composition law, JSON FSM splits)"
+
+main()

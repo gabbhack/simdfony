@@ -1,30 +1,27 @@
 #!/usr/bin/env bash
 # V2 mutation testing suite (§10.2):
-# Tests all 14 required mutants on disposable copies under build/v2-mutations/
+# Tests 15 mutants in 14 categories on disposable copies under the build root
 # so live $SRC_DIR is NEVER modified in place.
 # Fails immediately if ANY mutant is a no-op edit or survives its test suite.
 set -euo pipefail
+ORIG_PWD="$PWD"
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 ulimit -c 0
 
 NIMONY=${NIMONY:-nimony}
-SRC_DIR="${SRC_DIR:-${SIMDFONY_SRC:-src}}"
-ROOT=$PWD
-OUT_ROOT="${V2_MUTATIONS_OUT:-$ROOT/build/v2-mutations}"
-mkdir -p "$OUT_ROOT"
-tmp=$(mktemp -d "$OUT_ROOT/run.XXXXXX")
-trap 'rm -rf -- "$tmp"' EXIT
-
-CHECKMUT="$tmp/checkmut"
-"$NIMONY" n -d:release --silentMake --nimcache:"$tmp/checkmut.cache" \
-  -o:"$CHECKMUT" tools/audit/checkmut.nim
+source tools/paths.sh
+v2_set_src "$ORIG_PWD"
+v2_temp_dir "${V2_MUTATIONS_OUT:-$V2_BUILD_ROOT/mutations}" run
 
 copy_tree() {
-  local dir="$tmp/$1"
+  local dir="$tmp/$1" link
   mkdir -p "$dir/build"
-  cp -R "$SRC_DIR" "$dir/src"
+  cp -R "$SRC_DIR"/. "$dir/src"
   cp -R tests tools "$dir/"
+  # A copied directory symlink could redirect sed or its backup outside the copy.
+  link=$(find "$dir" -type l -print -quit)
+  [[ -z $link ]] || { echo "ERROR: symlink in mutation copy: $link" >&2; exit 1; }
 }
 
 exec_bin() {
@@ -125,6 +122,9 @@ run_control_step() {
 
 echo "=== 0. Control run (unmutated disposable copy) ==="
 copy_tree control
+CHECKMUT="$tmp/checkmut"
+"$NIMONY" n -d:release --silentMake --nimcache:"$CHECKMUT.cache" \
+  -o:"$CHECKMUT" tools/audit/checkmut.nim
 run_control_step "c tests/byteScans.nim" run_nim c tests/byteScans.nim
 run_control_step "n tests/byteScans.nim" run_nim n tests/byteScans.nim
 run_control_step "n tests/byteMasks.nim" run_nim n tests/byteMasks.nim

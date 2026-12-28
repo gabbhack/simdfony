@@ -16,7 +16,7 @@ specification.
 
 Install Nimony at the pinned commit in `nimony.rev` (see
 [Nimony build instructions](https://github.com/nim-lang/nimony)). Pass
-`--path:src` (staging tree; `--path:src` after cutover) to `nimony`.
+`--path:src` to `nimony`.
 
 ```nim
 import simdfony
@@ -173,7 +173,7 @@ tools/allocations.sh    # zero heap allocations on C (GCC/Clang) & native disass
 tools/predicates.sh     # 0/1/6/1/0 ELF hardware filter bodies on GCC & Clang
 tools/codegen.sh        # resolved hot-loop ISA checks & Conroe baseline verification
 tools/scalable.sh       # QEMU Arm64 SVE (off/16..256B) & RISC-V RVV (128..1024b)
-tools/mutations.sh      # 14/14 mutation-kill suite on disposable copies
+tools/mutations.sh      # 15 mutants in 14 categories on disposable copies
 
 # Benchmarks (--smoke for quick verified run; omit --smoke for full 9-trial median/IQR)
 nimony c --path:src -d:release -o:./build/bench_scans bench/byteScans.nim && ./build/bench_scans --smoke

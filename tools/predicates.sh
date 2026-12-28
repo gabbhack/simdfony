@@ -13,19 +13,13 @@ export LC_ALL=C
 NIMONY=${NIMONY:-nimony}
 ZIG=${ZIG:-zig}
 QEMU=${QEMU:-qemu-x86_64}
-RAW_SRC="${SRC_DIR:-${SIMDFONY_PATH:-src}}"
-if [[ $RAW_SRC != /* && $ORIG_PWD != "$PWD" && -e "$ORIG_PWD/$RAW_SRC" ]]; then
-  SRC_PATH="$(cd "$ORIG_PWD" && realpath "$RAW_SRC" 2>/dev/null || printf '%s/%s' "$ORIG_PWD" "$RAW_SRC")"
-else
-  SRC_PATH="$RAW_SRC"
-fi
-export SRC_DIR="$SRC_PATH"
-export SIMDFONY_SRC="$SRC_PATH"
-OUT_DIR="${V2_BUILD_ROOT:-$PWD/build}/v2-filter"
+source tools/paths.sh
+v2_set_src "$ORIG_PWD" "${SRC_DIR:-${SIMDFONY_SRC:-${SIMDFONY_PATH:-$V2_REPO_ROOT/src}}}"
+OUT_DIR="$V2_BUILD_ROOT/filter/${PROFILE:-standalone}"
 mkdir -p "$OUT_DIR"
 
-CHECKCODEGEN="${CHECKCODEGEN:-$OUT_DIR/checkcodegen}"
-if [[ ! -x $CHECKCODEGEN || tools/audit/checkcodegen.nim -nt $CHECKCODEGEN ]]; then
+if [[ -z ${CHECKCODEGEN:-} ]]; then
+  CHECKCODEGEN="$OUT_DIR/checkcodegen"
   rm -rf "$OUT_DIR/checkcodegen.cache" "$CHECKCODEGEN"
   "$NIMONY" n -d:release --silentMake --nimcache:"$OUT_DIR/checkcodegen.cache" \
     -o:"$CHECKCODEGEN" tools/audit/checkcodegen.nim
@@ -51,7 +45,7 @@ build_client() {
   shift 3
   exe="$OUT_DIR/$label"
   rm -rf "$exe.cache" "$exe"
-  "$NIMONY" c -d:release --path:"$SRC_PATH" --silentMake --cc:"$cc" \
+  "$NIMONY" c -d:release --path:"$SRC_DIR" --silentMake --cc:"$cc" \
     --nimcache:"$exe.cache" -o:"$exe" "$@" "$src"
 }
 
@@ -92,7 +86,7 @@ SH
 chmod +x "$OUT_DIR/model-cc"
 exe="$OUT_DIR/t4a-model"
 rm -rf "$exe.cache" "$exe"
-"$NIMONY" c -d:release -d:simdfonyFilterModel --path:"$SRC_PATH" --silentMake \
+"$NIMONY" c -d:release -d:simdfonyFilterModel --path:"$SRC_DIR" --silentMake \
   --cc:"$OUT_DIR/model-cc" --nimcache:"$exe.cache" -o:"$exe" tests/t4a_filter.nim
 "$exe"
 
@@ -100,7 +94,7 @@ echo "=== 3. Full t4a_filter execution (native, GCC, Clang, -d:simdfonyScalar) =
 for b in n c; do
   exe="$OUT_DIR/t4a-$b"
   rm -rf "$exe.cache" "$exe"
-  "$NIMONY" "$b" -d:release --path:"$SRC_PATH" --silentMake \
+  "$NIMONY" "$b" -d:release --path:"$SRC_DIR" --silentMake \
     --nimcache:"$exe.cache" -o:"$exe" -r tests/t4a_filter.nim
 done
 if command -v clang >/dev/null 2>&1; then
@@ -110,7 +104,7 @@ fi
 build_client "t4a-scalar" gcc tests/t4a_filter.nim -d:simdfonyScalar
 "$exe"
 
-echo "=== 4. Cross-CPU QEMU x86-64 verification (Conroe, Haswell, Skylake-Server, Icelake-Server) ==="
+echo "=== 4. Cross-CPU QEMU x86-64 verification (Conroe through Icelake-Server, including Haswell without POPCNT) ==="
 if command -v "$ZIG" >/dev/null 2>&1 && command -v "$QEMU" >/dev/null 2>&1; then
   cat > "$OUT_DIR/musl-cc" <<SH
 #!/bin/sh
@@ -118,7 +112,7 @@ exec "$ZIG" cc -target x86_64-linux-musl -mcpu=baseline -Wno-unknown-warning-opt
 SH
   chmod +x "$OUT_DIR/musl-cc"
   build_client "t4a-musl" "$OUT_DIR/musl-cc" tests/t4a_filter.nim
-  for cpu in Conroe Haswell-noTSX Skylake-Server Icelake-Server; do
+  for cpu in Conroe Nehalem Haswell-noTSX Haswell,-popcnt Skylake-Server Icelake-Server; do
     echo "QEMU -cpu $cpu:"
     "$QEMU" -cpu "$cpu" "$exe"
   done

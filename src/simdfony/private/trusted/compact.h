@@ -40,8 +40,12 @@ static inline uint64_t sf_indices8(unsigned m) {
 #include <arm_neon.h>
 #endif
 
-#if defined(__riscv_vector)
+/* vlm reads the lowest-numbered lanes from the first byte of the mask. */
+#if defined(__riscv_vector) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#define SF_COMPACT_RVV 1
 #include <riscv_vector.h>
+#else
+#define SF_COMPACT_RVV 0
 #endif
 
 static inline int sf_compact_static(
@@ -124,7 +128,7 @@ static inline int sf_compact_static(
         return 1;
     }
     return 0;
-#elif defined(__riscv_vector)
+#elif SF_COMPACT_RVV
     if (elem_size == 1 && count >= 16 && (count % 16) == 0) {
         for (size_t i = 0; i < count;) {
             size_t vl = __riscv_vsetvl_e8m1(count - i);

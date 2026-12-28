@@ -36,7 +36,7 @@ type
     backend*: BackendKind
     release*: bool
     scalarOnly*: bool      ## -d:simdfonyScalar
-    scalableEnabled*: bool ## -d:simdfonyScalable and not scalarOnly
+    scalableEnabled*: bool ## -d:simdfonyScalable
     canProbeX86*: bool     ## C amd64 multi-target kernels compiled in
     canProbeSve*: bool     ## C arm64 Linux SVE kernels compiled in
     hasStaticRvv*: bool    ## C riscv64 static RVV kernels compiled in
@@ -49,7 +49,7 @@ type
 
 const
   flagScalar* = defined(simdfonyScalar)
-  flagScalable* = defined(simdfonyScalable) and not flagScalar
+  flagScalable* = defined(simdfonyScalable)
   flagTracePlan* = defined(simdfonyTracePlan)
   flagNativeBackend* = defined(nimNativeBackend)
   flagRelease* = defined(release)
@@ -63,14 +63,18 @@ const
   flagPaddedTail* = defined(simdfonyPaddedTail)
 
 when not defined(nimonyPlugin):
-  when flagScalable and (flagNativeBackend or not (defined(arm64) or defined(riscv64))):
+  when flagScalar and (flagScalable or flagLoopArray or flagLoopFixed or flagLoopScalable):
+    {.error: "Simdfony: simdfonyScalar conflicts with simdfonyScalable and non-scalar loop plans".}
+  elif flagScalable and (flagNativeBackend or not (defined(arm64) or defined(riscv64))):
     {.error: "simdfonyScalable requires the C backend targeting arm64 or riscv64".}
+  elif flagScalable and defined(arm64) and not defined(linux):
+    {.error: "simdfonyScalable requires Linux on arm64".}
+  elif flagLoopScalable and not flagScalable:
+    {.error: "Simdfony: simdfonyLoopScalable requires simdfonyScalable".}
   when flagScalarTail and flagPaddedTail:
     {.error: "Simdfony: select at most one tail flag (simdfonyScalarTail, simdfonyPaddedTail)".}
   when int(flagLoopScalar) + int(flagLoopArray) + int(flagLoopFixed) + int(flagLoopScalable) > 1:
     {.error: "Simdfony: select at most one loop plan flag".}
-  when flagLoopScalable and not flagScalable:
-    {.error: "Simdfony: simdfonyLoopScalable requires simdfonyScalable".}
 
 const
   currentArch*: TargetArch =
@@ -85,9 +89,11 @@ const
 
   hasMultiX86* = (currentArch == archAmd64) and (currentBackend == backendC) and (not flagScalar)
   hasCNeon* = (currentArch == archArm64) and (currentBackend == backendC) and (not flagScalar)
-  hasCSve* = (currentArch == archArm64) and (currentBackend == backendC) and flagScalable
+  hasCSve* = (currentArch == archArm64) and (currentBackend == backendC) and
+    defined(linux) and flagScalable
   hasCRvv* = (currentArch == archRiscv64) and (currentBackend == backendC) and flagScalable
   hasNativeWords* = (currentBackend == backendNative) and (not flagScalar) and
+    defined(littleEndian) and not defined(bigEndian) and
     (currentArch == archAmd64 or currentArch == archArm64)
 
   currentBuild*: BuildFacts = BuildFacts(

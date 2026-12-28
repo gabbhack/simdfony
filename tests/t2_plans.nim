@@ -183,9 +183,11 @@ proc testF32AndMapTruthTables() =
     must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 3, op) == f32Plain, "f32 len 3 plain")
     must(not needsF32Probe(buildX86C, autoSelect, 7, op), "f32 len 7 zero probe")
     must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 7, op) == f32Block4, "f32 len 7 block4")
-    must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 8, op) == f32Block8, "f32 len 8 block8")
+    must(chooseF32(buildX86C, cpuAvx2 - {featFma}, autoSelect, 64, op) == f32Block8,
+         "f32 AVX2 without FMA")
+    must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 8, op) == f32Block8Fma, "f32 len 8 block8")
     must(chooseF32(buildX86C, cpuAvx512Bw, autoSelect, 16, op) == f32Block16, "f32 len 16 block16")
-    must(chooseF32(buildX86C, cpuAvx512Bw, max256, 64, op) == f32Block8, "f32 max256 caps at 8")
+    must(chooseF32(buildX86C, cpuAvx512Bw, max256, 64, op) == f32Block8Fma, "f32 max256 caps at 8")
     must(chooseF32(buildX86C, cpuAvx512Bw, max128, 64, op) == f32Block4, "f32 max128 caps at 4")
     must(not needsF32Probe(buildX86C, max128, 64, op), "f32 max128 zero probe")
 

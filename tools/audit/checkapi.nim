@@ -2,31 +2,9 @@
 ## Enforces:
 ## 1. Zero private re-exports (`simdfony/private/...`) from any public module.
 ## 2. Root `simdfony` re-exports ONLY `simdfony/{execution,bytes,f32}.nim`.
-## 3. Every required pure `func` in committed `tools/audit/api_purity.txt` stays a `func`.
+## 3. Every required pure overload in `tools/audit/api_purity.txt` keeps its signature.
 ## 4. Zero `func` -> `proc` weakenings and zero unexpected public `proc` declarations.
 import std/[algorithm, cmdline, syncio, strutils]
-
-func overloadKey(tokens: seq[string]): string =
-  result = tokens[0]
-  var depth = 0
-  var inParams = false
-  for i in 2 ..< tokens.len:
-    let tok = tokens[i]
-    if tok.startsWith("(params"):
-      inParams = true
-    if tokens[i - 1] != "(param":
-      result.add " "
-      result.add tok
-    for c in tok:
-      if c == '(': inc depth
-      elif c == ')': dec depth
-    if inParams and depth == 0:
-      break
-
-func containsStr(xs: seq[string]; s: string): bool =
-  for x in xs:
-    if x == s: return true
-  false
 
 proc readAll(path: string): string =
   try:
@@ -50,9 +28,7 @@ proc main() =
   for rawLine in purityContent.splitLines():
     let line = rawLine.strip()
     if line.len == 0 or line[0] == '#': continue
-    let toks = line.splitWhitespace()
-    if toks.len > 0 and not containsStr(requiredFuncs, toks[0]):
-      requiredFuncs.add toks[0]
+    requiredFuncs.add line
   requiredFuncs.sort()
 
   let sigsContent = readAll(paramStr(2))
@@ -68,13 +44,13 @@ proc main() =
     let kind = toks[1]
 
     if kind == "func":
-      if not containsStr(seenFuncs, sym):
-        seenFuncs.add sym
+      seenFuncs.add line
+      seenFuncs.add sym  # Legacy name-only V2_API_PURITY overrides.
     elif kind == "proc":
-      if containsStr(requiredFuncs, sym):
-        errLine("FAIL: func->proc weakening against api_purity.txt: " & overloadKey(toks))
+      if sym in requiredFuncs or line.replace(" proc ", " func ") in requiredFuncs:
+        errLine("FAIL: func->proc weakening against api_purity.txt: " & line)
       else:
-        errLine("FAIL: unexpected public proc (func->proc weakening): " & overloadKey(toks))
+        errLine("FAIL: unexpected public proc (func->proc weakening): " & line)
       failed = true
     elif kind == "(export" or kind == "(fromexport" or kind == "(exportexcept":
       if toks.len >= 3:
@@ -93,7 +69,7 @@ proc main() =
             failed = true
 
   for req in requiredFuncs:
-    if not containsStr(seenFuncs, req):
+    if req notin seenFuncs:
       errLine("FAIL: missing required pure func from api_purity.txt: " & req)
       failed = true
 

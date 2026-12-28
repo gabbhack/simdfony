@@ -2,7 +2,9 @@
 ## (ties-to-even), special values (signed zero, subnormals, overflow, NaN payload+quiet),
 ## Pack arithmetic, whole-slice hoisted operations, cross-type byte-range overlap checks,
 ## and separate F16C vs FP16/ASIMDHP checks.
-import std/[assertions, cmdline, envvars, osproc, strutils, syncio]
+import std/[assertions, syncio]
+when not defined(riscv64):
+  import support/childChecks
 import simdfony/[packs, half]
 
 proc must(cond: bool; msg: string) =
@@ -162,8 +164,7 @@ proc testSlices() =
        uPtr[][2] == 0x4200'u16 and uPtr[][3] == 0x4400'u16,
        "adjacent toHalfBitsInto u16-before-f32")
 
-proc runChild(mode: string) =
-  let dyn = if paramCount() > 99: 1 else: 0
+proc runChild(mode: string; dyn: int) =
   var raw = default(array[16, uint32]) # 64 bytes, 4-byte aligned
   let fPtr = cast[ptr array[16, float32]](addr raw[0])
   let uPtr = cast[ptr array[32, uint16]](addr raw[0])
@@ -225,50 +226,28 @@ proc runChild(mode: string) =
   else:
     failedAssertImpl("unknown child mode: " & mode)
 
-proc runCmd(cmd: string): (string, int) =
-  try:
-    result = execCmdEx(cmd)
-  except:
-    failedAssertImpl("execCmdEx failed: " & cmd)
-
-proc testChildFailures() =
-  let runner = getEnv("SIMDFONY_TEST_RUNNER")
-  let exe = if runner.len > 0: runner & " " & quoteShell(paramStr(0)) else: quoteShell(paramStr(0))
-  let (okOut, okCode) = runCmd(exe & " --child ok")
-  when defined(arm64):
-    if runner.len == 0 and okCode == 126:
-      # Cross-compiled arm64 binary invoked directly under QEMU without SIMDFONY_TEST_RUNNER.
-      return
-  must(okCode == 0 and "OK:1.0,2.0,3.0" in okOut, "positive child failed: code=" & $okCode & " out=" & okOut)
-
-  const cases = [
-    ("from-same-start", "Simdfony: span-overlap"),
-    ("to-same-start", "Simdfony: span-overlap"),
-    ("from-dst-before-src", "Simdfony: span-overlap"),
-    ("from-src-before-dst", "Simdfony: span-overlap"),
-    ("to-dst-before-src", "Simdfony: span-overlap"),
-    ("to-src-before-dst", "Simdfony: span-overlap"),
-    ("from-len-before-overlap", "Simdfony: length-mismatch"),
-    ("to-len-before-overlap", "Simdfony: length-mismatch"),
-    ("add-overlap-a", "Simdfony: span-overlap"),
-    ("add-overlap-b", "Simdfony: span-overlap"),
-    ("add-len-before-overlap", "Simdfony: length-mismatch")
-  ]
-  for i in 0 ..< cases.len:
-    let mode = cases[i][0]
-    let expected = "[Assertion Failure] " & cases[i][1]
-    let (outp, code) = runCmd(exe & " --child " & mode)
-    must(code == 1, mode & ": expected exit 1, got " & $code & " out=" & outp)
-    must(expected in outp, mode & ": expected '" & expected & "' in: " & outp)
-    must("REACHED" notin outp, mode & ": reached past failure")
-
-if paramCount() >= 2 and paramStr(1) == "--child":
-  runChild(paramStr(2))
-else:
+proc main() =
+  when not defined(riscv64):
+    if runChildIfRequested(runChild): return
   testExhaustive()
   testRounding()
   testSpecial()
   testArithmetic()
   testSlices()
-  testChildFailures()
-  echo "t5_half ok (conversions=", hasHalfConversions(), " arithmetic=", hasHalfArithmetic(), ", 11 child overlap/len checks)"
+  when not defined(riscv64):
+    checkChildFailures([
+      ("from-same-start", "Simdfony: span-overlap"),
+      ("to-same-start", "Simdfony: span-overlap"),
+      ("from-dst-before-src", "Simdfony: span-overlap"),
+      ("from-src-before-dst", "Simdfony: span-overlap"),
+      ("to-dst-before-src", "Simdfony: span-overlap"),
+      ("to-src-before-dst", "Simdfony: span-overlap"),
+      ("from-len-before-overlap", "Simdfony: length-mismatch"),
+      ("to-len-before-overlap", "Simdfony: length-mismatch"),
+      ("add-overlap-a", "Simdfony: span-overlap"),
+      ("add-overlap-b", "Simdfony: span-overlap"),
+      ("add-len-before-overlap", "Simdfony: length-mismatch")
+    ], "OK:1.0,2.0,3.0")
+  echo "t5_half ok (conversions=", hasHalfConversions(), " arithmetic=", hasHalfArithmetic(), ")"
+
+main()

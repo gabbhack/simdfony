@@ -1,8 +1,8 @@
 ## Transitive native call-graph allocator scanner for `tools/allocations.sh` (R8).
 ## Parses `objdump -d -Mintel --no-show-raw-insn` output, walks all functions
 ## transitively reachable from `checkNoAllocRegion` via call/jump edges, and fails
-## if any reachable non-panic/non-deallocator function invokes a heap allocator.
-import std/[algorithm, cmdline, syncio, strutils]
+## on allocator calls and unresolved indirect branches outside known compiler idioms.
+import std/[algorithm, cmdline, parseutils, syncio, strutils]
 
 func isHexStr(s: string): bool =
   if s.len == 0: return false
@@ -32,20 +32,71 @@ func stripObjdumpOffset(sym: string): string =
     return sym[0 ..< minusOff]
   sym
 
-func parseJumpOrCallTarget(line: string): string =
+func hexInt(s: string): int =
+  result = 0
+  if s.len == 0 or s.len > 15 or parseHex(s, result) != s.len: return -1
+
+func knownIndirect(lines: seq[string]; i: int; owner, op, reg: string): bool =
+  if i < 5: return false
+  let local = "<" & owner & "+0x"
+  let cmp = lines[i - 5].splitWhitespace()
+  if cmp.len < 3 or cmp[1] != "cmp": return false
+  let guard = lines[i - 4].splitWhitespace()
+  if guard.len != 4 or guard[1] != "ja" or not guard[3].startsWith(local): return false
+  let scale = lines[i - 3].splitWhitespace()
+  let base = lines[i - 2].splitWhitespace()
+  let use = lines[i - 1].splitWhitespace()
+  if scale.len != 3 or base.len != 6 or base[1] != "lea" or base[3] != "#": return false
+
+  # system/openarrays: the overflow path calls oomHandler(high(int)).
+  if op == "call":
+    if i < 6: return false
+    let limit = lines[i - 6].splitWhitespace()
+    return owner.startsWith("toOpenArray.") and reg == "rax" and
+      limit.len == 3 and limit[1] == "movabs" and limit[2] == "r10,0x3fffffffffffffff" and
+      cmp[2] == "r10,QWORD" and
+      scale[1] == "movabs" and scale[2] == "rdi,0x7fffffffffffffff" and
+      base[2].startsWith("rax,[rip+") and use.len == 5 and use[1] == "mov" and
+      use[2] == "rax,QWORD" and use[3] == "PTR" and use[4] == "[rax]"
+
+  # Nimony emits bounded case dispatch into fixed-stride blocks. Require both
+  # bounds to be local and the full table to end exactly at the guard target.
+  # The graph already scans every instruction in these blocks.
+  if op != "jmp" or reg notin ["r10", "r11"]: return false
+  let index = if reg == "r10": "r11" else: "r10"
+  let factor = index & "," & index & ","
+  if cmp.len != 3 or not cmp[2].startsWith(index & ",0x") or
+      scale[1] != "imul" or not scale[2].startsWith(factor & "0x") or
+      base[2] != reg & ",[rip+0x6]" or not base[5].startsWith(local) or
+      use.len != 3 or use[1] != "add" or use[2] != reg & "," & index:
+    return false
+  let maxIndex = hexInt(cmp[2][index.len + 1 .. ^1])
+  let stride = hexInt(scale[2][factor.len .. ^1])
+  let start = hexInt(base[4])
+  let size = hexInt(guard[2]) - start
+  start >= 0 and stride > 0 and size > 0 and size mod stride == 0 and
+    size div stride == maxIndex + 1
+
+const Unresolved = "unresolved indirect branch: "
+
+func parseJumpOrCallTarget(lines: seq[string]; i: int; owner: string): string =
   # Matches instruction lines like: "  4034e2: call 40e1c0 <target+0x10>"
+  let line = lines[i]
   let colon = line.find(':')
   if colon <= 0: return ""
   let rest = line[colon + 1 .. ^1].strip()
   let toks = rest.splitWhitespace()
-  if toks.len < 3: return ""
+  if toks.len < 2: return ""
   let mnem = toks[0]
   if mnem != "call" and mnem != "jmp" and not (mnem.len >= 2 and mnem[0] == 'j'):
     return ""
-  if not isHexStr(toks[1]): return ""
+  if not isHexStr(toks[1]):
+    if knownIndirect(lines, i, owner, mnem, toks[1]): return ""
+    return Unresolved & line.strip()
+  if toks.len < 3: return ""
   let raw = toks[2]
   if raw.len < 3 or raw[0] != '<': return ""
-  let endIdx = raw.find('>')
+  let endIdx = raw.rfind('>')
   if endIdx <= 1: return ""
   stripObjdumpOffset(raw[1 ..< endIdx])
 
@@ -58,22 +109,13 @@ func baseSymbol(sym: string): string =
   sym[0 ..< stop]
 
 func isStopLeaf(sym: string): bool =
-  # Do not descend inside fatal noreturn panic/abort leaves or heap deallocators
-  # (Nimony emits dead-tag `if tag == 0xff: destroyHeapStr(s)` checks on static
-  # strings, and `dealloc`'s internal free-list bookkeeping links to `llAlloc`).
-  let b = baseSymbol(sym)
-  case b
-  of "failedAssertImpl", "failNoAlloc",
-     "failLengthMismatch", "failInvalidRange", "failScratchShort",
-     "failSpanOverlap", "failInvalidIndex",
-     "sysFatal", "panic", "quit",
-     "destroyHeapStr", "dealloc", "deallocImpl", "deallocShared",
-     "deallocBigChunk", "deallocOwnedCell":
-    return true
-  else:
-    if b.len >= 6 and b.startsWith("raise") and b[5] in {'A'..'Z'}:
-      return true
-    return false
+  # Full symbols shared by PIN and NEXT. Never hide an application callback
+  # just because it has the same short name or starts with "raise".
+  # Only fatal std handlers and dealloc's internal free-list bookkeeping
+  # (which reaches llAlloc even via static-string cleanup) end the walk.
+  sym in ["failedAssertImpl.0.assy765wm", "quit.2.syn1lfpjv", "panic.0.sysvq0asl",
+          "raiseViewIndexError.0.sysvq0asl", "raiseIndexError3.0.Ice8haj1.sysvq0asl",
+          "dealloc.1.sysvq0asl"]
 
 func isAllocator(sym: string): bool =
   let b = baseSymbol(sym).toLowerAscii()
@@ -113,18 +155,20 @@ proc main() =
     errLine("usage: checkallocs <objdump.s>")
     quit(2)
 
-  let content = readAll(paramStr(1))
+  let lines = readAll(paramStr(1)).splitLines()
   var names: seq[string] = @[]
   var edges: seq[seq[int]] = @[]
   var curIdx = -1
 
-  for line in content.splitLines():
-    let hdr = parseFuncHeader(line)
+  var rootNames: seq[string] = @[]
+  for i in 0 ..< lines.len:
+    let hdr = parseFuncHeader(lines[i])
     if hdr.len > 0:
       curIdx = findOrAdd(names, edges, hdr)
+      if baseSymbol(hdr) == "checkNoAllocRegion": rootNames.add hdr
       continue
     if curIdx >= 0:
-      let target = parseJumpOrCallTarget(line)
+      let target = parseJumpOrCallTarget(lines, i, names[curIdx])
       if target.len > 0 and target != names[curIdx]:
         let tid = findOrAdd(names, edges, target)
         var dup = false
@@ -135,10 +179,6 @@ proc main() =
         if not dup:
           edges[curIdx].add tid
 
-  var rootNames: seq[string] = @[]
-  for s in names:
-    if "checkNoAllocRegion" in s:
-      rootNames.add s
   rootNames.sort()
   if rootNames.len == 0:
     errLine("FAIL: checkNoAllocRegion symbol not found in native ELF")
@@ -179,7 +219,7 @@ proc main() =
       visited[v] = true
       parent[v] = u
       inc visitedCount
-      if isAllocator(names[v]):
+      if names[v].startsWith(Unresolved) or isAllocator(names[v]):
         hitNodes.add v
         continue
       if not isStopLeaf(names[v]):
@@ -196,7 +236,10 @@ proc main() =
       for i in countdown(chain.len - 1, 0):
         if chainStr.len > 0: chainStr.add " -> "
         chainStr.add chain[i]
-      errLine("FAIL: reachable allocator call in native checkNoAllocRegion: " & names[h])
+      if names[h].startsWith(Unresolved):
+        errLine("FAIL: " & names[h])
+      else:
+        errLine("FAIL: reachable allocator call in native checkNoAllocRegion: " & names[h])
       errLine("  call chain: " & chainStr)
     quit(1)
 

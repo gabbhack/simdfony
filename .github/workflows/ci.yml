@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(github.event_name == 'schedule' && '["v2-debug"]' || github.event_name == 'workflow_dispatch' && '["v2-gates","v2-release","v2-sanitize","v2-x86","v2-cross","v2-debug"]' || '["v2-gates","v2-release","v2-sanitize","v2-x86","v2-cross"]') }}
+        group: ${{ fromJSON(github.event_name == 'schedule' && '["v2-debug","arm64-native"]' || github.event_name == 'workflow_dispatch' && '["v2-gates","v2-release","v2-sanitize","v2-x86","v2-cross","v2-debug"]' || '["v2-gates","v2-release","v2-sanitize","v2-x86","v2-cross"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -39,11 +39,10 @@ jobs:
         run: tools/ci.sh --profile PIN --src src "${{ matrix.group }}"
   linux-next:
     name: ${{ matrix.group }}
-    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
-        group: [next-gates, next-release]
+        group: ${{ fromJSON(github.event_name == 'schedule' && '["v2-debug","arm64-native"]' || github.event_name == 'workflow_dispatch' && '["next-gates","next-release","v2-sanitize","v2-cross","v2-debug"]' || '["next-gates","next-release","v2-sanitize","v2-cross"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

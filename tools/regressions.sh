@@ -199,8 +199,8 @@ check_profile_flags() {
   fi
 
   # 4. Verify negative diagnostic checks:
-  #    - On NEXT/PATCH-*, confirm --fullCheck rejects ambiguous_empty AND late-pass moveOnlyCopy (=dup).
-  #    - On ALL profiles (PIN and NEXT), confirm real n and c builds reject moveOnlyCopy (=dup).
+  #    - On NEXT/PATCH-*, confirm --fullCheck rejects ambiguous_empty AND late-pass move_only_copy (=dup).
+  #    - On ALL profiles (PIN and NEXT), confirm real n and c builds reject move_only_copy (=dup).
   if (( V2_HAS_FULLCHECK )) && [[ -f tests/reject/ambiguous_empty.nim ]]; then
     v2_artifact_paths check host native "fullcheck-neg" "ambiguous_empty"
     rm -rf "$V2_CACHE" "$V2_LOG"
@@ -214,11 +214,11 @@ check_profile_flags() {
     fi
   fi
 
-  if [[ -f tests/reject/moveOnlyCopy.nim ]]; then
+  if [[ -f tests/reject/move_only_copy.nim ]]; then
     if (( V2_HAS_FULLCHECK )); then
-      v2_artifact_paths check host native "fullcheck-neg-dup" "moveOnlyCopy"
+      v2_artifact_paths check host native "fullcheck-neg-dup" "move_only_copy"
       rm -rf "$V2_CACHE" "$V2_LOG"
-      if v2_run_check "$V2_CACHE" tests/reject/moveOnlyCopy.nim >"$V2_LOG" 2>&1 ||
+      if v2_run_check "$V2_CACHE" tests/reject/move_only_copy.nim >"$V2_LOG" 2>&1 ||
           grep -Eq 'Usage:|unknown option' "$V2_LOG"; then
         record "$V2_PROFILE" "$section" "fullCheck-reject-dup" "UNEXPECTED-FAIL" "--fullCheck failed to reject =dup"
       elif grep -Fq "'=dup' is not available" "$V2_LOG"; then
@@ -236,11 +236,11 @@ check_profile_flags() {
         cc_label="$(basename "$GCC")"
         extra+=("--cc:$GCC")
       fi
-      v2_artifact_paths "$b" amd64 "$cc_label" "build-neg-dup" "moveOnlyCopy"
+      v2_artifact_paths "$b" amd64 "$cc_label" "build-neg-dup" "move_only_copy"
       rm -rf "$V2_CACHE" "$V2_EXE" "$V2_LOG"
       if "$V2_NIMONY" "$b" "${V2_PROFILE_DEFINES[@]}" "${extra[@]}" --silentMake \
           "--path:$SIMDFONY_SRC" "--nimcache:$V2_CACHE" "-o:$V2_EXE" \
-          tests/reject/moveOnlyCopy.nim >"$V2_LOG" 2>&1; then
+          tests/reject/move_only_copy.nim >"$V2_LOG" 2>&1; then
         record "$V2_PROFILE" "$section" "build-reject-dup-$b" "UNEXPECTED-FAIL" "$b build failed to reject =dup"
       elif grep -Fq "'=dup' is not available" "$V2_LOG"; then
         record "$V2_PROFILE" "$section" "build-reject-dup-$b" "PASS" "$b build rejected '=dup' is not available"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # T4a byte-filter verification (§7.6, §7.7, §10.1, §11.5):
 # - ELF body counts on Linux amd64 C release WITHOUT -ffunction-sections/--gc-sections:
-#   importOnly=0, one(byteNe)=1, all=6, shared(3 modules, byteNe)=1, simdfonyScalar=0
+#   import_only=0, one(byteNe)=1, all=6, shared(3 modules, byteNe)=1, simdfonyScalar=0
 #   Checks nm + objdump per-function boundaries for reachable vpcompressb zmm and exact op names.
 # - Forced-include model verification (probe counts, BW-without-VBMI2 rejection, block counts).
 # - Full t4a_filter execution on native, GCC, Clang, and QEMU x86-64 CPU tiers.
@@ -57,7 +57,7 @@ for cc in gcc clang; do
   fi
   echo "--- compiler: $cc ---"
 
-  build_client "elf-$cc-importOnly" "$cc" tests/filter_elf/importOnly.nim
+  build_client "elf-$cc-import_only" "$cc" tests/filter_elf/import_only.nim
   "$exe"
   verify_elf "$exe" 0 ""
 

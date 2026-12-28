@@ -4,7 +4,7 @@
 ## and separate F16C vs FP16/ASIMDHP checks.
 import std/[assertions, syncio]
 when not defined(riscv64):
-  import support/childChecks
+  import support/child_checks
 import simdfony/[packs, half]
 
 proc must(cond: bool; msg: string) =

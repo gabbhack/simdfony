@@ -6,7 +6,7 @@
 ## byte-by-byte FSM oracle.
 ##
 ## Usage:
-##   v2_byteMasks [--smoke]
+##   v2_byte_masks [--smoke]
 import std/[assertions, cmdline, monotimes, syncio]
 import simdfony/[packs, blocks]
 
@@ -296,6 +296,6 @@ proc main() =
     benchExtract[64]("json_chunks_" & $cs & "_W64",
                      sparse.toOpenArray(1, bufLen), cs, trials, rounds)
 
-  echo "v2_byteMasks bench ok (smoke=", smoke, " seed=", Seed, ")"
+  echo "v2_byte_masks bench ok (smoke=", smoke, " seed=", Seed, ")"
 
 main()

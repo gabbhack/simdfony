@@ -2,7 +2,7 @@
 ## and `activePacks` on `char` and `byte` (§7.4, §10.4).
 import std/[assertions, syncio]
 when not defined(riscv64):
-  import support/childChecks
+  import support/child_checks
 import simdfony/[packs, blocks]
 
 proc must(cond: bool; msg: string) =
@@ -339,6 +339,6 @@ proc main() =
       ("inRange-bad", "Simdfony: invalid-range"),
       ("inRange-bad-empty", "Simdfony: invalid-range")
     ], "OK:2")
-  echo "byteMasks ok (T3b exhaustive 1..16, 32/64 edge+PRNG, composition law, JSON FSM splits)"
+  echo "byte_masks ok (T3b exhaustive 1..16, 32/64 edge+PRNG, composition law, JSON FSM splits)"
 
 main()

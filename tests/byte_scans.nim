@@ -4,11 +4,11 @@
 ## and child-process `-d:noAssertions` failure-contract tests.
 import std/[assertions, syncio]
 when not defined(riscv64):
-  import support/childChecks
+  import support/child_checks
 import simdfony/[execution, bytes]
 import simdfony/private/[facts, plan]
 when flagTracePlan:
-  import simdfony/private/[bytesImpl, scanImpl]
+  import simdfony/private/[bytes_impl, scan_impl]
 
 proc must(cond: bool; msg: string) =
   if not cond: failedAssertImpl(msg)
@@ -537,6 +537,6 @@ proc main() =
       ("lo-gt-hi-empty-suffix", invalid),
       ("lo-gt-hi-empty-str", invalid)
     ], "AFTER_CALL", "AFTER_CALL")
-  echo "byteScans ok"
+  echo "byte_scans ok"
 
 main()

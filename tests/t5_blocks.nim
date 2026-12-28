@@ -6,7 +6,7 @@
 ## `-d:noAssertions` span/capacity validation before any callback or write.
 import std/[assertions, options, syncio]
 when not defined(riscv64):
-  import support/childChecks
+  import support/child_checks
 import simdfony/[packs, blocks]
 
 # Deliberately hostile client overload: blocks.nim must never resolve to this.

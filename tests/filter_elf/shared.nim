@@ -1,6 +1,6 @@
 ## ELF body-count client 4 (§7.6, §11.5): 3 modules call `byteNe` -> STILL exactly 1 hardware body!
 import std/[assertions, cmdline, syncio]
-import simdfony/[execution, byteTypes, bytes]
+import simdfony/[execution, byte_types, bytes]
 import shared_mod_a, shared_mod_b
 
 proc refill(data: var array[130, byte]) =

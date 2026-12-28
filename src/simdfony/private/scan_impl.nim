@@ -13,11 +13,11 @@
 ## - Cold SIMD/SWAR dispatch lives in `{.noinline.}` `*Slow` helpers so hot
 ##   short-hit callers keep a compact, stack-canary-free prefix loop.
 import simdfony/execution
-import simdfony/byteTypes
+import simdfony/byte_types
 import simdfony/private/facts
 import simdfony/private/plan
 import simdfony/private/trusted/bytescan
-import simdfony/private/bytesImpl
+import simdfony/private/bytes_impl
 
 when sizeof(char) != 1:
   {.error: "Simdfony requires 1-byte char".}

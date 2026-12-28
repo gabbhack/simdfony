@@ -20,7 +20,7 @@ modules=(
   simdfony
   simdfony/execution
   simdfony/bytes
-  simdfony/byteTypes
+  simdfony/byte_types
   simdfony/f32
   simdfony/packs
   simdfony/blocks
@@ -58,7 +58,7 @@ probe() {
       echo "discard ${m}.keepBytes[${m}.byteNe](b_${m}, 1'u8)"
       echo "discard r_${m}"
       ;;
-    byteTypes)
+    byte_types)
       echo "let r_${m}: ${m}.ByteRun = (stop: 0, nonAscii: false)"
       echo "let c_${m}: ${m}.ByteCmp = ${m}.byteGe"
       echo "discard r_${m}; discard c_${m}"

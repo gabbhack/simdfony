@@ -1,7 +1,7 @@
 ## Float32 slice kernels: `axpy`, `tryAxpy`, `tryAxpyWithin`,
 ## `dotFast`, `dotOrdered`, and `dotWide` (§4.3, §5.1, §5.3).
 import simdfony/execution
-import simdfony/private/[validation, floatImpl]
+import simdfony/private/[validation, float_impl]
 
 func axpyWith*(exec: Execution; y: var openArray[float32]; x: openArray[float32]; a: float32) =
   ## Computes `y[i] = y[i] + a * x[i]` with an explicit execution policy.

@@ -4,7 +4,7 @@
 ## F16C conversions and FP16/ASIMDHP arithmetic are queried separately.
 import simdfony/packs
 import simdfony/private/validation
-import simdfony/private/halfImpl
+import simdfony/private/half_impl
 
 func fromHalfBits*(bits: uint16): float32 {.inline.} =
   fromHalfBitsScalar(bits)

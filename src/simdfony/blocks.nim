@@ -4,7 +4,7 @@ import std/options
 import simdfony/packs
 from simdfony/private/lanes import laneIndices
 import simdfony/private/validation
-import simdfony/private/byteMasks
+import simdfony/private/byte_masks
 import simdfony/private/trusted/[bytes, storage]
 
 type

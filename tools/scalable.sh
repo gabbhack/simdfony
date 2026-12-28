@@ -226,7 +226,7 @@ main()
 NIM
 
 V2_SCALABLE_TESTS=(
-  tests/byteScans.nim tests/t2_plans.nim tests/byteMasks.nim tests/t4b_f32.nim
+  tests/byte_scans.nim tests/t2_plans.nim tests/byte_masks.nim tests/t4b_f32.nim
   tests/t5_packs.nim tests/t5_blocks.nim tests/t5_fixed.nim tests/t5_half.nim
   tests/guard.nim tests/t6/loops_positive.nim tests/t6/loops_bindings.nim
 )
@@ -267,7 +267,7 @@ run_isa_suite() {
   local isa=$1 cpu=$2 cc=$3 runner=$4
   echo "[$V2_PROFILE] scalable: building $isa ($cpu)"
 
-  # Exercise byteScans on a fresh target before any probe can warm std/syncio.
+  # Exercise byte_scans on a fresh target before any probe can warm std/syncio.
   local -a built_tests=()
   local t
   for t in "${V2_SCALABLE_TESTS[@]}"; do

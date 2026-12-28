@@ -1,7 +1,7 @@
 ## Scalar byte-filter tail and reference loop (§7.6–7.7).
 ## Preserves the write invariant `0 <= written <= read <= xs.len`.
 ## Uses module-qualified `system` ops so caller-scoped overloads cannot hijack the loop.
-import simdfony/byteTypes
+import simdfony/byte_types
 
 func acceptsByte*[op: static[ByteCmp]](v, k: byte): bool {.inline.} =
   when op == byteEq: system.`==`(v, k)

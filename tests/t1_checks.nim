@@ -1,11 +1,11 @@
-## T1 tests for `src/simdfony/private/validation.nim`, `execution.nim`, and `byteTypes.nim`
+## T1 tests for `src/simdfony/private/validation.nim`, `execution.nim`, and `byte_types.nim`
 ## (§4.3, §5.1, §5.2, §10.1, §11.5).
 ##
 ## Run without args: executes all pure `check*` / `try*` tests AND spawns itself as
 ## child processes to verify exit code 1 + `[Assertion Failure] Simdfony: <code>`
 ## before any probe or callback even when compiled with `-d:noAssertions`.
 import std/[assertions, cmdline, envvars, osproc, strutils, syncio]
-import simdfony/[execution, byteTypes]
+import simdfony/[execution, byte_types]
 import simdfony/private/validation
 
 proc must(cond: bool; msg: string) =

@@ -125,9 +125,9 @@ copy_tree control
 CHECKMUT="$tmp/checkmut"
 "$NIMONY" n -d:release --silentMake --nimcache:"$CHECKMUT.cache" \
   -o:"$CHECKMUT" tools/audit/checkmut.nim
-run_control_step "c tests/byteScans.nim" run_nim c tests/byteScans.nim
-run_control_step "n tests/byteScans.nim" run_nim n tests/byteScans.nim
-run_control_step "n tests/byteMasks.nim" run_nim n tests/byteMasks.nim
+run_control_step "c tests/byte_scans.nim" run_nim c tests/byte_scans.nim
+run_control_step "n tests/byte_scans.nim" run_nim n tests/byte_scans.nim
+run_control_step "n tests/byte_masks.nim" run_nim n tests/byte_masks.nim
 run_control_step "n tests/t5_blocks.nim" run_nim n tests/t5_blocks.nim
 run_control_step "n tests/t4a_filter.nim" run_nim n tests/t4a_filter.nim
 run_control_step "c tests/t4a_filter.nim (VBMI2 byteGe)" run_filter_vbmi2_ge_check
@@ -184,25 +184,25 @@ p="src/simdfony/private"
 mutate 1 nonAsciiAfterDelim "$p/trusted/bytescan.h" \
   's/uint32_t cur_hi = (uint32_t)_mm_movemask_epi8(v) & ((1u << j) - 1u);/uint32_t cur_hi = (uint32_t)_mm_movemask_epi8(v);/' \
   'Assertion Failure|mismatch' \
-  run_nim c tests/byteScans.nim
+  run_nim c tests/byte_scans.nim
 
 # 2. Losing nonAscii flag on prefix->block transition (scanUntil2OrBelow)
-mutate 2 lostNonAsciiTransition "$p/scanImpl.nim" \
+mutate 2 lostNonAsciiTransition "$p/scan_impl.nim" \
   's/scanUntilDispatch(path, x, i, a, b, below, seen)/scanUntilDispatch(path, x, i, a, b, below, false)/' \
   'Assertion Failure|mismatch' \
-  run_nim c tests/byteScans.nim
+  run_nim c tests/byte_scans.nim
 
 # 3. Resetting oddRunFollowers carry after a backslash block (must compile and fail at runtime!)
-mutate 3 resetOddRunCarry "$p/byteMasks.nim" \
+mutate 3 resetOddRunCarry "$p/byte_masks.nim" \
   's/(bits: allFollowers and domain, carryOut: carryOut)/(bits: allFollowers and domain, carryOut: carryOut and false)/' \
   'Assertion Failure|mismatch|carryOut|failed' \
-  run_nim n tests/byteMasks.nim
+  run_nim n tests/byte_masks.nim
 
 # 4. Erroneously including 0x0B in whitespace test set
-mutate 4 wsInclude0x0B "tests/byteScans.nim" \
+mutate 4 wsInclude0x0B "tests/byte_scans.nim" \
   "s/let k4 = \[0x20'u8, 0x09, 0x0A, 0x0D\]/let k4 = [0x20'u8, 0x09, 0x0A, 0x0D, 0x0B]/" \
   'skipIn ws' \
-  run_nim n tests/byteScans.nim
+  run_nim n tests/byte_scans.nim
 
 # 5. Dropping active mask restriction (`not` / inactive lane leakage)
 mutate 5 dropActiveMask "src/simdfony/blocks.nim" \

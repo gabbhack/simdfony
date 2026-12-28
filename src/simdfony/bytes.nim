@@ -2,10 +2,10 @@
 ## Every read operation takes mandatory `first: int` and provides both `openArray[byte]`
 ## and `openArray[char]` overloads (zero allocations, zero whole-slice copies).
 import simdfony/execution
-import simdfony/byteTypes
+import simdfony/byte_types
 import simdfony/private/validation
-import simdfony/private/bytesImpl
-import simdfony/private/scanImpl
+import simdfony/private/bytes_impl
+import simdfony/private/scan_impl
 import simdfony/private/trusted/filter
 
 export ByteRun, ByteCmp

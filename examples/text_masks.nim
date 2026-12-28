@@ -43,6 +43,6 @@ proc main() =
   collectStructural(sample.toOpenArray(0, split - 1), 0, streamedState, streamed)
   collectStructural(sample.toOpenArray(split, sample.len - 1), split, streamedState, streamed)
   assert streamed == whole
-  echo "v2_textMasks ok: ", whole.len, " structural bytes"
+  echo "v2_text_masks ok: ", whole.len, " structural bytes"
 
 main()

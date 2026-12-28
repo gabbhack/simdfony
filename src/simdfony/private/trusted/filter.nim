@@ -6,7 +6,7 @@
 ## invokes a `static` C helper directly from a generic instantiated in client
 ## modules.
 import std/assertions
-import simdfony/[execution, byteTypes]
+import simdfony/[execution, byte_types]
 import simdfony/private/[facts, plan, filterloops]
 import simdfony/private/trusted/probe
 

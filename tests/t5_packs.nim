@@ -4,7 +4,7 @@
 ## of the §5.2 failure-code table.
 import std/[assertions, math, options, syncio]
 when not defined(riscv64):
-  import support/childChecks
+  import support/child_checks
 import simdfony/packs
 
 proc must(cond: bool; msg: string) =

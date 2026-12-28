@@ -1,6 +1,6 @@
 ## ELF body-count client 2 (§7.6, §11.5): call ONLY `byteNe` -> exactly 1 hardware body (`sf_keep_ne`).
 import std/[assertions, cmdline, syncio]
-import simdfony/[execution, byteTypes, bytes]
+import simdfony/[execution, byte_types, bytes]
 
 var data = default(array[130, byte])
 for i in 0 ..< data.len: data[i] = byte(i)

@@ -109,9 +109,9 @@ diagnostic fails the run.
 | # | Mutant | Target | Expected Detector |
 |---:|---|---|---|
 | 1 | `nonAsciiAfterDelim` | `src/simdfony/private/trusted/bytescan.h` | `scanUntil2OrBelow` byte scan oracle (`nonAscii` excludes delimiter) |
-| 2 | `lostNonAsciiTransition` | `src/simdfony/private/scanImpl.nim` | Prefix-to-block `seen` preservation in `tests/byteScans.nim` |
-| 3 | `resetOddRunCarry` | `src/simdfony/private/byteMasks.nim` | Exhaustive `oddRunFollowers` carry check in `tests/byteMasks.nim` |
-| 4 | `wsInclude0x0B` | `tests/byteScans.nim` | Whitespace set check rejecting VT (`0x0B`) |
+| 2 | `lostNonAsciiTransition` | `src/simdfony/private/scan_impl.nim` | Prefix-to-block `seen` preservation in `tests/byte_scans.nim` |
+| 3 | `resetOddRunCarry` | `src/simdfony/private/byte_masks.nim` | Exhaustive `oddRunFollowers` carry check in `tests/byte_masks.nim` |
+| 4 | `wsInclude0x0B` | `tests/byte_scans.nim` | Whitespace set check rejecting VT (`0x0B`) |
 | 5 | `dropActiveMask` | `src/simdfony/blocks.nim` | Holeless active-prefix `not` domain check in `tests/t5_blocks.nim` |
 | 6 | `loseLastBlock` | `src/simdfony/blocks.nim` | Tail block coverage in `tests/t5_blocks.nim` |
 | 7 | `filterStridePlus2` | `src/simdfony/private/filterloops.nim` | Scalar filter loop invariant (`0 <= written <= read <= len`) |
@@ -133,11 +133,11 @@ The T6b policy probe has its own paired runner in `tests/t6b/run_t6b_checks.sh`.
 
 ```sh
 # Byte scans (T3a: early-hit 0..16B latency, K=1..8 runtime sets, full buffers)
-nimony c --path:src -d:release -o:build/bench_scans bench/byteScans.nim
+nimony c --path:src -d:release -o:build/bench_scans bench/byte_scans.nim
 taskset -c 3 build/bench_scans --smoke
 
 # Byte classification & carry masks (T3b: inSet, inRange, prefixXor, oddRunFollowers, JSON FSM)
-nimony c --path:src -d:release -o:build/bench_masks bench/byteMasks.nim
+nimony c --path:src -d:release -o:build/bench_masks bench/byte_masks.nim
 taskset -c 3 build/bench_masks --smoke
 
 # Compaction & binary16 (T5: compress portable vs static, half scalar/pack/sliceInto)

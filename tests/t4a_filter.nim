@@ -12,7 +12,7 @@
 ##   (0 on len<64, reference, max128, max256; 1 on autoSelect/max512 with len>=64),
 ##   BW-without-VBMI2 rejection (0 hardware calls), and exact `len div 64` block count when VBMI2 present.
 import std/[assertions, syncio]
-import simdfony/[execution, byteTypes, bytes]
+import simdfony/[execution, byte_types, bytes]
 
 when defined(simdfonyFilterModel):
   {.compile: "filter_elf/model_state.c".}

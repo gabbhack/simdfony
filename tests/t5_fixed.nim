@@ -3,7 +3,7 @@
 ## validation on `axpy` and `dot` even under `-d:noAssertions`.
 import std/[assertions, syncio]
 when not defined(riscv64):
-  import support/childChecks
+  import support/child_checks
 import simdfony/[fixed, packs]
 
 type

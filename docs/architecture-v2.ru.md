@@ -256,24 +256,24 @@ let callback: proc(dst: var openArray[float32]; a, b: openArray[float32];
 
 ```text
 simdfony.nim             → simdfony/{execution,bytes,f32}     только эти три реэкспорта
-simdfony/bytes.nim       → execution, byteTypes, private/{checks,bytesImpl,scanImpl}, trusted/filter
-simdfony/byteTypes.nim   → только ByteRun и ByteCmp; bytes экспортирует оба имени
-simdfony/f32.nim         → execution, private/{checks,plan,floatImpl}
+simdfony/bytes.nim       → execution, byte_types, private/{checks,bytes_impl,scan_impl}, trusted/filter
+simdfony/byte_types.nim   → только ByteRun и ByteCmp; bytes экспортирует оба имени
+simdfony/f32.nim         → execution, private/{checks,plan,float_impl}
 simdfony/execution.nim   → не импортирует реализаций или признаков CPU
 simdfony/packs.nim       → private/{lanes,values/*}, trusted/{bits,storage,…}
-simdfony/blocks.nim      → packs, private/{checks,lanes,byteMasks}
-simdfony/half.nim        → packs, private/halfImpl
+simdfony/blocks.nim      → packs, private/{checks,lanes,byte_masks}
+simdfony/half.nim        → packs, private/half_impl
 simdfony/fixed.nim       → узкие концепты, private/{checks,lanes}; без опроса CPU
 simdfony/loops.nim       → runtime-шаблоны; плагин только при аннотации
 private/plugin/*         → plugins, закрытое описание map, символы для bindSym
 private/facts.nim        → типы и константы возможностей, без опроса CPU
 private/plan.nim         → execution, private/facts             чистый выбор
 private/checks.nim       → trusted/spans
-private/filterloops.nim  → byteTypes, private/lanes              скалярный finishFilter
-private/{bytesImpl,scanImpl,floatImpl,halfImpl} → план, эталон, адаптеры; при пользе — packs
+private/filterloops.nim  → byte_types, private/lanes              скалярный finishFilter
+private/{bytes_impl,scan_impl,float_impl,half_impl} → план, эталон, адаптеры; при пользе — packs
 trusted/{spans,bits,storage,…} → базовые типы и низкоуровневые операции
 trusted/probe.nim        → private/facts, системные интерфейсы   чтение признаков CPU/ОС
-trusted/filter.nim       → execution, byteTypes, private/{plan,filterloops}, trusted/probe, filter.h
+trusted/filter.nim       → execution, byte_types, private/{plan,filterloops}, trusted/probe, filter.h
 ```
 
 Пути `private/` и `trusted/` отсчитываются от `src/simdfony/` и `src/simdfony/private/` соответственно. Это границы ответственности, не требование создать пустые файлы. Небольшие фрагменты с доступом к приватным полям `Pack` допустимо собирать через `include` в **одном** модуле. Между слоями — `import` с узким набором имён.
@@ -281,7 +281,7 @@ trusted/filter.nim       → execution, byteTypes, private/{plan,filterloops}, t
 В `trusted` различать **два вида модулей**:
 
 - **Базовые** (`spans`, `bits`, `storage`, `probe`) работают с памятью, регистрами или системными интерфейсами. Не импортируют `plan`, `execution`, шлюзы или публичные алгоритмы. `private/facts` задаёт представление фактов, `trusted/probe` их получает, `private/plan` только принимает готовые значения. План не вызывает `probe` и не импортирует `trusted/filter`.
-- **Шлюзовые** (`trusted/filter` по §7.6) могут импортировать `execution`, чистый план, базовые модули и скалярное тело. Для фильтра путь один: `bytes.keepBytes` → `trusted/filter` → выбор `chooseFilter` → `finishFilter` либо закрытый `call…`. `bytesImpl` не диспетчеризует фильтр второй раз. Обратных импортов из шлюза в `bytes` или `bytesImpl` нет: общие типы объявлены отдельно, пользователю достаточно `import simdfony/bytes`. Атрибуты цели и адреса остаются в доверенной зоне.
+- **Шлюзовые** (`trusted/filter` по §7.6) могут импортировать `execution`, чистый план, базовые модули и скалярное тело. Для фильтра путь один: `bytes.keepBytes` → `trusted/filter` → выбор `chooseFilter` → `finishFilter` либо закрытый `call…`. `bytes_impl` не диспетчеризует фильтр второй раз. Обратных импортов из шлюза в `bytes` или `bytes_impl` нет: общие типы объявлены отдельно, пользователю достаточно `import simdfony/bytes`. Атрибуты цели и адреса остаются в доверенной зоне.
 
 - `simdfony` не экспортирует операторы векторов, понятия стороннего бэкенда, intrinsic-типы, `SimdLevel` или плагины. Допускается специализация внутреннего кода через `Pack`, но не зависимость клиентских типов от этого выбора. `loops` не реэкспортирует базовый фасад. Один публичный владелец каждого имени.
 - `packs` не зависит от алгоритмов и плагинов. Обычная операция над значением не запрашивает runtime-признаки CPU. Статически разрешённые оптимизации и автовекторизация допустимы. Текущие ускорители `compress` и half не выбрасывать без измерений: сравнить статический, переносимый и вынесенный за цикл пути. Если ценой разделения становится регрессия — оставить измеренный ускоренный проход в отдельном модуле, **не** возвращать скрытый запрос в каждую итерацию.
@@ -304,7 +304,7 @@ type Execution* = enum
 
 **Только `autoSelect` разрешает библиотеке выбрать SVE/RVV.** `max512` — самый широкий из фиксированных потолков, а не второе имя `autoSelect`. Отдельного `fixedOnly` в этой версии нет. Ограничения на машинный код всего бинарника см. §6.2.
 
-Через `simdfony/bytes` доступны определённые в `byteTypes` типы: `ByteRun = tuple[stop: int, nonAscii: bool]` — значение без ссылок на вход; `ByteCmp = enum byteEq, byteNe, byteLt, byteLe, byteGt, byteGe`. Для массивов ключей `K: static[int]`, допустимые размеры — §7.2. Первая запись в каждой строке задаёт обычную сигнатуру. Если в правой колонке стоит «да», дополнительно реализовать `имяWith(exec: Execution; те же параметры): тот же результат` с теми же статическими параметрами. Обычная функция передаёт `autoSelect` в общий внутренний вход. **Никаких публичных аргументов с дефолтом ради диспетчеризации.**
+Через `simdfony/bytes` доступны определённые в `byte_types` типы: `ByteRun = tuple[stop: int, nonAscii: bool]` — значение без ссылок на вход; `ByteCmp = enum byteEq, byteNe, byteLt, byteLe, byteGt, byteGe`. Для массивов ключей `K: static[int]`, допустимые размеры — §7.2. Первая запись в каждой строке задаёт обычную сигнатуру. Если в правой колонке стоит «да», дополнительно реализовать `имяWith(exec: Execution; те же параметры): тот же результат` с теми же статическими параметрами. Обычная функция передаёт `autoSelect` в общий внутренний вход. **Никаких публичных аргументов с дефолтом ради диспетчеризации.**
 
 | Сигнатура, `B = openArray[byte]`, `X = B` или `openArray[char]`, `F = openArray[float32]` | Значение | `With` |
 |---|---|---|
@@ -759,7 +759,7 @@ T0 и T1 можно начать параллельно. T1 → T2 → T3a — �
 
 ### 10.4. Приёмка байтовых операций T3 и T4b без внешнего парсера
 
-**Артефакты только в Simdfony** (предлагаемые имена): `tests/byteScans.nim`, `tests/byteMasks.nim`, `examples/textScan.nim`, `bench/byteScans.nim`. Включить оба теста в `tools/cases.sh`, проверку границ — в `tests/guard.nim`, режим короткого прогона стенда — в CI. Из чистого checkout достаточно `--path:src` и штатной стандартной библиотеки. Никаких внешних моделей, кодеков, флагов интеграции, загрузки чужого корпуса или синхронного релиза другого проекта.
+**Артефакты только в Simdfony** (предлагаемые имена): `tests/byte_scans.nim`, `tests/byte_masks.nim`, `examples/text_scan.nim`, `bench/byte_scans.nim`. Включить оба теста в `tools/cases.sh`, проверку границ — в `tests/guard.nim`, режим короткого прогона стенда — в CI. Из чистого checkout достаточно `--path:src` и штатной стандартной библиотеки. Никаких внешних моделей, кодеков, флагов интеграции, загрузки чужого корпуса или синхронного релиза другого проекта.
 
 | Проверка | Как доказать |
 |---|---|
@@ -991,7 +991,7 @@ done
 
 Числа — аппаратные тела в готовом бинарнике, не число деклараций в исходнике. Результат одинаков на обоих SHA и обоих C-компиляторах. В дополнительном клиенте три модуля вызывали `!=` (через `removeByte`, обёртку с нулевым ключом и прямой вызов). Прямой вызов из generic оставил три копии, включая возможные клоны, а с единым владельцем осталась одна. В обоих случаях сборка с `-d:simdfonyScalar` оставила ноль. На Clang в одном из клиентов с одним аппаратным телом оказалось две инструкции `vpcompressb`. Не проверять это одним `grep -c vpcompressb`: в одном теле может быть несколько инструкций.
 
-**Как повторять в T4a.** Добавить клиенты `importOnly`, `one`, `all`, `shared` и запуск для `simdfonyScalar` в `tools/predicates.sh`. Для каждого SHA, GCC/Clang, обычного и контрольного профиля — отдельные кэши, бинарник до `strip`, сохранённые `nm --defined-only` и `objdump -d -Mintel --no-show-raw-insn`. В проверенных вариантах границы функций искались по `wideEq` … `wideGe` или `sf_keep_Eq` … `sf_keep_Ge`, включая локальные символы и клоны. Привязать ожидаемый `op` к достижимому телу из обёртки, проверить регистровый `vpcompressb` внутри него и отсутствие посторонних таких тел в изолированном клиенте. Не требовать фиксированных адресов или суффиксов Nimony. Отдельно проверять вызовы на модели признаков и реальное исполнение на совместимой машине.
+**Как повторять в T4a.** Добавить клиенты `import_only`, `one`, `all`, `shared` и запуск для `simdfonyScalar` в `tools/predicates.sh`. Для каждого SHA, GCC/Clang, обычного и контрольного профиля — отдельные кэши, бинарник до `strip`, сохранённые `nm --defined-only` и `objdump -d -Mintel --no-show-raw-insn`. В проверенных вариантах границы функций искались по `wideEq` … `wideGe` или `sf_keep_Eq` … `sf_keep_Ge`, включая локальные символы и клоны. Привязать ожидаемый `op` к достижимому телу из обёртки, проверить регистровый `vpcompressb` внутри него и отсутствие посторонних таких тел в изолированном клиенте. Не требовать фиксированных адресов или суффиксов Nimony. Отдельно проверять вызовы на модели признаков и реальное исполнение на совместимой машине.
 
 Для схемы с владельцем выполнен также `tests/bytePredicates.nim` с заменой семи объявлений на вызовы шести статических тегов (включая `nonzero → byteNe` с нулём). На обоих SHA прошли `n`, C GCC и C Clang, включая сравнение с независимым эталоном всех байтовых пар. Старый шаблон с шестью `specialize` ранее проходил и модель признаков. Это **не** доказательство работы модели для новой реализации или отсутствия регрессии скорости. В T4a отдельно адаптировать модель к новым точкам входа и измерить относительно `sf_remove64` и прежнего `simdFilter` до удаления контроля.
 

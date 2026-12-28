@@ -1,6 +1,6 @@
 ## ELF body-count client 3 (§7.6, §11.5): call all 6 ops -> 6 hardware bodies (0 under -d:simdfonyScalar).
 import std/[assertions, cmdline, syncio]
-import simdfony/[execution, byteTypes, bytes]
+import simdfony/[execution, byte_types, bytes]
 
 proc refill(data: var array[130, byte]) =
   for i in 0 ..< data.len: data[i] = byte(i)

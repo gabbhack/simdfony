@@ -523,7 +523,7 @@ SH
   cat >"$max128_nim" <<'NIM'
 import std/[assertions, syncio]
 import simdfony
-import simdfony/private/[facts, plan, bytesImpl, scanImpl]
+import simdfony/private/[facts, plan, bytes_impl, scan_impl]
 
 proc cgMax128FindByte*(x: openArray[byte]; k: byte): int {.noinline.} =
   findByteWith(max128, x, 0, k)

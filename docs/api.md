@@ -10,7 +10,7 @@ compatibility shims, and zero heap allocations on hot paths.
 |---|---|
 | `simdfony` | Root facade: re-exports **only** `simdfony/execution`, `simdfony/bytes`, and `simdfony/f32`. Never invokes a compiler plugin. |
 | `simdfony/execution` | `Execution` policy enum (`autoSelect`, `reference`, `max128`, `max256`, `max512`). Zero imports. |
-| `simdfony/byteTypes` | `ByteRun` and `ByteCmp` value types (re-exported by `simdfony/bytes`). |
+| `simdfony/byte_types` | `ByteRun` and `ByteCmp` value types (re-exported by `simdfony/bytes`). |
 | `simdfony/bytes` | Seven byte/char read & scan operations (+ `*With`) and in-place byte filtering (`keepBytes`, `removeByte` + `*With`). |
 | `simdfony/f32` | `float32` slice kernels: `axpy`, `tryAxpy`, `tryAxpyWithin`, `dotFast`, `dotOrdered`, `dotWide` (+ `*With`). |
 | `simdfony/packs` | Fixed logical `Pack[1..64, T]`, canonical `Mask[1..64]`, `GatherPlan[1..64]`, concrete aliases `U8x16..F64x8`. Zero runtime CPU probing. |
@@ -61,7 +61,7 @@ There are no hidden default parameters on public functions.
 
 ---
 
-## 4. Byte Slice Operations (`simdfony/bytes`, `simdfony/byteTypes`)
+## 4. Byte Slice Operations (`simdfony/bytes`, `simdfony/byte_types`)
 
 ```nim
 type

@@ -1,107 +1,69 @@
 <h1 align="center">
-  <img src="assets/logo.svg" width="96" height="96" alt=""><br>
+  <img src="assets/logo.svg" width="116" height="116" alt="Violin with four strings"><br>
   Simdfony
 </h1>
-<p align="center">Portable SIMD for Nimony. Scan text, filter bytes and compute on floating-point slices.</p>
+
+<p align="center">Portable SIMD for Nimony. Mix audio, rearrange pixels and scan text a block at a time.</p>
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="https://gabbhack.github.io/simdfony/">Interactive demo</a> ·
   <a href="docs/guide.md">Guide</a> ·
   <a href="examples/README.md">Examples</a> ·
-  <a href="docs/api.md">API reference</a> ·
-  <a href="docs/v2-report.md">Benchmarks and targets</a>
+  <a href="https://gabbhack.github.io/simdfony/">Interactive demo</a> ·
+  <a href="docs/api.md">API reference</a>
 </p>
 
-## Two messages in 16 bytes
+## Swap stereo channels
 
-[![A mask selects the eight letters in S2i02m6d1f2o2n8y to spell Simdfony](assets/lanes.svg)](https://gabbhack.github.io/simdfony/)
+A stereo buffer alternates left and right samples. Read four frames into
+two packs, then write the channels back in reverse order.
 
-Choose one bit per byte. `compress` collects the selected bytes in order
-and fills the remaining lanes with zeros.
+[![Each pair of samples changes from left, right to right, left](assets/stereo.svg)](examples/stereo.nim)
 
 ```nim
 import std/syncio
 import simdfony/packs
 
-const label = "S2i02m6d1f2o2n8y"
-var data: array[16, byte]
-for i in 0 ..< label.len:
-  data[i] = byte(label[i])
+let frames = [1'f32, 0, 0.5, -0.5, 0, -1, 0.25, -0.25]
+let (left, right) = F32x4.loadInterleaved(frames, 0)
 
-let input = U8x16.load(data, 0)
-let mask = U8x16.fromBitMask(0xAAA5'u64)
-let output = compress(input, mask)
-for i in 0 ..< mask.countTrue:
-  stdout.write(char(output[i]))
-echo ""
+var swapped: array[8, float32]
+swapped.storeInterleaved(0, right, left)
+echo swapped[0], ", ", swapped[1]
 ```
 
-This prints `Simdfony`. Change `0xAAA5` to `0x555A` and it prints `20261228`.
-[Try a different mask](https://gabbhack.github.io/simdfony/) and download
-the resulting Nimony program.
+The first frame goes from `1.0, 0.0` to `0.0, 1.0`.
+[Check all four frames](examples/stereo.nim) or [mix two tracks](examples/mix_tracks.nim).
 
 ## Install
 
-Use [Nimony (Nim 3)](https://github.com/nim-lang/nimony) and Pnak from the
-[same compiler revision](nimony.rev). Nim 2 cannot compile this library.
-Run these commands in an empty project directory.
+Use [Nimony](https://github.com/nim-lang/nimony) and Pnak from the
+[recommended revision](nimony.rev). In an empty directory, run
 
 ```sh
 echo 'requires "https://github.com/gabbhack/simdfony"' >> app.nimble
 pnak fetch
 ```
 
-Save the program above as `message.nim` and run `nimony c -r message.nim`.
-In an existing project, add the requirement to its own `.nimble` file.
+Save the example as `stereo.nim` and run `nimony c -r stereo.nim`.
+The [installation guide](docs/guide.md#install) covers building Nimony
+and adding Simdfony to an existing project.
 
-<details>
-<summary>Build the pinned compiler and run the examples on Linux x86-64</summary>
+## What do you want to do?
 
-Install Git, curl, tar, xz and a C toolchain first.
-
-```sh
-git clone https://github.com/gabbhack/simdfony.git
-cd simdfony
-tools/bootstrap.sh --profile PIN
-export PATH="$PWD/.tools/pin/nimony/bin:$PATH"
-nimony c --path:src -r examples/compress_mask.nim
-nimony n --path:src -r examples/compress_mask.nim
-```
-
-The first build downloads the compiler sources and build tools into
-`.tools/`. Use the export line again in a new shell from the repository root.
-
-</details>
-
-## Choose an operation
-
-| Task | Start with | Example |
+| Task | Start with | Try it |
 | --- | --- | --- |
-| Find a delimiter and resume at the next byte | `findByte`, `findAnyByte` | [Scan a row](examples/find_comma.nim) |
-| Remove bytes without allocating a second buffer | `removeByte`, `keepBytes` | [Strip carriage returns](examples/strip_cr.nim) |
-| Collect every matching position, including the last partial block | `activePacks`, `trueLanes` | [Locate line breaks](examples/line_breaks.nim) |
-| Ignore punctuation inside quoted text across chunk boundaries | `oddRunFollowers`, `prefixXor` | [Carry a mask across chunks](examples/text_masks.nim) |
-| Add a voice track at half gain | `axpy`, `tryAxpy` | [Mix two tracks](examples/mix_tracks.nim) |
-| Control rounding in a dot product | `dotFast`, `dotOrdered`, `dotWide` | [Compare sums](examples/dot_precision.nim) |
-| Store four float32 channels in eight bytes | `toHalfBitsInto`, `fromHalfBitsInto` | [Encode an RGBA pixel](examples/half_pixel.nim) |
+| Mix sound | `axpy`, `tryAxpyWithin` | [Add an echo](examples/echo_buffer.nim) |
+| Rearrange color channels | `swizzle` | [Convert RGBA to BGRA](examples/swap_rb.nim) |
+| Find a delimiter | `findByte`, `findAnyByte` | [Read a header](examples/header_value.nim) |
+| Filter a buffer in place | `removeByte`, `keepBlocks` | [Keep phone digits](examples/keep_digits.nim) |
+| Interpret a bit mask | `compress`, `expand` | [Read two messages](examples/compress_mask.nim) · [Build a drum pattern](examples/drum_pattern.nim) |
+| Control rounding | `dotOrdered`, `dotWide` | [Compare sums](examples/dot_precision.nim) |
+| Vectorize a loop | `simdLoop` | [Fade out a track](examples/fade_out.nim) |
 
-## How execution works
+Use `import simdfony` for operations on whole strings and slices. The library
+chooses a path based on the build, CPU and input length. Import
+`simdfony/packs` for individual lanes or add `simdfony/blocks` to handle
+a short final block automatically.
 
-`import simdfony` gives you byte operations, float32 kernels and execution
-policies. Slice operations select an implementation for the build, CPU and
-input length. A short scan can finish before the first vector load.
-Use `findByteWith(max128, row, 0, byte(','))` to cap the vector width or
-`findByteWith(reference, row, 0, byte(','))` for the scalar reference.
-
-For explicit lane operations, import `simdfony/packs` and `simdfony/blocks`.
-A `U8x16` always contains 16 bytes, regardless of the host register width.
-Binary16 operations live in `simdfony/half`. Custom vector types use
-`simdfony/fixed`. Only annotated loops need the `simdfony/loops` plugin.
-
-Use the C backend on Linux arm64. For x86-64, arm64 and RISC-V support,
-compiler limitations and migration notes, see the
-[verification report](docs/v2-report.md).
-
-[API contracts](docs/api.md) · [Safety](docs/safety.md) ·
-[Tests and benchmarks](docs/validation.md) · [Architecture (RU)](docs/architecture-v2.ru.md) ·
-[MIT license](LICENSE)
+[All examples](examples/README.md) · [Platforms and benchmarks](docs/performance.md) ·
+[Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)

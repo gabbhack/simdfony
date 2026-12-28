@@ -518,10 +518,10 @@ for profile in "${PROFILES[@]}"; do
   if (( ! V2_PROFILE_AVAILABLE )); then
     case "$profile" in
       PATCH-arm64)
-        record "$profile" "toolchain" "patched-binary" "SKIP" "unset; build c50870a1 + docs/nimony-arm64-vdup.patch and set NIMONY_PATCH_ARM64"
+        record "$profile" "toolchain" "patched-binary" "SKIP" "unset; build c50870a1 + tests/t0/nimony-arm64-vdup.patch and set NIMONY_PATCH_ARM64"
         ;;
       PATCH-amd64)
-        record "$profile" "toolchain" "patched-binary" "SKIP" "unset; build c50870a1 + docs/nimony-x64-cmp.patch and set NIMONY_PATCH_AMD64"
+        record "$profile" "toolchain" "patched-binary" "SKIP" "unset; build c50870a1 + tests/t0/nimony-x64-cmp.patch and set NIMONY_PATCH_AMD64"
         ;;
       NEXT)
         record "$profile" "toolchain" "next-binary" "UNEXPECTED-FAIL" "NEXT nimony ($V2_NEXT_SHA) not found; run tools/bootstrap.sh --profile NEXT or set NIMONY_NEXT"

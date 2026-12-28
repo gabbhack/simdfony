@@ -1,5 +1,5 @@
 ## Float32 slice kernels: `axpy`, `tryAxpy`, `tryAxpyWithin`,
-## `dotFast`, `dotOrdered`, and `dotWide` (§4.3, §5.1, §5.3).
+## `dotFast`, `dotOrdered`, and `dotWide`.
 import simdfony/execution
 import simdfony/private/[validation, float_impl]
 

@@ -1,4 +1,4 @@
-## T5 benchmark for `compress` and `half` (§4.2, §9.2 T5, §10.3).
+## Measure byte compaction and binary16 conversions.
 ## Compares:
 ## 1. `Pack.compress` vs portable scalar compaction loop across widths and mask densities.
 ## 2. `half` (`fromHalfBits`, `toHalfBits`, `addHalf`) across scalar, `Pack` (static-only,

@@ -1,4 +1,4 @@
-## §11.3 paired benchmark for T6b (native amd64 policy on NEXT c50870a1).
+## Compare native x86-64 loop policies on Nimony c50870a1.
 ## Compares:
 ##   id=0: plain ordinary `for` loop with f32 literal (control)
 ##   id=1: `simdLoop` with f32 literal: `x[i] = x[i] * k + 3.25'f32`

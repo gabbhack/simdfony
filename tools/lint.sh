@@ -3,9 +3,6 @@
 # By default check filenames and formatting, then run Lengi. Only --format writes sources.
 set -euo pipefail
 export LC_ALL=C
-ORIG_PWD=$PWD
-cd "$(dirname "$0")/.."
-source tools/env.sh
 
 case "${1:-}" in
   ''|--check-format|--format|--lengi) ;;
@@ -13,6 +10,10 @@ case "${1:-}" in
   *) echo "Unknown lint option: $1" >&2; exit 2 ;;
 esac
 (( $# <= 1 )) || { echo 'Expected at most one lint option.' >&2; exit 2; }
+
+ORIG_PWD=$PWD
+cd "$(dirname "$0")/.."
+source tools/env.sh
 if [[ ! -d .tools/lint ]]; then
   echo 'Run tools/bootstrap.sh --profile NEXT and tools/bootstrap_lint.sh first.' >&2
   exit 1

@@ -271,6 +271,19 @@ check_dot_loop_accum() {
   "$V2_CHECKCODEGEN" dot-accum "$asm_file" "$reg"
 }
 
+trace_max128() {
+  local exe=$1 ranges=$2 log=$3
+  "$QEMU_X86" -cpu max -d in_asm -dfilter "$ranges" -D "$log" "$exe" >/dev/null
+  # Ubuntu's QEMU can wrap raw instruction bytes across OBJD-T lines.
+  # Disassemble only the traced blocks and keep the IN: names for the V3 check.
+  if grep -q '^OBJD-T: ' "$log"; then
+    local bytes
+    bytes=$(sed -n 's/^OBJD-T: //p' "$log" | tr -d '\n' | sed 's/../\\x&/g')
+    printf '%b' "$bytes" >"$log.bin"
+    objdump -D -z -b binary -m i386:x86-64 --no-show-raw-insn "$log.bin" >>"$log"
+  fi
+}
+
 run_profile_codegen() {
   local profile=$1
   v2_load_profile "$profile"
@@ -685,7 +698,7 @@ SH
     LC_ALL=C objdump -h "$CG_EXE" >"$work/asm/c-base-max128-musl.hdrs"
     text_range="$("$V2_CHECKCODEGEN" text-range "$work/asm/c-base-max128-musl.hdrs")"
     qtrace="$work/asm/c-base-max128-qemu-max.log"
-    "$QEMU_X86" -cpu max -d in_asm -dfilter "$text_range" -D "$qtrace" "$CG_EXE" >/dev/null
+    trace_max128 "$CG_EXE" "$text_range" "$qtrace"
     if grep -Eq '\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b' "$qtrace"; then
       echo "FAIL [$V2_PROFILE]: baseline max128 executed forbidden ymm/zmm/cpuid/xgetbv under qemu-x86_64 -cpu max!" >&2
       grep -m5 -E '\b(ymm[0-9]+|zmm[0-9]+|cpuid|xgetbv)\b' "$qtrace" >&2
@@ -711,7 +724,7 @@ SH
     LC_ALL=C nm -S --defined-only "$CG_EXE" >"$work/asm/c-v3-max128-musl.nm"
     sf_ranges="$("$V2_CHECKCODEGEN" sf-ranges "$work/asm/c-v3-max128-musl.nm")"
     qtrace="$work/asm/c-v3-max128-qemu-max.log"
-    "$QEMU_X86" -cpu max -d in_asm -dfilter "$sf_ranges" -D "$qtrace" "$CG_EXE" >/dev/null
+    trace_max128 "$CG_EXE" "$sf_ranges" "$qtrace"
     # V3 permits compiler-generated YMM instructions, never an explicit wide kernel (§6.2).
     local forbidden='\b(zmm[0-9]+|cpuid|xgetbv)\b|^IN: sf_(probe_|read_xcr0|.*_(avx2|avx512))'
     if grep -Eq "$forbidden" "$qtrace"; then

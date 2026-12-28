@@ -224,7 +224,7 @@ mutate 7 filterStridePlus2 "$p/filterloops.nim" \
 
 # 8a. Replacing >= with > (byteGe) in portable scalar filter path (CPU-independent)
 mutate 8a filterGeToGtScalar "$p/filterloops.nim" \
-  's/else: system\.`<=`(k, v)/else: system.`<`(k, v)/' \
+  's/system\.`<=`(k, v)/system.`<`(k, v)/' \
   'Assertion Failure|mismatch' \
   run_nim n tests/t4a_filter.nim
 
@@ -255,7 +255,7 @@ mutate 11 reprobeInDispatch "$p/trusted/filter.nim" \
 
 # 12. Checking span overlap AFTER writing (valid calls unchanged; overlap mutates y before returning false!)
 mutate 12 overlapAfterWrite "src/simdfony/f32.nim" \
-  '/if not isOk(checkDisjointOrIdentical(y, x)):/c\  if not isOk(checkDisjointOrIdentical(y, x)):\n    if system.`==`(system.len(y), system.len(x)) and system.`<`(0, system.len(y)): axpyImpl(autoSelect, y, x, a)\n    return false' \
+  '/if not isOk(checkDisjointOrIdentical(y, x)):/a\    if system.`==`(system.len(y), system.len(x)) and system.`<`(0, system.len(y)): axpyImpl(autoSelect, y, x, a)' \
   'Assertion Failure.*(tryAxpy|untouched|overlap|zero write|modified)' \
   run_nim n tests/t4b_f32.nim
 

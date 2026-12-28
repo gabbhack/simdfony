@@ -18,7 +18,7 @@ func mulAdd325(x: var openArray[float32]) {.noinline.} =
   for i in 0 ..< x.len:
     x[i] = x[i] * 2'f32 + 3.25'f32
 
-func fillParam(x: var openArray[float32]; v: float32) {.noinline.} =
+func fillParam(x: var openArray[float32], v: float32) {.noinline.} =
   for i in 0 ..< x.len:
     x[i] = v
 
@@ -26,14 +26,22 @@ func fill64(x: var openArray[float64]) {.noinline.} =
   for i in 0 ..< x.len:
     x[i] = 3.25'f64
 
-proc check32(label: string; xs: openArray[float32]; wantBits: uint32): int =
+proc check32(label: string, xs: openArray[float32], wantBits: uint32): int =
   result = 0
   for i in 0 ..< xs.len:
     let gotBits = cast[uint32](xs[i])
     if gotBits != wantBits:
       if result == 0:
-        echo "arm32openarray mismatch case=", label, " lane=", i, " got=", xs[i],
-          " gotBits=", gotBits, " wantBits=", wantBits
+        echo "arm32openarray mismatch case=",
+          label,
+          " lane=",
+          i,
+          " got=",
+          xs[i],
+          " gotBits=",
+          gotBits,
+          " wantBits=",
+          wantBits
       result += 1
 
 proc main() =
@@ -48,7 +56,8 @@ proc main() =
   mismatches += check32("fill01", b, 0x3dcccccd'u32)
 
   var c = default(array[9, float32])
-  for i in 0 ..< c.len: c[i] = 2'f32
+  for i in 0 ..< c.len:
+    c[i] = 2'f32
   mulAdd325(c)
   mismatches += check32("mulAdd325", c, 0x40e80000'u32)
 

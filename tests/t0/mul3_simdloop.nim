@@ -11,7 +11,7 @@ when defined(simdfonyV2):
 else:
   import simdfony/multiversion
 
-func mul3Loop(d: var openArray[float32]; a, b, c: openArray[float32]) {.simdLoop.} =
+func mul3Loop(d: var openArray[float32], a, b, c: openArray[float32]) {.simdLoop.} =
   for i in 0 ..< d.len:
     d[i] = a[i] * b[i] + c[i]
 

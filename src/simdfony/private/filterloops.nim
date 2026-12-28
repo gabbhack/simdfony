@@ -4,16 +4,25 @@
 import simdfony/byte_types
 
 func acceptsByte*[op: static[ByteCmp]](v, k: byte): bool {.inline.} =
-  when op == byteEq: system.`==`(v, k)
-  elif op == byteNe: not system.`==`(v, k)
-  elif op == byteLt: system.`<`(v, k)
-  elif op == byteLe: system.`<=`(v, k)
-  elif op == byteGt: system.`<`(k, v)
-  else: system.`<=`(k, v)
+  when op == byteEq:
+    system.`==`(v, k)
+  elif op == byteNe:
+    not system.`==`(v, k)
+  elif op == byteLt:
+    system.`<`(v, k)
+  elif op == byteLe:
+    system.`<=`(v, k)
+  elif op == byteGt:
+    system.`<`(k, v)
+  else:
+    system.`<=`(k, v)
 
-func finishFilter*[op: static[ByteCmp]](xs: var openArray[byte]; key: byte;
-    startRead, startWrite: int): int {.inline,
-    requires: 0 <= startWrite and startWrite <= startRead and startRead <= xs.len.} =
+func finishFilter*[op: static[ByteCmp]](
+    xs: var openArray[byte], key: byte, startRead, startWrite: int
+): int {.
+    inline,
+    requires: 0 <= startWrite and startWrite <= startRead and startRead <= xs.len
+.} =
   result = startWrite
   var i = startRead
   let n = system.len(xs)

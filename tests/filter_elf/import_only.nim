@@ -2,5 +2,6 @@
 import std/[assertions, syncio]
 import simdfony/bytes
 
-if not isAscii("a", 0): failedAssertImpl("expected ASCII")
+if not isAscii("a", 0):
+  failedAssertImpl("expected ASCII")
 echo "import_only ok"

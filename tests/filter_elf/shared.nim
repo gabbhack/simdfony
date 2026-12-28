@@ -4,14 +4,18 @@ import simdfony/[execution, byte_types, bytes]
 import shared_mod_a, shared_mod_b
 
 proc refill(data: var array[130, byte]) =
-  for i in 0 ..< data.len: data[i] = byte(i)
+  for i in 0 ..< data.len:
+    data[i] = byte(i)
 
 var data = default(array[130, byte])
 let key = byte(paramCount())
 
-refill(data); let a = stripKeyA(data, key)
-refill(data); let b = stripZeroB(data)
-refill(data); let c = keepBytes[byteNe](data, key)
+refill(data)
+let a = stripKeyA(data, key)
+refill(data)
+let b = stripZeroB(data)
+refill(data)
+let c = keepBytes[byteNe](data, key)
 
 if a != 129 or b != 129 or c != 129:
   failedAssertImpl("unexpected shared lengths")

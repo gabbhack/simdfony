@@ -11,18 +11,22 @@
 ## - All private routines use `genSym()`, and all library ops use `bindSym`.
 
 type KernelTarget = enum
-  ktBaseline, ktMid, ktWide
+  ktBaseline
+  ktMid
+  ktWide
 
-proc freshIdent(spec: MapSpec; base: string): string =
+proc freshIdent(spec: MapSpec, base: string): string =
   result = base
   while spec.hasParamStyleInsensitive(result) or
       spec.indexName.namedStyleInsensitive(result) or
       spec.name.namedStyleInsensitive(result) or
-      (spec.hasWith and spec.withName.namedStyleInsensitive(result)):
+      (spec.hasWith and spec.withName.namedStyleInsensitive(result))
+  :
     result.add "X"
 
-proc buildForwardParams(spec: MapSpec; withExec: bool; execIdent: string;
-                        fwdNames: var seq[string]): NifBuilder =
+proc buildForwardParams(
+    spec: MapSpec, withExec: bool, execIdent: string, fwdNames: var seq[string]
+): NifBuilder =
   ## Builds parameter list for public wrappers, renaming any `_` scalar params
   ## to unique non-colliding identifiers so they can be forwarded to kernels.
   var ignoredBase = "simdfonyIgnored"
@@ -52,7 +56,7 @@ proc buildForwardParams(spec: MapSpec; withExec: bool; execIdent: string;
 
 # --- Exhaustive MapSpec expression emitters ---
 
-proc emitIndexedExpr(t: var NifBuilder; spec: MapSpec; nodeIdx: int; idxIdent: string) =
+proc emitIndexedExpr(t: var NifBuilder, spec: MapSpec, nodeIdx: int, idxIdent: string) =
   let node = spec.nodes[nodeIdx]
   case node.kind
   of mnRead:
@@ -89,14 +93,21 @@ proc emitIndexedExpr(t: var NifBuilder; spec: MapSpec; nodeIdx: int; idxIdent: s
       t.emitIndexedExpr spec, node.lhs, idxIdent
       t.emitIndexedExpr spec, node.rhs, idxIdent
 
-proc emitFixedExpr(t: var NifBuilder; spec: MapSpec; nodeIdx: int;
-                   packIdent, offIdent: string; padded: bool) =
+proc emitFixedExpr(
+    t: var NifBuilder,
+    spec: MapSpec,
+    nodeIdx: int,
+    packIdent, offIdent: string,
+    padded: bool,
+) =
   let node = spec.nodes[nodeIdx]
   case node.kind
   of mnRead:
     t.withTree CallX, node.info:
-      if padded: t.bindSym "partBlockLoad"
-      else: t.bindSym "fullBlockLoad"
+      if padded:
+        t.bindSym "partBlockLoad"
+      else:
+        t.bindSym "fullBlockLoad"
       t.addIdent packIdent
       t.addSubtree spec.params[node.paramId].name
       t.addIdent offIdent
@@ -135,8 +146,9 @@ proc emitFixedExpr(t: var NifBuilder; spec: MapSpec; nodeIdx: int;
       t.emitFixedExpr spec, node.lhs, packIdent, offIdent, padded
       t.emitFixedExpr spec, node.rhs, packIdent, offIdent, padded
 
-proc emitScalableExpr(t: var NifBuilder; spec: MapSpec; nodeIdx: int;
-                      activeIdent, offIdent: string) =
+proc emitScalableExpr(
+    t: var NifBuilder, spec: MapSpec, nodeIdx: int, activeIdent, offIdent: string
+) =
   let node = spec.nodes[nodeIdx]
   case node.kind
   of mnRead:
@@ -187,15 +199,22 @@ proc emitScalableExpr(t: var NifBuilder; spec: MapSpec; nodeIdx: int;
 
 # --- Private kernel routine emitters ---
 
-proc emitIndexedLoopStmt(t: var NifBuilder; spec: MapSpec; startIdent: string;
-                         fromZero: bool; idxIdent: string) =
+proc emitIndexedLoopStmt(
+    t: var NifBuilder,
+    spec: MapSpec,
+    startIdent: string,
+    fromZero: bool,
+    idxIdent: string,
+) =
   let info = spec.bodyInfo
   let dstName = spec.params[0].name
   t.withTree ForS, info:
     t.withTree CallX, info:
       t.bindSym "laneIndices"
-      if fromZero: t.addIntLit 0
-      else: t.addIdent startIdent
+      if fromZero:
+        t.addIntLit 0
+      else:
+        t.addIdent startIdent
       t.withTree CallX, info:
         t.bindSym "len"
         t.addSubtree dstName
@@ -210,7 +229,7 @@ proc emitIndexedLoopStmt(t: var NifBuilder; spec: MapSpec; startIdent: string;
         t.addIdent idxIdent
         t.emitIndexedExpr spec, spec.root, idxIdent
 
-proc emitIndexedKernel(t: var NifBuilder; spec: MapSpec; sym: SymId) =
+proc emitIndexedKernel(t: var NifBuilder, spec: MapSpec, sym: SymId) =
   let info = spec.info
   let idxIdent = freshIdent(spec, "simdfonyIdx")
   t.withTree spec.routineKind, info:
@@ -218,37 +237,56 @@ proc emitIndexedKernel(t: var NifBuilder; spec: MapSpec; sym: SymId) =
     t.addEmptyNode3()
     t.addSubtree spec.paramsCursor
     t.addEmptyNode()
-    t.withTree PragmasU, info: t.addIdent "noinline"
+    t.withTree PragmasU, info:
+      t.addIdent "noinline"
     t.addEmptyNode()
     t.withTree StmtsS, spec.bodyInfo:
       t.emitIndexedLoopStmt spec, "", true, idxIdent
 
-proc bindFitsConst(t: var NifBuilder; fitsPin, validNextAmd64: bool) =
+proc bindFitsConst(t: var NifBuilder, fitsPin, validNextAmd64: bool) =
   if fitsPin:
-    if validNextAmd64: t.bindSym "fitsTT"
-    else: t.bindSym "fitsTF"
+    if validNextAmd64:
+      t.bindSym "fitsTT"
+    else:
+      t.bindSym "fitsTF"
   else:
-    if validNextAmd64: t.bindSym "fitsFT"
-    else: t.bindSym "fitsFF"
+    if validNextAmd64:
+      t.bindSym "fitsFT"
+    else:
+      t.bindSym "fitsFF"
 
-proc bindUseIndexedOnlyConst(t: var NifBuilder; fitsPin, validNextAmd64: bool) =
+proc bindUseIndexedOnlyConst(t: var NifBuilder, fitsPin, validNextAmd64: bool) =
   if fitsPin:
-    if validNextAmd64: t.bindSym "useIndexedOnlyTT"
-    else: t.bindSym "useIndexedOnlyTF"
+    if validNextAmd64:
+      t.bindSym "useIndexedOnlyTT"
+    else:
+      t.bindSym "useIndexedOnlyTF"
   else:
-    if validNextAmd64: t.bindSym "useIndexedOnlyFT"
-    else: t.bindSym "useIndexedOnlyFF"
+    if validNextAmd64:
+      t.bindSym "useIndexedOnlyFT"
+    else:
+      t.bindSym "useIndexedOnlyFF"
 
-proc bindUseNativePack1Const(t: var NifBuilder; fitsPin, validNextAmd64: bool) =
+proc bindUseNativePack1Const(t: var NifBuilder, fitsPin, validNextAmd64: bool) =
   if fitsPin:
-    if validNextAmd64: t.bindSym "useNativePack1TT"
-    else: t.bindSym "useNativePack1TF"
+    if validNextAmd64:
+      t.bindSym "useNativePack1TT"
+    else:
+      t.bindSym "useNativePack1TF"
   else:
-    if validNextAmd64: t.bindSym "useNativePack1FT"
-    else: t.bindSym "useNativePack1FF"
+    if validNextAmd64:
+      t.bindSym "useNativePack1FT"
+    else:
+      t.bindSym "useNativePack1FF"
 
-proc emitFixedKernel(t: var NifBuilder; spec: MapSpec; sym: SymId;
-                     width: int; target: KernelTarget; validNextAmd64: bool) =
+proc emitFixedKernel(
+    t: var NifBuilder,
+    spec: MapSpec,
+    sym: SymId,
+    width: int,
+    target: KernelTarget,
+    validNextAmd64: bool,
+) =
   let info = spec.info
   let binfo = spec.bodyInfo
   let dstName = spec.params[0].name
@@ -259,20 +297,24 @@ proc emitFixedKernel(t: var NifBuilder; spec: MapSpec; sym: SymId;
   let idxIdent = freshIdent(spec, "simdfonyIdx")
 
   case target
-  of ktBaseline: discard
+  of ktBaseline:
+    discard
   of ktMid, ktWide:
     t.withTree CallS, info:
       t.bindSym "specializeTarget"
       t.addSymUse sym, info
-      if target == ktMid: t.bindSym "midTarget"
-      else: t.bindSym "wideTarget"
+      if target == ktMid:
+        t.bindSym "midTarget"
+      else:
+        t.bindSym "wideTarget"
 
   t.withTree spec.routineKind, info:
     t.addSymDef sym, info
     t.addEmptyNode3()
     t.addSubtree spec.paramsCursor
     t.addEmptyNode()
-    t.withTree PragmasU, info: t.addIdent "noinline"
+    t.withTree PragmasU, info:
+      t.addIdent "noinline"
     t.addEmptyNode()
     t.withTree StmtsS, binfo:
       # type simdfonyPack = Pack[width, float32]
@@ -317,8 +359,10 @@ proc emitFixedKernel(t: var NifBuilder; spec: MapSpec; sym: SymId;
       if width > 1:
         t.withTree WhenS, binfo:
           t.withTree ElifU, binfo:
-            if validNextAmd64: t.bindSym "usePaddedTailNormal"
-            else: t.bindSym "usePaddedTailNextGuard"
+            if validNextAmd64:
+              t.bindSym "usePaddedTailNormal"
+            else:
+              t.bindSym "usePaddedTailNextGuard"
             t.withTree StmtsS, binfo:
               t.withTree IfS, binfo:
                 t.withTree ElifU, binfo:
@@ -342,7 +386,7 @@ proc emitFixedKernel(t: var NifBuilder; spec: MapSpec; sym: SymId;
             t.withTree StmtsS, binfo:
               t.emitIndexedLoopStmt spec, offIdent, false, idxIdent
 
-proc emitScalableKernel(t: var NifBuilder; spec: MapSpec; sym: SymId) =
+proc emitScalableKernel(t: var NifBuilder, spec: MapSpec, sym: SymId) =
   let info = spec.info
   let binfo = spec.bodyInfo
   let dstName = spec.params[0].name
@@ -358,7 +402,8 @@ proc emitScalableKernel(t: var NifBuilder; spec: MapSpec; sym: SymId) =
     t.addEmptyNode3()
     t.addSubtree spec.paramsCursor
     t.addEmptyNode()
-    t.withTree PragmasU, info: t.addIdent "noinline"
+    t.withTree PragmasU, info:
+      t.addIdent "noinline"
     t.addEmptyNode()
     t.withTree StmtsS, binfo:
       t.withTree VarS, binfo:
@@ -398,8 +443,9 @@ proc emitScalableKernel(t: var NifBuilder; spec: MapSpec; sym: SymId) =
 type KernelSyms = object
   one, base, mid, wide, scalable: SymId
 
-proc emitValidationAndEmptyReturn(t: var NifBuilder; spec: MapSpec;
-                                  fwdNames: seq[string]) =
+proc emitValidationAndEmptyReturn(
+    t: var NifBuilder, spec: MapSpec, fwdNames: seq[string]
+) =
   ## Enforces §5.1 validation order strictly BEFORE dispatch or first write:
   ## 1. All prInput lengths checked in parameter order (`length-mismatch`).
   ## 2. All prInput overlaps with dst checked in parameter order (`span-overlap`).
@@ -427,16 +473,24 @@ proc emitValidationAndEmptyReturn(t: var NifBuilder; spec: MapSpec;
         t.withTree RetS, info:
           t.addEmptyNode()
 
-proc emitKernelCall(t: var NifBuilder; spec: MapSpec; sym: SymId;
-                    fwdNames: seq[string]) =
+proc emitKernelCall(
+    t: var NifBuilder, spec: MapSpec, sym: SymId, fwdNames: seq[string]
+) =
   t.withTree CallS, spec.info:
     t.addSymUse sym, spec.info
     for name in fwdNames:
       t.addIdent name
 
-proc emitDispatchBody(t: var NifBuilder; spec: MapSpec; syms: KernelSyms;
-                      fwdNames: seq[string]; fitsPin, validNextAmd64: bool;
-                      singleBody: bool; useExecIdent: bool; execIdent: string) =
+proc emitDispatchBody(
+    t: var NifBuilder,
+    spec: MapSpec,
+    syms: KernelSyms,
+    fwdNames: seq[string],
+    fitsPin, validNextAmd64: bool,
+    singleBody: bool,
+    useExecIdent: bool,
+    execIdent: string,
+) =
   let info = spec.info
   t.emitValidationAndEmptyReturn spec, fwdNames
   if singleBody:
@@ -444,8 +498,10 @@ proc emitDispatchBody(t: var NifBuilder; spec: MapSpec; syms: KernelSyms;
   else:
     t.withTree CallS, info:
       t.bindSym "dispatchMap"
-      if useExecIdent: t.addIdent execIdent
-      else: t.bindSym "autoSelect"
+      if useExecIdent:
+        t.addIdent execIdent
+      else:
+        t.bindSym "autoSelect"
       t.addIdent fwdNames[0]
       t.bindFitsConst fitsPin, validNextAmd64
       t.emitKernelCall spec, syms.one, fwdNames
@@ -454,8 +510,13 @@ proc emitDispatchBody(t: var NifBuilder; spec: MapSpec; syms: KernelSyms;
       t.emitKernelCall spec, syms.wide, fwdNames
       t.emitKernelCall spec, syms.scalable, fwdNames
 
-proc emitPublicEntries(t: var NifBuilder; spec: MapSpec; syms: KernelSyms;
-                       fitsPin, validNextAmd64: bool; singleBody: bool) =
+proc emitPublicEntries(
+    t: var NifBuilder,
+    spec: MapSpec,
+    syms: KernelSyms,
+    fitsPin, validNextAmd64: bool,
+    singleBody: bool,
+) =
   let info = spec.info
   if spec.hasWith:
     # 1. Explicit-policy entry: func blendWith*(exec: Execution; ...)
@@ -470,8 +531,8 @@ proc emitPublicEntries(t: var NifBuilder; spec: MapSpec; syms: KernelSyms;
       t.addEmptyNode()
       t.addEmptyNode2()
       t.withTree StmtsS, info:
-        t.emitDispatchBody spec, syms, withFwd, fitsPin, validNextAmd64,
-                           singleBody, true, execIdent
+        t.emitDispatchBody spec,
+          syms, withFwd, fitsPin, validNextAmd64, singleBody, true, execIdent
 
     # 2. Exact original signature entry: func blend*(...) -> blendWith(autoSelect, ...)
     var plainFwd: seq[string] = @[]
@@ -501,11 +562,12 @@ proc emitPublicEntries(t: var NifBuilder; spec: MapSpec; syms: KernelSyms;
       t.addEmptyNode()
       t.addEmptyNode2()
       t.withTree StmtsS, info:
-        t.emitDispatchBody spec, syms, plainFwd, fitsPin, validNextAmd64,
-                           singleBody, false, ""
+        t.emitDispatchBody spec,
+          syms, plainFwd, fitsPin, validNextAmd64, singleBody, false, ""
 
-proc emitOneKernelChoice(t: var NifBuilder; spec: MapSpec; sym: SymId;
-                         fitsPin, validNextAmd64: bool) =
+proc emitOneKernelChoice(
+    t: var NifBuilder, spec: MapSpec, sym: SymId, fitsPin, validNextAmd64: bool
+) =
   let info = spec.info
   t.withTree WhenS, info:
     t.withTree ElifU, info:
@@ -516,13 +578,14 @@ proc emitOneKernelChoice(t: var NifBuilder; spec: MapSpec; sym: SymId;
       t.withTree StmtsS, info:
         t.emitIndexedKernel spec, sym
 
-proc emitStyleChecks(t: var NifBuilder; spec: MapSpec) =
+proc emitStyleChecks(t: var NifBuilder, spec: MapSpec) =
   ## Enforces client-module ignoreStyle rules at sem time without relying on
   ## host flags or any spoofable global name: declares a freshly genSym'd local
   ## object tag type inside a local block and probes whether
   ## `simdfony_style_probe` has that exact private tag type via `compiles(...)`.
   ## No user-defined global const/var/proc/type can ever possess `<tagSym>`.
-  if spec.styleChecks.len == 0: return
+  if spec.styleChecks.len == 0:
+    return
   let info = spec.info
   let tagSym = genSym()
   t.withTree BlockS, info:
@@ -579,14 +642,10 @@ proc emitStyleChecks(t: var NifBuilder; spec: MapSpec) =
                   t.bindSym "failStyleCheck"
                   t.addStrLit "simdLoop: " & sc.msg
 
-proc emitLoopModule*(spec: MapSpec; fitsPin, validNextAmd64: bool): NifBuilder =
+proc emitLoopModule*(spec: MapSpec, fitsPin, validNextAmd64: bool): NifBuilder =
   let info = spec.info
   let syms = KernelSyms(
-    one: genSym(),
-    base: genSym(),
-    mid: genSym(),
-    wide: genSym(),
-    scalable: genSym()
+    one: genSym(), base: genSym(), mid: genSym(), wide: genSym(), scalable: genSym()
   )
   var f32Name = createTree()
   f32Name.addIdent "float32"
@@ -598,9 +657,12 @@ proc emitLoopModule*(spec: MapSpec; fitsPin, validNextAmd64: bool): NifBuilder =
     # 1. Check client-side native policy compatibility for -d:simdfonyLoopArray
     if not (fitsPin and validNextAmd64):
       result.withTree CallS, info:
-        if fitsPin: result.bindSym "checkLoopPlanTF"
-        elif validNextAmd64: result.bindSym "checkLoopPlanFT"
-        else: result.bindSym "checkLoopPlanFF"
+        if fitsPin:
+          result.bindSym "checkLoopPlanTF"
+        elif validNextAmd64:
+          result.bindSym "checkLoopPlanFT"
+        else:
+          result.bindSym "checkLoopPlanFF"
     # 2. Verify client did not shadow float32 or openArray[float32]
     result.withTree CallS, info:
       result.bindSym "requireFloat32"
@@ -619,7 +681,8 @@ proc emitLoopModule*(spec: MapSpec; fitsPin, validNextAmd64: bool): NifBuilder =
             result.bindSym "compiles"
             result.addSymUse scopeMarker, info
         result.withTree StmtsS, info:
-          var err = errorTree("simdLoop: routine must be declared at module scope", spec.name)
+          var err =
+            errorTree("simdLoop: routine must be declared at module scope", spec.name)
           result.addSubtree err.snapshot()
       # Single indexed body when indexed is the sole valid/useful path on this target.
       result.withTree ElifU, info:

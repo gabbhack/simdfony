@@ -22,22 +22,29 @@ import simdfony/private/bytes_impl
 when sizeof(char) != 1:
   {.error: "Simdfony requires 1-byte char".}
 
-func byteInKeys[K: static[int]](u: byte; keys: array[K, byte]): bool {.inline.} =
+func byteInKeys[K: static[int]](u: byte, keys: array[K, byte]): bool {.inline.} =
   var hit = system.`==`(u, keys[0])
-  when K >= 2: hit = hit or system.`==`(u, keys[1])
-  when K >= 3: hit = hit or system.`==`(u, keys[2])
-  when K >= 4: hit = hit or system.`==`(u, keys[3])
-  when K >= 5: hit = hit or system.`==`(u, keys[4])
-  when K >= 6: hit = hit or system.`==`(u, keys[5])
-  when K >= 7: hit = hit or system.`==`(u, keys[6])
-  when K >= 8: hit = hit or system.`==`(u, keys[7])
+  when K >= 2:
+    hit = hit or system.`==`(u, keys[1])
+  when K >= 3:
+    hit = hit or system.`==`(u, keys[2])
+  when K >= 4:
+    hit = hit or system.`==`(u, keys[3])
+  when K >= 5:
+    hit = hit or system.`==`(u, keys[4])
+  when K >= 6:
+    hit = hit or system.`==`(u, keys[5])
+  when K >= 7:
+    hit = hit or system.`==`(u, keys[6])
+  when K >= 8:
+    hit = hit or system.`==`(u, keys[7])
   hit
 
 # --- Portable indexed reference loops (zero CPU probe) ---
 
-func scanUntilPlain*[T: byte | char](x: openArray[T]; first: int;
-                                     a, b, below: byte;
-                                     initSeen: bool = false): ByteRun =
+func scanUntilPlain*[T: byte | char](
+    x: openArray[T], first: int, a, b, below: byte, initSeen: bool = false
+): ByteRun =
   let n = system.len(x)
   var i = first
   var highBits: byte = if initSeen: 0x80'u8 else: 0'u8
@@ -49,40 +56,46 @@ func scanUntilPlain*[T: byte | char](x: openArray[T]; first: int;
     inc i
   (stop: n, nonAscii: not system.`==`(highBits and 0x80'u8, 0'u8))
 
-func findAnyPlain*[K: static[int]; T: byte | char](x: openArray[T]; first: int;
-                                                   keys: array[K, byte]): int =
+func findAnyPlain*[K: static[int], T: byte | char](
+    x: openArray[T], first: int, keys: array[K, byte]
+): int =
   let n = system.len(x)
   var i = first
   while system.`<`(i, n):
-    if byteInKeys(toU8(x[i]), keys): return i
+    if byteInKeys(toU8(x[i]), keys):
+      return i
     inc i
   -1
 
-func skipInPlain*[K: static[int]; T: byte | char](x: openArray[T]; first: int;
-                                                  keys: array[K, byte]): int =
+func skipInPlain*[K: static[int], T: byte | char](
+    x: openArray[T], first: int, keys: array[K, byte]
+): int =
   let n = system.len(x)
   var i = first
   while system.`<`(i, n):
-    if not byteInKeys(toU8(x[i]), keys): return i
+    if not byteInKeys(toU8(x[i]), keys):
+      return i
     inc i
   n
 
-func skipRangePlain*[T: byte | char](x: openArray[T]; first: int;
-                                     lo, hi: byte): int =
+func skipRangePlain*[T: byte | char](x: openArray[T], first: int, lo, hi: byte): int =
   let n = system.len(x)
   var i = first
   while system.`<`(i, n):
     let u = toU8(x[i])
-    if system.`<`(u, lo) or system.`<`(hi, u): return i
+    if system.`<`(u, lo) or system.`<`(hi, u):
+      return i
     inc i
   n
 
 # --- Path dispatchers ---
 
-func scanUntilDispatch[T: byte | char](path: ScanPath; x: openArray[T]; start: int;
-                                       a, b, below: byte; initSeen: bool): ByteRun {.inline.} =
+func scanUntilDispatch[T: byte | char](
+    path: ScanPath, x: openArray[T], start: int, a, b, below: byte, initSeen: bool
+): ByteRun {.inline.} =
   case path
-  of scanPlain: scanUntilPlain(x, start, a, b, below, initSeen)
+  of scanPlain:
+    scanUntilPlain(x, start, a, b, below, initSeen)
   of scanWord8:
     when hasNativeWords:
       swarScanUntil(x, start, a, b, below, initSeen)
@@ -116,11 +129,12 @@ func scanUntilDispatch[T: byte | char](path: ScanPath; x: openArray[T]; start: i
     else:
       scanUntilPlain(x, start, a, b, below, initSeen)
 
-func findAnyDispatch[K: static[int]; T: byte | char](path: ScanPath; x: openArray[T];
-                                                     start: int;
-                                                     keys: array[K, byte]): int {.inline.} =
+func findAnyDispatch[K: static[int], T: byte | char](
+    path: ScanPath, x: openArray[T], start: int, keys: array[K, byte]
+): int {.inline.} =
   case path
-  of scanPlain: findAnyPlain(x, start, keys)
+  of scanPlain:
+    findAnyPlain(x, start, keys)
   of scanWord8:
     when hasNativeWords:
       swarFindAny(x, start, keys)
@@ -154,11 +168,12 @@ func findAnyDispatch[K: static[int]; T: byte | char](path: ScanPath; x: openArra
     else:
       findAnyPlain(x, start, keys)
 
-func skipInDispatch[K: static[int]; T: byte | char](path: ScanPath; x: openArray[T];
-                                                    start: int;
-                                                    keys: array[K, byte]): int {.inline.} =
+func skipInDispatch[K: static[int], T: byte | char](
+    path: ScanPath, x: openArray[T], start: int, keys: array[K, byte]
+): int {.inline.} =
   case path
-  of scanPlain: skipInPlain(x, start, keys)
+  of scanPlain:
+    skipInPlain(x, start, keys)
   of scanWord8:
     when hasNativeWords:
       swarSkipIn(x, start, keys)
@@ -192,10 +207,12 @@ func skipInDispatch[K: static[int]; T: byte | char](path: ScanPath; x: openArray
     else:
       skipInPlain(x, start, keys)
 
-func skipRangeDispatch[T: byte | char](path: ScanPath; x: openArray[T];
-                                       start: int; lo, hi: byte): int {.inline.} =
+func skipRangeDispatch[T: byte | char](
+    path: ScanPath, x: openArray[T], start: int, lo, hi: byte
+): int {.inline.} =
   case path
-  of scanPlain: skipRangePlain(x, start, lo, hi)
+  of scanPlain:
+    skipRangePlain(x, start, lo, hi)
   of scanWord8:
     when hasNativeWords:
       swarSkipRange(x, start, lo, hi)
@@ -231,23 +248,27 @@ func skipRangeDispatch[T: byte | char](path: ScanPath; x: openArray[T];
 
 # --- Out-of-line slow dispatchers (isolates SIMD/SWAR/probe stack frames) ---
 
-func scanUntilSlow[T: byte | char](exec: Execution; x: openArray[T]; i: int;
-                                   a, b, below: byte; seen: bool): ByteRun {.noinline.} =
+func scanUntilSlow[T: byte | char](
+    exec: Execution, x: openArray[T], i: int, a, b, below: byte, seen: bool
+): ByteRun {.noinline.} =
   let path = selectScanPath(exec, system.len(x) - i, scanOpUntil)
   scanUntilDispatch(path, x, i, a, b, below, seen)
 
-func findAnySlow[K: static[int]; T: byte | char](exec: Execution; x: openArray[T];
-                                                 i: int; keys: array[K, byte]): int {.noinline.} =
+func findAnySlow[K: static[int], T: byte | char](
+    exec: Execution, x: openArray[T], i: int, keys: array[K, byte]
+): int {.noinline.} =
   let path = selectScanPath(exec, system.len(x) - i, scanOpFind)
   findAnyDispatch(path, x, i, keys)
 
-func skipInSlow[K: static[int]; T: byte | char](exec: Execution; x: openArray[T];
-                                                i: int; keys: array[K, byte]): int {.noinline.} =
+func skipInSlow[K: static[int], T: byte | char](
+    exec: Execution, x: openArray[T], i: int, keys: array[K, byte]
+): int {.noinline.} =
   let path = selectScanPath(exec, system.len(x) - i, scanOpSkip)
   skipInDispatch(path, x, i, keys)
 
-func skipRangeSlow[T: byte | char](exec: Execution; x: openArray[T];
-                                   i: int; lo, hi: byte): int {.noinline.} =
+func skipRangeSlow[T: byte | char](
+    exec: Execution, x: openArray[T], i: int, lo, hi: byte
+): int {.noinline.} =
   let path = selectScanPath(exec, system.len(x) - i, scanOpSkip)
   skipRangeDispatch(path, x, i, lo, hi)
 
@@ -261,7 +282,11 @@ template runScanUntilPrefix(x, first, a, b, below, onSlow: untyped): untyped =
     var i = first
     var highBits = 0'u8
     let rem0 = n - i
-    let stopAt = if system.`<`(rem0, scanPrefixBytes): n else: i + scanPrefixBytes
+    let stopAt =
+      if system.`<`(rem0, scanPrefixBytes):
+        n
+      else:
+        i + scanPrefixBytes
     var stopped = false
     while system.`<`(i, stopAt):
       let u = toU8(x[i])
@@ -292,7 +317,11 @@ template runFindAnyPrefix(x, first, keys, onSlow: untyped): untyped =
     let n = system.len(x)
     var i = first
     let rem0 = n - i
-    let stopAt = if system.`<`(rem0, scanPrefixBytes): n else: i + scanPrefixBytes
+    let stopAt =
+      if system.`<`(rem0, scanPrefixBytes):
+        n
+      else:
+        i + scanPrefixBytes
     var hit = -1
     while system.`<`(i, stopAt):
       if byteInKeys(toU8(x[i]), keys):
@@ -322,7 +351,11 @@ template runSkipInPrefix(x, first, keys, onSlow: untyped): untyped =
     let n = system.len(x)
     var i = first
     let rem0 = n - i
-    let stopAt = if system.`<`(rem0, scanPrefixBytes): n else: i + scanPrefixBytes
+    let stopAt =
+      if system.`<`(rem0, scanPrefixBytes):
+        n
+      else:
+        i + scanPrefixBytes
     var stopped = false
     while system.`<`(i, stopAt):
       if not byteInKeys(toU8(x[i]), keys):
@@ -350,7 +383,11 @@ template runSkipRangePrefix(x, first, lo, hi, onSlow: untyped): untyped =
     let n = system.len(x)
     var i = first
     let rem0 = n - i
-    let stopAt = if system.`<`(rem0, scanPrefixBytes): n else: i + scanPrefixBytes
+    let stopAt =
+      if system.`<`(rem0, scanPrefixBytes):
+        n
+      else:
+        i + scanPrefixBytes
     var stopped = false
     while system.`<`(i, stopAt):
       let u = toU8(x[i])
@@ -376,121 +413,173 @@ template runSkipRange(exec, x, first, lo, hi, onRef, onSlow: untyped): untyped =
 
 # --- Production entry points called by simdfony/bytes ---
 
-func scanUntil2OrBelowAutoImpl*[T: byte | char](x: openArray[T]; first: int;
-                                                a, b, below: byte): ByteRun {.inline.} =
-  template onSlow(i: int; seen: bool): ByteRun = scanUntilSlow(autoSelect, x, i, a, b, below, seen)
+func scanUntil2OrBelowAutoImpl*[T: byte | char](
+    x: openArray[T], first: int, a, b, below: byte
+): ByteRun {.inline.} =
+  template onSlow(i: int, seen: bool): ByteRun =
+    scanUntilSlow(autoSelect, x, i, a, b, below, seen)
+
   runScanUntilPrefix(x, first, a, b, below, onSlow)
 
-func scanUntil2OrBelowImpl*[T: byte | char](exec: Execution; x: openArray[T];
-                                            first: int;
-                                            a, b, below: byte): ByteRun {.inline.} =
-  template onRef(rem: int) = discard
-  template onSlow(i: int; seen: bool): ByteRun = scanUntilSlow(exec, x, i, a, b, below, seen)
+func scanUntil2OrBelowImpl*[T: byte | char](
+    exec: Execution, x: openArray[T], first: int, a, b, below: byte
+): ByteRun {.inline.} =
+  template onRef(rem: int) =
+    discard
+
+  template onSlow(i: int, seen: bool): ByteRun =
+    scanUntilSlow(exec, x, i, a, b, below, seen)
+
   runScanUntil(exec, x, first, a, b, below, onRef, onSlow)
 
-func findAnyByteAutoImpl*[K: static[int]; T: byte | char](x: openArray[T]; first: int;
-                                                          keys: array[K, byte]): int {.inline.} =
+func findAnyByteAutoImpl*[K: static[int], T: byte | char](
+    x: openArray[T], first: int, keys: array[K, byte]
+): int {.inline.} =
   when K == 1:
     findByteAutoImpl(x, first, keys[0])
   else:
-    template onSlow(i: int): int = findAnySlow(autoSelect, x, i, keys)
+    template onSlow(i: int): int =
+      findAnySlow(autoSelect, x, i, keys)
+
     runFindAnyPrefix(x, first, keys, onSlow)
 
-func findAnyByteImpl*[K: static[int]; T: byte | char](exec: Execution; x: openArray[T];
-                                                      first: int;
-                                                      keys: array[K, byte]): int {.inline.} =
+func findAnyByteImpl*[K: static[int], T: byte | char](
+    exec: Execution, x: openArray[T], first: int, keys: array[K, byte]
+): int {.inline.} =
   when K == 1:
     # Reuse single-key search directly without re-dispatching (§7.3)
     findByteImpl(exec, x, first, keys[0])
   else:
-    template onRef(rem: int) = discard
-    template onSlow(i: int): int = findAnySlow(exec, x, i, keys)
+    template onRef(rem: int) =
+      discard
+
+    template onSlow(i: int): int =
+      findAnySlow(exec, x, i, keys)
+
     runFindAny(exec, x, first, keys, onRef, onSlow)
 
-func skipWhileInAutoImpl*[K: static[int]; T: byte | char](x: openArray[T]; first: int;
-                                                          keys: array[K, byte]): int {.inline.} =
-  template onSlow(i: int): int = skipInSlow(autoSelect, x, i, keys)
+func skipWhileInAutoImpl*[K: static[int], T: byte | char](
+    x: openArray[T], first: int, keys: array[K, byte]
+): int {.inline.} =
+  template onSlow(i: int): int =
+    skipInSlow(autoSelect, x, i, keys)
+
   runSkipInPrefix(x, first, keys, onSlow)
 
-func skipWhileInImpl*[K: static[int]; T: byte | char](exec: Execution; x: openArray[T];
-                                                      first: int;
-                                                      keys: array[K, byte]): int {.inline.} =
-  template onRef(rem: int) = discard
-  template onSlow(i: int): int = skipInSlow(exec, x, i, keys)
+func skipWhileInImpl*[K: static[int], T: byte | char](
+    exec: Execution, x: openArray[T], first: int, keys: array[K, byte]
+): int {.inline.} =
+  template onRef(rem: int) =
+    discard
+
+  template onSlow(i: int): int =
+    skipInSlow(exec, x, i, keys)
+
   runSkipIn(exec, x, first, keys, onRef, onSlow)
 
-func skipWhileInRangeAutoImpl*[T: byte | char](x: openArray[T]; first: int;
-                                               lo, hi: byte): int {.inline.} =
-  template onSlow(i: int): int = skipRangeSlow(autoSelect, x, i, lo, hi)
+func skipWhileInRangeAutoImpl*[T: byte | char](
+    x: openArray[T], first: int, lo, hi: byte
+): int {.inline.} =
+  template onSlow(i: int): int =
+    skipRangeSlow(autoSelect, x, i, lo, hi)
+
   runSkipRangePrefix(x, first, lo, hi, onSlow)
 
-func skipWhileInRangeImpl*[T: byte | char](exec: Execution; x: openArray[T];
-                                           first: int; lo, hi: byte): int {.inline.} =
-  template onRef(rem: int) = discard
-  template onSlow(i: int): int = skipRangeSlow(exec, x, i, lo, hi)
+func skipWhileInRangeImpl*[T: byte | char](
+    exec: Execution, x: openArray[T], first: int, lo, hi: byte
+): int {.inline.} =
+  template onRef(rem: int) =
+    discard
+
+  template onSlow(i: int): int =
+    skipRangeSlow(exec, x, i, lo, hi)
+
   runSkipRange(exec, x, first, lo, hi, onRef, onSlow)
 
 # --- Isolated trace/measurement adapters (-d:simdfonyTracePlan, §6.1) ---
 # Expand the exact same `run*` bodies as production so trace tests cannot diverge.
 
 when flagTracePlan:
-  proc scanUntilSlowTraced[T: byte | char](t: var PlanTrace; exec: Execution;
-                                           x: openArray[T]; i: int;
-                                           a, b, below: byte;
-                                           seen: bool): ByteRun {.noinline.} =
+  proc scanUntilSlowTraced[T: byte | char](
+      t: var PlanTrace,
+      exec: Execution,
+      x: openArray[T],
+      i: int,
+      a, b, below: byte,
+      seen: bool,
+  ): ByteRun {.noinline.} =
     let path = selectScanPathTraced(t, exec, system.len(x) - i, scanOpUntil)
     scanUntilDispatch(path, x, i, a, b, below, seen)
 
-  proc findAnySlowTraced[K: static[int]; T: byte | char](t: var PlanTrace; exec: Execution;
-                                                         x: openArray[T]; i: int;
-                                                         keys: array[K, byte]): int {.noinline.} =
+  proc findAnySlowTraced[K: static[int], T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], i: int, keys: array[K, byte]
+  ): int {.noinline.} =
     let path = selectScanPathTraced(t, exec, system.len(x) - i, scanOpFind)
     findAnyDispatch(path, x, i, keys)
 
-  proc skipInSlowTraced[K: static[int]; T: byte | char](t: var PlanTrace; exec: Execution;
-                                                        x: openArray[T]; i: int;
-                                                        keys: array[K, byte]): int {.noinline.} =
+  proc skipInSlowTraced[K: static[int], T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], i: int, keys: array[K, byte]
+  ): int {.noinline.} =
     let path = selectScanPathTraced(t, exec, system.len(x) - i, scanOpSkip)
     skipInDispatch(path, x, i, keys)
 
-  proc skipRangeSlowTraced[T: byte | char](t: var PlanTrace; exec: Execution;
-                                           x: openArray[T]; i: int;
-                                           lo, hi: byte): int {.noinline.} =
+  proc skipRangeSlowTraced[T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], i: int, lo, hi: byte
+  ): int {.noinline.} =
     let path = selectScanPathTraced(t, exec, system.len(x) - i, scanOpSkip)
     skipRangeDispatch(path, x, i, lo, hi)
 
-  proc traceScanUntil2OrBelow*[T: byte | char](t: var PlanTrace; exec: Execution;
-                                               x: openArray[T]; first: int;
-                                               a, b, below: byte): ByteRun =
+  proc traceScanUntil2OrBelow*[T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], first: int, a, b, below: byte
+  ): ByteRun =
     template onRef(rem: int) =
       discard traceScan(t, currentBuild, cpuNone, exec, rem, scanOpUntil)
-    template onSlow(i: int; seen: bool): ByteRun =
+
+    template onSlow(i: int, seen: bool): ByteRun =
       scanUntilSlowTraced(t, exec, x, i, a, b, below, seen)
+
     runScanUntil(exec, x, first, a, b, below, onRef, onSlow)
 
-  proc traceFindAnyByte*[K: static[int]; T: byte | char](t: var PlanTrace; exec: Execution;
-                                                         x: openArray[T]; first: int;
-                                                         keys: array[K, byte]): int =
+  proc traceFindAnyByte*[K: static[int], T: byte | char](
+      t: var PlanTrace,
+      exec: Execution,
+      x: openArray[T],
+      first: int,
+      keys: array[K, byte],
+  ): int =
     when K == 1:
       traceFindByte(t, exec, x, first, keys[0])
     else:
       template onRef(rem: int) =
         discard traceScan(t, currentBuild, cpuNone, exec, rem, scanOpFind)
-      template onSlow(i: int): int = findAnySlowTraced(t, exec, x, i, keys)
+
+      template onSlow(i: int): int =
+        findAnySlowTraced(t, exec, x, i, keys)
+
       runFindAny(exec, x, first, keys, onRef, onSlow)
 
-  proc traceSkipWhileIn*[K: static[int]; T: byte | char](t: var PlanTrace; exec: Execution;
-                                                         x: openArray[T]; first: int;
-                                                         keys: array[K, byte]): int =
+  proc traceSkipWhileIn*[K: static[int], T: byte | char](
+      t: var PlanTrace,
+      exec: Execution,
+      x: openArray[T],
+      first: int,
+      keys: array[K, byte],
+  ): int =
     template onRef(rem: int) =
       discard traceScan(t, currentBuild, cpuNone, exec, rem, scanOpSkip)
-    template onSlow(i: int): int = skipInSlowTraced(t, exec, x, i, keys)
+
+    template onSlow(i: int): int =
+      skipInSlowTraced(t, exec, x, i, keys)
+
     runSkipIn(exec, x, first, keys, onRef, onSlow)
 
-  proc traceSkipWhileInRange*[T: byte | char](t: var PlanTrace; exec: Execution;
-                                              x: openArray[T]; first: int;
-                                              lo, hi: byte): int =
+  proc traceSkipWhileInRange*[T: byte | char](
+      t: var PlanTrace, exec: Execution, x: openArray[T], first: int, lo, hi: byte
+  ): int =
     template onRef(rem: int) =
       discard traceScan(t, currentBuild, cpuNone, exec, rem, scanOpSkip)
-    template onSlow(i: int): int = skipRangeSlowTraced(t, exec, x, i, lo, hi)
+
+    template onSlow(i: int): int =
+      skipRangeSlowTraced(t, exec, x, i, lo, hi)
+
     runSkipRange(exec, x, first, lo, hi, onRef, onSlow)

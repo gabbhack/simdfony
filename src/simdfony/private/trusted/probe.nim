@@ -4,14 +4,18 @@
 import simdfony/private/facts
 
 when currentBackend == backendC:
-  func rawProbeFeatures(): uint32
-    {.importc: "sf_probe_features", header: "${path}/probe.h".}
-  func probeBitMaskC*(idx: uint32): uint32
-    {.importc: "sf_probe_bit_value", header: "${path}/probe.h".}
-  func decodeX86RawC*(c1, b7, c7, d7: uint32; xcr0: uint64): uint32
-    {.importc: "sf_decode_x86_features", header: "${path}/probe.h".}
-  func decodeArm64RawC*(hasNeon: cint; hwcap: uint64; allowSve: cint): uint32
-    {.importc: "sf_decode_arm64_features", header: "${path}/probe.h".}
+  func rawProbeFeatures(): uint32 {.
+    importc: "sf_probe_features", header: "${path}/probe.h"
+  .}
+  func probeBitMaskC*(
+    idx: uint32
+  ): uint32 {.importc: "sf_probe_bit_value", header: "${path}/probe.h".}
+  func decodeX86RawC*(
+    c1, b7, c7, d7: uint32, xcr0: uint64
+  ): uint32 {.importc: "sf_decode_x86_features", header: "${path}/probe.h".}
+  func decodeArm64RawC*(
+    hasNeon: cint, hwcap: uint64, allowSve: cint
+  ): uint32 {.importc: "sf_decode_arm64_features", header: "${path}/probe.h".}
 
 func decodeFeatureBits*(bits: uint32): CpuFacts {.inline.} =
   ## Projects raw C bit flags into `CpuFacts` using constant bit tests so
@@ -20,6 +24,7 @@ func decodeFeatureBits*(bits: uint32): CpuFacts {.inline.} =
   template inclIf(f: Feature) =
     if (bits and (1'u32 shl ord(f))) != 0'u32:
       result.incl f
+
   inclIf(featSse2)
   inclIf(featSsse3)
   inclIf(featPopcnt)

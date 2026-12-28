@@ -22,7 +22,9 @@ func dotWideImpl*(x, y: openArray[float32]): float64 =
   for i in laneIndices(0, system.len(x)):
     result = result + float64(x[i]) * float64(y[i])
 
-func axpyPlain*(y: var openArray[float32]; x: openArray[float32]; a: float32) {.inline.} =
+func axpyPlain*(
+    y: var openArray[float32], x: openArray[float32], a: float32
+) {.inline.} =
   for i in laneIndices(0, system.len(y)):
     y[i] = y[i] + a * x[i]
 
@@ -31,7 +33,9 @@ func dotPlain*(x, y: openArray[float32]): float32 {.inline.} =
   for i in laneIndices(0, system.len(x)):
     result = result + x[i] * y[i]
 
-func axpyImpl*(exec: Execution; y: var openArray[float32]; x: openArray[float32]; a: float32) {.inline.} =
+func axpyImpl*(
+    exec: Execution, y: var openArray[float32], x: openArray[float32], a: float32
+) {.inline.} =
   let n = system.len(x)
   if system.`==`(n, 0):
     return
@@ -40,8 +44,10 @@ func axpyImpl*(exec: Execution; y: var openArray[float32]; x: openArray[float32]
     axpyPlain(y, x, a)
   else:
     let cpu =
-      if needsF32Probe(currentBuild, exec, n, f32OpAxpy): probeCpu()
-      else: cpuNone
+      if needsF32Probe(currentBuild, exec, n, f32OpAxpy):
+        probeCpu()
+      else:
+        cpuNone
     case chooseF32(currentBuild, cpu, exec, n, f32OpAxpy)
     of f32Plain:
       axpyPlain(y, x, a)
@@ -78,7 +84,7 @@ func axpyImpl*(exec: Execution; y: var openArray[float32]; x: openArray[float32]
       else:
         axpyPlain(y, x, a)
 
-func dotFastImpl*(exec: Execution; x, y: openArray[float32]): float32 {.inline.} =
+func dotFastImpl*(exec: Execution, x, y: openArray[float32]): float32 {.inline.} =
   let n = system.len(x)
   if system.`==`(n, 0):
     return 0.0'f32
@@ -87,8 +93,10 @@ func dotFastImpl*(exec: Execution; x, y: openArray[float32]): float32 {.inline.}
     dotPlain(x, y)
   else:
     let cpu =
-      if needsF32Probe(currentBuild, exec, n, f32OpDotFast): probeCpu()
-      else: cpuNone
+      if needsF32Probe(currentBuild, exec, n, f32OpDotFast):
+        probeCpu()
+      else:
+        cpuNone
     case chooseF32(currentBuild, cpu, exec, n, f32OpDotFast)
     of f32Plain:
       dotPlain(x, y)

@@ -4,4 +4,9 @@
 type
   ByteRun* = tuple[stop: int, nonAscii: bool]
   ByteCmp* = enum
-    byteEq, byteNe, byteLt, byteLe, byteGt, byteGe
+    byteEq
+    byteNe
+    byteLt
+    byteLe
+    byteGt
+    byteGe

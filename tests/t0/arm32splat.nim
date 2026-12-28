@@ -19,7 +19,8 @@ proc main() =
   for i in 0 ..< a.len:
     let gotBits = cast[uint32](a[i])
     if gotBits != wantBits:
-      echo "arm32splat mismatch lane=", i, " got=", a[i], " gotBits=", gotBits, " wantBits=", wantBits
+      echo "arm32splat mismatch lane=",
+        i, " got=", a[i], " gotBits=", gotBits, " wantBits=", wantBits
       mismatches += 1
   if mismatches != 0:
     failedAssertImpl("T0 arm32splat: F32x4.splat(3.25'f32) produced wrong lanes")

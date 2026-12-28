@@ -2,23 +2,28 @@
 ## Imported by both the client runtime and the compiler plugin (never imports `plugins`).
 import simdfony/private/facts
 
-type
-  LoopPlanOverride* = enum
-    lpAuto      ## Automatic plan selection via plan.chooseMap
-    lpScalar    ## -d:simdfonyLoopScalar: single scalar/indexed body, no CPU probe
-    lpArray     ## -d:simdfonyLoopArray: single indexed body (checked against native policy)
-    lpFixed     ## -d:simdfonyLoopFixed: fixed-width Pack[4/8/16] blocks
-    lpScalable  ## -d:simdfonyLoopScalable: scalable SVE/RVV loop (requires -d:simdfonyScalable)
+type LoopPlanOverride* = enum
+  lpAuto ## Automatic plan selection via plan.chooseMap
+  lpScalar ## -d:simdfonyLoopScalar: single scalar/indexed body, no CPU probe
+  lpArray ## -d:simdfonyLoopArray: single indexed body (checked against native policy)
+  lpFixed ## -d:simdfonyLoopFixed: fixed-width Pack[4/8/16] blocks
+  lpScalable
+    ## -d:simdfonyLoopScalable: scalable SVE/RVV loop (requires -d:simdfonyScalable)
 
 const
   pinNativeBudget* = 5
 
   requestedPlan*: LoopPlanOverride =
-    when flagLoopScalar: lpScalar
-    elif flagLoopArray: lpArray
-    elif flagLoopFixed: lpFixed
-    elif flagLoopScalable: lpScalable
-    else: lpAuto
+    when flagLoopScalar:
+      lpScalar
+    elif flagLoopArray:
+      lpArray
+    elif flagLoopFixed:
+      lpFixed
+    elif flagLoopScalable:
+      lpScalable
+    else:
+      lpAuto
 
   ## V2 default (§8.2): scalar tail for fixed blocks; padded tail is an opt-in control.
   usePaddedTail* = flagPaddedTail
@@ -35,17 +40,23 @@ const
   ## profile (`-d:simdfonyVerifiedNextProfile`, never under `-d:simdfonyProfilePin`).
   ## Strictly scoped to amd64 native backend: never changes PIN default builds,
   ## never applies to C backend, and never applies to arm64.
-  verifiedNextAmd64 = defined(simdfonyVerifiedNextProfile) and
-    (not defined(simdfonyProfilePin)) and
+  verifiedNextAmd64 =
+    defined(simdfonyVerifiedNextProfile) and (not defined(simdfonyProfilePin)) and
     (currentArch == archAmd64) and (currentBackend == backendNative)
   useNextAmd64Policy* = verifiedNextAmd64 and defined(simdfonyNextAmd64Policy)
 
 when not defined(nimonyPlugin):
   when defined(simdfonyProfilePin) and
-       (defined(simdfonyNextAmd64Policy) or defined(simdfonyVerifiedNextProfile)):
-    {.error: "simdLoop: simdfonyNextAmd64Policy / simdfonyVerifiedNextProfile cannot be enabled under the PIN compiler profile".}
+      (defined(simdfonyNextAmd64Policy) or defined(simdfonyVerifiedNextProfile)):
+    {.
+      error:
+        "simdLoop: simdfonyNextAmd64Policy / simdfonyVerifiedNextProfile cannot be enabled under the PIN compiler profile"
+    .}
   elif defined(simdfonyNextAmd64Policy) and not defined(simdfonyVerifiedNextProfile):
-    {.error: "simdLoop: simdfonyNextAmd64Policy requires a verified NEXT compiler profile (-d:simdfonyVerifiedNextProfile)".}
+    {.
+      error:
+        "simdLoop: simdfonyNextAmd64Policy requires a verified NEXT compiler profile (-d:simdfonyVerifiedNextProfile)"
+    .}
 
 const
 
@@ -59,33 +70,38 @@ const
   useIndexedOnlyTT* =
     isArrayPlan or (flagNativeBackend and (requestedPlan == lpAuto)) or flagScalar
   useIndexedOnlyFF* =
-    (isArrayPlan and (not flagNativeBackend)) or (flagScalar and (not flagNativeBackend))
-  useIndexedOnlyFT* =
-    when useNextAmd64Policy: useIndexedOnlyTT
-    else: useIndexedOnlyFF
-  useIndexedOnlyTF* =
-    when useNextAmd64Policy: useIndexedOnlyFF
-    else: useIndexedOnlyTT
+    (isArrayPlan and (not flagNativeBackend)) or (
+      flagScalar and (not flagNativeBackend)
+    )
+  useIndexedOnlyFT* = when useNextAmd64Policy: useIndexedOnlyTT else: useIndexedOnlyFF
+  useIndexedOnlyTF* = when useNextAmd64Policy: useIndexedOnlyFF else: useIndexedOnlyTT
 
   useNativePack1TT* = flagNativeBackend and (isScalarPlan or isFixedPlan)
   useNativePack1FF* = flagNativeBackend
-  useNativePack1FT* = flagNativeBackend and (isScalarPlan or isFixedPlan or (not useNextAmd64Policy))
-  useNativePack1TF* = flagNativeBackend and (isScalarPlan or isFixedPlan or useNextAmd64Policy)
+  useNativePack1FT* =
+    flagNativeBackend and (isScalarPlan or isFixedPlan or (not useNextAmd64Policy))
+  useNativePack1TF* =
+    flagNativeBackend and (isScalarPlan or isFixedPlan or useNextAmd64Policy)
 
   ## Only verified NEXT amd64 needs the §3.3 workaround for 3+ read slices.
   ## T6b always protects them. For the forced fixed plan without T6b,
   ## honor an explicit scalar tail for control runs.
   usePaddedTailNormal* = usePaddedTail
   usePaddedTailNextGuard* =
-    usePaddedTail or
-    useNextAmd64Policy or
+    usePaddedTail or useNextAmd64Policy or
     (verifiedNextAmd64 and isFixedPlan and (not flagScalarTail))
 
-  wideLoops* = hasMultiX86 and (requestedPlan != lpScalar) and (requestedPlan != lpArray)
-  scalableLoops* = flagScalable and (requestedPlan == lpAuto or requestedPlan == lpScalable)
+  wideLoops* =
+    hasMultiX86 and (requestedPlan != lpScalar) and (requestedPlan != lpArray)
+  scalableLoops* =
+    flagScalable and (requestedPlan == lpAuto or requestedPlan == lpScalable)
   # Match chooseMap: portable C has only the indexed path unless RVV is enabled.
-  useSingleLaneOnly* = isScalarPlan or flagScalar or
-    not (hasMultiX86 or hasCNeon or scalableLoops or (flagNativeBackend and currentArch == archAmd64))
+  useSingleLaneOnly* =
+    isScalarPlan or flagScalar or
+    not (
+      hasMultiX86 or hasCNeon or scalableLoops or
+      (flagNativeBackend and currentArch == archAmd64)
+    )
 
 template checkLoopPlanFF*() {.untyped.} =
   when flagNativeBackend and isArrayPlan:

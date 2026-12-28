@@ -7,8 +7,9 @@ when not defined(riscv64):
   import support/child_checks
 import simdfony/[packs, half]
 
-proc must(cond: bool; msg: string) =
-  if not cond: failedAssertImpl(msg)
+proc must(cond: bool, msg: string) =
+  if not cond:
+    failedAssertImpl(msg)
 
 func asBits(x: float32): uint32 =
   U32x4.reinterpret(F32x4.splat(x))[0]
@@ -24,7 +25,8 @@ proc testExhaustive() =
     for j in 0 ..< 16:
       var h = input[j]
       must(asBits(full[j]) == asBits(fromHalfBits(h)), "pack vs scalar fromHalfBits")
-      if (h and 0x7fff'u16) > 0x7c00'u16: h = h or 0x200'u16
+      if (h and 0x7fff'u16) > 0x7c00'u16:
+        h = h or 0x200'u16
       must(back[j] == h, "pack roundtrip")
       must(toHalfBits(full[j]) == h, "scalar roundtrip")
 
@@ -33,15 +35,27 @@ proc testRounding() =
     let h = uint16(i)
     let next = h + 1'u16
     let lo = fromHalfBits(h)
-    let hi = if next == 0x7c00'u16: 65536'f32 else: fromHalfBits(next)
+    let hi =
+      if next == 0x7c00'u16:
+        65536'f32
+      else:
+        fromHalfBits(next)
     must(hi > lo, "monotonic")
     let middle = (lo + hi) * 0.5'f32
     let below = asFloat(asBits(middle) - 1'u32)
     let above = asFloat(asBits(middle) + 1'u32)
     let tie = if (i and 1) == 0: h else: next
     let input = [below, middle, above, lo, -below, -middle, -above, -lo]
-    let expected = [h, tie, next, h, h or 0x8000'u16, tie or 0x8000'u16,
-                    next or 0x8000'u16, h or 0x8000'u16]
+    let expected = [
+      h,
+      tie,
+      next,
+      h,
+      h or 0x8000'u16,
+      tie or 0x8000'u16,
+      next or 0x8000'u16,
+      h or 0x8000'u16,
+    ]
     let v = toHalfBits(load(F32x8, input, 0))
     for j in 0 ..< 8:
       must(v[j] == expected[j], "pack rounding")
@@ -63,24 +77,37 @@ proc testSpecial() =
   let words = [0x7f800001'u32, 0xffbfffff'u32, 0x7f7fffff'u32, 1'u32, 0x80000001'u32]
   let input = reinterpret(Pack[5, float32], load(Pack[5, uint32], words, 0))
   let v = toHalfBits(input)
-  must(v[0] == 0x7e00'u16 and v[1] == 0xffff'u16 and v[2] == 0x7c00'u16, "NaN/inf encode")
+  must(
+    v[0] == 0x7e00'u16 and v[1] == 0xffff'u16 and v[2] == 0x7c00'u16, "NaN/inf encode"
+  )
   must(v[3] == 0'u16 and v[4] == 0x8000'u16, "underflow signed zero")
   let decoded = fromHalfBits(v)
-  for i in 0 ..< 5: must(asBits(decoded[i]) == asBits(fromHalfBits(v[i])), "decoded 5")
+  for i in 0 ..< 5:
+    must(asBits(decoded[i]) == asBits(fromHalfBits(v[i])), "decoded 5")
   must(fromHalfBits(toHalfBits(splat(Pack[1, float32], 2'f32)))[0] == 2'f32, "width 1")
 
 func sameHalf(a, b: uint16): bool =
   a == b or ((a and 0x7e00'u16) == 0x7e00'u16 and (b and 0x7e00'u16) == 0x7e00'u16)
 
 proc testArithmetic() =
-  let special = [0'u16, 0x8000'u16, 1'u16, 0x3ff'u16, 0x400'u16, 0x3c00'u16,
-                 0xbc00'u16, 0x7bff'u16, 0x7c00'u16, 0xfc00'u16, 0xfe01'u16]
+  let special = [
+    0'u16, 0x8000'u16, 1'u16, 0x3ff'u16, 0x400'u16, 0x3c00'u16, 0xbc00'u16, 0x7bff'u16,
+    0x7c00'u16, 0xfc00'u16, 0xfe01'u16,
+  ]
   type TestPack = Pack[11, uint16]
   let rhs = load(TestPack, special, 0)
   for i in 0 ..< 65536:
     let x = uint16(i)
     let a = splat(TestPack, x)
-    let b = rhs + splat(TestPack, if (i and 1) == 0: 0'u16 else: uint16(i))
+    let b =
+      rhs +
+      splat(
+        TestPack,
+        if (i and 1) == 0:
+          0'u16
+        else:
+          uint16(i),
+      )
     let plus = addHalf(a, b)
     let minus = subHalf(a, b)
     let product = mulHalf(a, b)
@@ -146,13 +173,16 @@ proc testSlices() =
   toHalfBitsInto(uPtr[].toOpenArray(0, -1), fPtr[].toOpenArray(0, -1))
 
   # Order 1: float32 dst in bytes 0..15 (4 elems), uint16 src in bytes 16..23 (4 elems)
-  uPtr[][8] = 0x3c00'u16  # 1.0
-  uPtr[][9] = 0x4000'u16  # 2.0
+  uPtr[][8] = 0x3c00'u16 # 1.0
+  uPtr[][9] = 0x4000'u16 # 2.0
   uPtr[][10] = 0x4200'u16 # 3.0
   uPtr[][11] = 0x4400'u16 # 4.0
   fromHalfBitsInto(fPtr[].toOpenArray(0, 3), uPtr[].toOpenArray(8, 11))
-  must(fPtr[][0] == 1'f32 and fPtr[][1] == 2'f32 and fPtr[][2] == 3'f32 and fPtr[][3] == 4'f32,
-       "adjacent fromHalfBitsInto f32-before-u16")
+  must(
+    fPtr[][0] == 1'f32 and fPtr[][1] == 2'f32 and fPtr[][2] == 3'f32 and
+      fPtr[][3] == 4'f32,
+    "adjacent fromHalfBitsInto f32-before-u16",
+  )
 
   # Order 2: uint16 dst in bytes 0..7 (4 elems), float32 src in bytes 8..23 (4 elems)
   fPtr[][2] = 1'f32
@@ -160,16 +190,19 @@ proc testSlices() =
   fPtr[][4] = 3'f32
   fPtr[][5] = 4'f32
   toHalfBitsInto(uPtr[].toOpenArray(0, 3), fPtr[].toOpenArray(2, 5))
-  must(uPtr[][0] == 0x3c00'u16 and uPtr[][1] == 0x4000'u16 and
-       uPtr[][2] == 0x4200'u16 and uPtr[][3] == 0x4400'u16,
-       "adjacent toHalfBitsInto u16-before-f32")
+  must(
+    uPtr[][0] == 0x3c00'u16 and uPtr[][1] == 0x4000'u16 and uPtr[][2] == 0x4200'u16 and
+      uPtr[][3] == 0x4400'u16,
+    "adjacent toHalfBitsInto u16-before-f32",
+  )
 
-proc runChild(mode: string; dyn: int) =
+proc runChild(mode: string, dyn: int) =
   var raw = default(array[16, uint32]) # 64 bytes, 4-byte aligned
   let fPtr = cast[ptr array[16, float32]](addr raw[0])
   let uPtr = cast[ptr array[32, uint16]](addr raw[0])
   var hArr = default(array[16, uint16])
-  for i in 0 ..< 16: hArr[i] = uint16(0x3c00 + i)
+  for i in 0 ..< 16:
+    hArr[i] = uint16(0x3c00 + i)
 
   case mode
   of "ok":
@@ -215,39 +248,56 @@ proc runChild(mode: string; dyn: int) =
     toHalfBitsInto(uPtr[].toOpenArray(0, 3 + dyn), fPtr[].toOpenArray(0, 2 + dyn))
     echo "REACHED"
   of "add-overlap-a":
-    addHalfInto(hArr.toOpenArray(1, 8 + dyn), hArr.toOpenArray(0, 7 + dyn), hArr.toOpenArray(8, 15 + dyn))
+    addHalfInto(
+      hArr.toOpenArray(1, 8 + dyn),
+      hArr.toOpenArray(0, 7 + dyn),
+      hArr.toOpenArray(8, 15 + dyn),
+    )
     echo "REACHED"
   of "add-overlap-b":
-    addHalfInto(hArr.toOpenArray(1, 8 + dyn), hArr.toOpenArray(8, 15 + dyn), hArr.toOpenArray(0, 7 + dyn))
+    addHalfInto(
+      hArr.toOpenArray(1, 8 + dyn),
+      hArr.toOpenArray(8, 15 + dyn),
+      hArr.toOpenArray(0, 7 + dyn),
+    )
     echo "REACHED"
   of "add-len-before-overlap":
-    addHalfInto(hArr.toOpenArray(1, 8 + dyn), hArr.toOpenArray(0, 6 + dyn), hArr.toOpenArray(8, 15 + dyn))
+    addHalfInto(
+      hArr.toOpenArray(1, 8 + dyn),
+      hArr.toOpenArray(0, 6 + dyn),
+      hArr.toOpenArray(8, 15 + dyn),
+    )
     echo "REACHED"
   else:
     failedAssertImpl("unknown child mode: " & mode)
 
 proc main() =
   when not defined(riscv64):
-    if runChildIfRequested(runChild): return
+    if runChildIfRequested(runChild):
+      return
   testExhaustive()
   testRounding()
   testSpecial()
   testArithmetic()
   testSlices()
   when not defined(riscv64):
-    checkChildFailures([
-      ("from-same-start", "Simdfony: span-overlap"),
-      ("to-same-start", "Simdfony: span-overlap"),
-      ("from-dst-before-src", "Simdfony: span-overlap"),
-      ("from-src-before-dst", "Simdfony: span-overlap"),
-      ("to-dst-before-src", "Simdfony: span-overlap"),
-      ("to-src-before-dst", "Simdfony: span-overlap"),
-      ("from-len-before-overlap", "Simdfony: length-mismatch"),
-      ("to-len-before-overlap", "Simdfony: length-mismatch"),
-      ("add-overlap-a", "Simdfony: span-overlap"),
-      ("add-overlap-b", "Simdfony: span-overlap"),
-      ("add-len-before-overlap", "Simdfony: length-mismatch")
-    ], "OK:1.0,2.0,3.0")
-  echo "t5_half ok (conversions=", hasHalfConversions(), " arithmetic=", hasHalfArithmetic(), ")"
+    checkChildFailures(
+      [
+        ("from-same-start", "Simdfony: span-overlap"),
+        ("to-same-start", "Simdfony: span-overlap"),
+        ("from-dst-before-src", "Simdfony: span-overlap"),
+        ("from-src-before-dst", "Simdfony: span-overlap"),
+        ("to-dst-before-src", "Simdfony: span-overlap"),
+        ("to-src-before-dst", "Simdfony: span-overlap"),
+        ("from-len-before-overlap", "Simdfony: length-mismatch"),
+        ("to-len-before-overlap", "Simdfony: length-mismatch"),
+        ("add-overlap-a", "Simdfony: span-overlap"),
+        ("add-overlap-b", "Simdfony: span-overlap"),
+        ("add-len-before-overlap", "Simdfony: length-mismatch"),
+      ],
+      "OK:1.0,2.0,3.0",
+    )
+  echo "t5_half ok (conversions=",
+    hasHalfConversions(), " arithmetic=", hasHalfArithmetic(), ")"
 
 main()

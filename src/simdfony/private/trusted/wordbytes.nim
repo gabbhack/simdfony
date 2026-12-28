@@ -10,8 +10,9 @@ when nativeWords:
     highBits = 0x8080808080808080'u64
     lowSeven = 0x7f7f7f7f7f7f7f7f'u64
 
-  func word(x: openArray[byte]; i: int): uint64
-      {.inline, requires: i >= 0 and i <= x.len - 8.} =
+  func word(
+      x: openArray[byte], i: int
+  ): uint64 {.inline, requires: i >= 0 and i <= x.len - 8.} =
     cast[ptr uint64](addr x[i])[]
 
   func matches(x, y: uint64): uint64 {.inline.} =
@@ -25,8 +26,9 @@ when nativeWords:
   func packSigns(x: uint64): uint64 {.inline.} =
     (x * 0x0002040810204081'u64) shr 56
 
-  func compareWords*(a, b: openArray[byte]; ge: bool): uint64
-      {.inline, requires: a.len == b.len and a.len <= 64.} =
+  func compareWords*(
+      a, b: openArray[byte], ge: bool
+  ): uint64 {.inline, requires: a.len == b.len and a.len <= 64.} =
     var i = 0
     result = 0'u64
     while i <= a.len - 8:
@@ -34,10 +36,19 @@ when nativeWords:
       {.assert: i + 8 <= a.len.}
       let x = word(a, i)
       let y = word(b, i)
-      let mask = if ge: atLeast(x, y) else: matches(x, y)
+      let mask =
+        if ge:
+          atLeast(x, y)
+        else:
+          matches(x, y)
       result = result or (packSigns(mask) shl i)
       i += 8
     while i < a.len:
-      let hit = if ge: a[i] >= b[i] else: a[i] == b[i]
-      if hit: result = result or (1'u64 shl i)
+      let hit =
+        if ge:
+          a[i] >= b[i]
+        else:
+          a[i] == b[i]
+      if hit:
+        result = result or (1'u64 shl i)
       inc i

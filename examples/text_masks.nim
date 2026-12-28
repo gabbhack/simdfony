@@ -7,8 +7,12 @@ type MaskScanState = object
   oddBackslashes: bool
   insideString: bool
 
-proc collectStructural(chunk: openArray[char]; baseOffset: int;
-    state: var MaskScanState; positions: var seq[int]) =
+proc collectStructural(
+    chunk: openArray[char],
+    baseOffset: int,
+    state: var MaskScanState,
+    positions: var seq[int],
+) =
   const
     quoteByte = 0x22'u8
     slashByte = 0x5C'u8
@@ -41,7 +45,9 @@ proc main() =
   var streamed: seq[int] = @[]
   const split = 7
   collectStructural(sample.toOpenArray(0, split - 1), 0, streamedState, streamed)
-  collectStructural(sample.toOpenArray(split, sample.len - 1), split, streamedState, streamed)
+  collectStructural(
+    sample.toOpenArray(split, sample.len - 1), split, streamedState, streamed
+  )
   assert streamed == whole
   echo "v2_text_masks ok: ", whole.len, " structural bytes"
 

@@ -1,199 +1,107 @@
-# Simdfony
+<h1 align="center">
+  <img src="assets/logo.svg" width="96" height="96" alt=""><br>
+  Simdfony
+</h1>
+<p align="center">Portable SIMD for Nimony. Scan text, filter bytes and compute on floating-point slices.</p>
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="https://gabbhack.github.io/simdfony/">Interactive demo</a> ·
+  <a href="docs/guide.md">Guide</a> ·
+  <a href="examples/README.md">Examples</a> ·
+  <a href="docs/api.md">API reference</a> ·
+  <a href="docs/v2-report.md">Benchmarks and targets</a>
+</p>
 
-Portable, type-checked SIMD for **Nimony** (Nim 3). Slice-first byte and
-`float32` operations, fixed logical packs with holeless-prefix active masks,
-binary16 storage/arithmetic, and an opt-in `simdLoop` plugin — with zero heap
-allocations on the hot path and explicit, enforceable memory and numerical
-contracts.
+## Two messages in 16 bytes
 
-This library targets **Nimony** (not Nim 2). See
-[docs/v2-report.md](docs/v2-report.md) for the full verification report,
-migration table, and benchmark measurements, and
-[docs/architecture-v2.ru.md](docs/architecture-v2.ru.md) for the architecture
-specification.
+[![A mask selects the eight letters in S2i02m6d1f2o2n8y to spell Simdfony](assets/lanes.svg)](https://gabbhack.github.io/simdfony/)
 
-## Quick Start
-
-Install Nimony at the pinned commit in `nimony.rev` (see
-[Nimony build instructions](https://github.com/nim-lang/nimony)). Pass
-`--path:src` to `nimony`.
-
-```nim
-import simdfony
-
-let input = "  123,abc\"tail"
-let start = skipWhileIn(input, 0, [0x20'u8, 0x09, 0x0A, 0x0D])   # 2
-let stop = skipWhileInRange(input, start, 0x30'u8, 0x39'u8)       # 5
-let comma = findAnyByte(input, stop, [0x2C'u8, 0x5D])             # 5
-let run = scanUntil2OrBelow(input, 6, 0x22'u8, 0x5C'u8, 0x20'u8)  # (stop: 9, nonAscii: false)
-
-let line = [65'u8, 66, 13, 10]
-let cr = findByte(line, 0, 13'u8)                  # 2 (autoSelect)
-let same = findByteWith(max128, line, 0, 13'u8)    # 2 (capped at 128-bit)
-
-var data = [1'u8, 255, 0, 128]
-let kept = keepBytes[byteGe](data, 128'u8)         # 2, prefix [255, 128]
-
-var y = [1'f32, 2, 3]
-axpy(y, y, 2'f32)                                  # exact aliasing allowed
-let score = dotOrdered(y, y)                       # 126'f32
-```
-
-Run the self-contained text-scanning example (covering both cursor scans and
-block-mask classification):
-
-```sh
-mkdir -p build
-nimony c --path:src -d:release -o:./build/text_scan examples/text_scan.nim
-./build/text_scan
-nimony n --path:src -d:release -o:./build/text_scan-n examples/text_scan.nim
-./build/text_scan-n
-```
-
-Plain `import simdfony` never builds or invokes a compiler plugin.
-
-## Module Layout
-
-Direct imports of the byte types now use `import simdfony/byte_types`.
-`import simdfony` and `import simdfony/bytes` still expose both types.
-
-| Module | Exports & Responsibility |
-|---|---|
-| `simdfony` | Re-exports **only** `simdfony/execution`, `simdfony/bytes`, and `simdfony/f32`. |
-| `simdfony/execution` | `Execution = enum autoSelect, reference, max128, max256, max512` (zero imports). |
-| `simdfony/byte_types` | `ByteRun = tuple[stop: int, nonAscii: bool]` and `ByteCmp = enum byteEq, byteNe, byteLt, byteLe, byteGt, byteGe`. |
-| `simdfony/bytes` | Seven read/scan operations + `*With` on `openArray[byte]` and `openArray[char]` (mandatory `first: int`), plus `keepBytes[op]` and `removeByte` (+ `*With`). |
-| `simdfony/f32` | `axpy`, `axpyWith`, `tryAxpy`, `tryAxpyWithin`, `dotFast`, `dotFastWith`, `dotOrdered`, `dotWide`. |
-| `simdfony/packs` | `Lane` (10 arithmetic types, no `char`), `Pack[1..64, T]`, `Mask[1..64]`, `GatherPlan[1..64]`, fixed concrete aliases (`U8x16..F64x8`), zero runtime CPU probing. |
-| `simdfony/blocks` | Closed holeless-prefix `ActivePack`/`ActiveMask`, `activePacks` yielding `(offset, ActivePack)` on `openArray[T]` and `openArray[char]`→`byte`, `fullPacks`, `paddedPacks`, block algorithms (`mapBlocks`, `mapBlocksInto`, `keepBlocks`, `partitionBlocks`, `findBlocks`, `countBlocks`, `anyBlocks`, `allBlocks`, `foldBlocks`, `positionsOf`), and T3b `inSet`, `inRange`, `prefixXor`, `oddRunFollowers`. |
-| `simdfony/half` | IEEE binary16 conversions & arithmetic on `uint16` and `Pack[N, uint16]`, separate `hasHalfConversions()` (F16C/NEON) vs `hasHalfArithmetic()` (FP16+VL/ASIMDHP), and whole-slice `*Into` passes. |
-| `simdfony/fixed` | Narrow structural concepts and 5 fixed-width kernels (`findByte`, `countByte`, `isAscii`, `axpy`, `dot`) for third-party and move-only (`=copy` deleted) vector types. |
-| `simdfony/loops` | Opt-in `{.simdLoop.}` / `{.simdLoopWith(name).}` NIF plugin preserving exact public callback signatures on all builds. |
-
-## Execution Policy & Contracts
-
-Every slice operation validates lengths, ranges, and span relations **before**
-CPU feature probing, dispatch, callbacks, or any memory write — including under
-`-d:noAssertions` (`[Assertion Failure] Simdfony: <code>`, exit code 1):
-
-- Failure codes: `length-mismatch`, `invalid-range`, `scratch-short`,
-  `span-overlap`, `invalid-index`.
-- Non-panicking `try*` forms (`tryAxpy`, `tryAxpyWithin`, `tryLoad`, `tryStore`,
-  `tryGather`, `tryScatter`, `prepareGather`) return `false` or `none` without
-  writing on invalid input.
-- `Execution` policies:
-  - `autoSelect` (default / zero value): permits all compiled & host-supported
-    paths, including SVE/RVV on `-d:simdfonyScalable` builds.
-  - `reference`: portable indexed reference without CPU probing.
-  - `max128`, `max256`, `max512`: fixed-width ceilings; **`max512` never selects
-    SVE or RVV**, even when hardware VL ≤ 512 bits.
-- Each read operation in `simdfony/bytes` takes an explicit `first: int` (pass
-  `0` for the whole slice) and supports both `openArray[byte]` and
-  `openArray[char]` (`string`) with zero copies or allocations. Ambiguous
-  untyped `[]` is rejected at compile time.
-
-## Block Classification & Carry-Preserving Masks
-
-Use `simdfony/packs` and `simdfony/blocks` to classify multiple byte classes in
-one pass and propagate bit state cleanly across arbitrary chunk boundaries
-(see [examples/text_scan.nim](examples/text_scan.nim) and
-[examples/text_masks.nim](examples/text_masks.nim)):
+Choose one bit per byte. `compress` collects the selected bytes in order
+and fills the remaining lanes with zeros.
 
 ```nim
-import simdfony/[packs, blocks]
+import std/syncio
+import simdfony/packs
 
-func endOfLine(xs: openArray[byte]): int =
-  let cr = U8x16.splat(13'u8)
-  let lf = U8x16.splat(10'u8)
-  for offset, part in xs.activePacks(U8x16):
-    let j = (part.eq(cr) or part.eq(lf)).firstTrue
-    if j >= 0: return offset + j
-  -1
+const label = "S2i02m6d1f2o2n8y"
+var data: array[16, byte]
+for i in 0 ..< label.len:
+  data[i] = byte(label[i])
+
+let input = U8x16.load(data, 0)
+let mask = U8x16.fromBitMask(0xAAA5'u64)
+let output = compress(input, mask)
+for i in 0 ..< mask.countTrue:
+  stdout.write(char(output[i]))
+echo ""
 ```
 
-`ActivePack` and `ActiveMask` maintain a closed holeless-prefix invariant
-(`active == firstN(k)`): `not` never turns padded lanes into matches, and
-`prefixXor` / `oddRunFollowers` compute `carryOut` strictly at position `k - 1`
-(preserving `carryIn` on an empty domain).
+This prints `Simdfony`. Change `0xAAA5` to `0x555A` and it prints `20261228`.
+[Try a different mask](https://gabbhack.github.io/simdfony/) and download
+the resulting Nimony program.
 
-## Opt-in `simdLoop` Plugin
+## Install
 
-Import `simdfony/loops` only where needed. Annotated functions keep their
-**exact** public signature on every backend and build (including
-`-d:simdfonyScalable`), with no hidden policy parameter:
-
-```nim
-import simdfony/loops
-
-func blend*(dst: var openArray[float32]; a, b: openArray[float32];
-            gain: float32) {.simdLoop.} =
-  for i in 0 ..< dst.len:
-    dst[i] = a[i] * gain + b[i]
-
-# Works identically on baseline and -d:simdfonyScalable builds:
-let callback: proc(dst: var openArray[float32]; a, b: openArray[float32];
-                   gain: float32) = blend
-```
-
-To expose an explicit-policy companion under a separate public name, use
-`{.simdLoopWith(blendWith).}`. All slice parameters (including unused ones) are
-validated for equal length and non-partial-overlap before dispatch or writing.
-
-## Supported Targets & Compiler Profiles
-
-| Target / Backend | PIN (`e5cbbd77`) | NEXT (`c50870a1`) | Notes |
-|---|---|---|---|
-| Linux `amd64` `nimony c` (GCC & Clang) | Supported | Supported | SSE2 baseline; runtime AVX2 / AVX-512BW / AVX-512F+FMA / VBMI2 / F16C / FP16+VL. |
-| Linux `amd64` `nimony n` | Supported | Opt-in T6b (`mul3` open upstream) | Little-endian SWAR byte scans; baseline SSE2-safe rounding & popcount (Conroe-verified). |
-| Linux `arm64` `nimony c` (NEON & `-d:simdfonyScalable` SVE) | Supported | Supported | HWCAP-gated SVE (`-msve-vector-bits=scalable`); separate `ASIMDHP` check for FP16 arithmetic. |
-| Linux `riscv64` `nimony c -d:simdfonyScalable` (RVV) | Supported | Supported | Static RVV using returned `vl` and tail-undisturbed dot accumulators. |
-| Linux `arm64` `nimony n` | Partial (`openArray` defect) | **Blocked upstream (`VdupOp`)** | Use `nimony c` on arm64 until upstream Arkham `VdupOp` fix lands. |
-
-Compiler profile flags:
-- **PIN (`e5cbbd77`, default in `nimony.rev`):** static V3 uses `--cpu:x86v3`;
-  plain `nimony check`.
-- **NEXT (`c50870a1`, candidate):** static V3 uses
-  `--cpu:amd64 --cpuExtension:x86v3`; supports `nimony check --fullCheck`.
-- Always use a fresh `--nimcache` directory after editing any C header in
-  `src/simdfony/private/trusted/`.
-
-## Running V2 Tests, Quality Gates & Benchmarks
-
-On Linux x86-64, install the pinned toolchain and linters once, then run
-the same [style and memory checks](docs/validation.md#lint) as CI.
+Use [Nimony (Nim 3)](https://github.com/nim-lang/nimony) and Pnak from the
+[same compiler revision](nimony.rev). Nim 2 cannot compile this library.
+Run these commands in an empty project directory.
 
 ```sh
-tools/bootstrap.sh --profile NEXT
-tools/bootstrap_lint.sh
-tools/lint.sh
+echo 'requires "https://github.com/gabbhack/simdfony"' >> app.nimble
+pnak fetch
 ```
 
-Use `tools/lint.sh --format` to apply formatting locally. The default check
-leaves source files untouched. Name modules in lowercase with underscores
-between words, for example `byte_types.nim`.
+Save the program above as `message.nim` and run `nimony c -r message.nim`.
+In an existing project, add the requirement to its own `.nimble` file.
 
-The test and benchmark commands below use the `src/` tree by default.
+<details>
+<summary>Build the pinned compiler and run the examples on Linux x86-64</summary>
+
+Install Git, curl, tar, xz and a C toolchain first.
 
 ```sh
-# Compiler profile & upstream regression checks (PIN + NEXT, isolated caches)
-tools/regressions.sh --profile all --src src
-
-# V2 test suites and CI groups
-tools/ci.sh
-
-# Quality gates
-tools/audit.sh          # unexpanded NIF scan: zero unsafe tokens outside private/trusted/
-tools/imports.sh        # 10 single + 90 ordered pairs + zero plugin artifacts on import simdfony
-tools/api.sh            # identical public API across baseline/scalar/V3/scalable
-tools/allocations.sh    # zero heap allocations on C (GCC/Clang) & native disassembly
-tools/predicates.sh     # 0/1/6/1/0 ELF hardware filter bodies on GCC & Clang
-tools/codegen.sh        # resolved hot-loop ISA checks & Conroe baseline verification
-tools/scalable.sh       # QEMU Arm64 SVE (off/16..256B) & RISC-V RVV (128..1024b)
-tools/mutations.sh      # 15 mutants in 14 categories on disposable copies
-
-# Benchmarks (--smoke for quick verified run; omit --smoke for full 9-trial median/IQR)
-nimony c --path:src -d:release -o:./build/bench_scans bench/byte_scans.nim && ./build/bench_scans --smoke
-nimony c --path:src -d:release -o:./build/bench_masks bench/byte_masks.nim && ./build/bench_masks --smoke
-nimony c --path:src -d:release -o:./build/bench_ch bench/compress_half.nim && ./build/bench_ch --smoke
-nimony c --path:src -d:release -o:./build/bench_f32 bench/f32.nim && ./build/bench_f32 --smoke
+git clone https://github.com/gabbhack/simdfony.git
+cd simdfony
+tools/bootstrap.sh --profile PIN
+export PATH="$PWD/.tools/pin/nimony/bin:$PATH"
+nimony c --path:src -r examples/compress_mask.nim
+nimony n --path:src -r examples/compress_mask.nim
 ```
+
+The first build downloads the compiler sources and build tools into
+`.tools/`. Use the export line again in a new shell from the repository root.
+
+</details>
+
+## Choose an operation
+
+| Task | Start with | Example |
+| --- | --- | --- |
+| Find a delimiter and resume at the next byte | `findByte`, `findAnyByte` | [Scan a row](examples/find_comma.nim) |
+| Remove bytes without allocating a second buffer | `removeByte`, `keepBytes` | [Strip carriage returns](examples/strip_cr.nim) |
+| Collect every matching position, including the last partial block | `activePacks`, `trueLanes` | [Locate line breaks](examples/line_breaks.nim) |
+| Ignore punctuation inside quoted text across chunk boundaries | `oddRunFollowers`, `prefixXor` | [Carry a mask across chunks](examples/text_masks.nim) |
+| Add a voice track at half gain | `axpy`, `tryAxpy` | [Mix two tracks](examples/mix_tracks.nim) |
+| Control rounding in a dot product | `dotFast`, `dotOrdered`, `dotWide` | [Compare sums](examples/dot_precision.nim) |
+| Store four float32 channels in eight bytes | `toHalfBitsInto`, `fromHalfBitsInto` | [Encode an RGBA pixel](examples/half_pixel.nim) |
+
+## How execution works
+
+`import simdfony` gives you byte operations, float32 kernels and execution
+policies. Slice operations select an implementation for the build, CPU and
+input length. A short scan can finish before the first vector load.
+Use `findByteWith(max128, row, 0, byte(','))` to cap the vector width or
+`findByteWith(reference, row, 0, byte(','))` for the scalar reference.
+
+For explicit lane operations, import `simdfony/packs` and `simdfony/blocks`.
+A `U8x16` always contains 16 bytes, regardless of the host register width.
+Binary16 operations live in `simdfony/half`. Custom vector types use
+`simdfony/fixed`. Only annotated loops need the `simdfony/loops` plugin.
+
+Use the C backend on Linux arm64. For x86-64, arm64 and RISC-V support,
+compiler limitations and migration notes, see the
+[verification report](docs/v2-report.md).
+
+[API contracts](docs/api.md) · [Safety](docs/safety.md) ·
+[Tests and benchmarks](docs/validation.md) · [Architecture (RU)](docs/architecture-v2.ru.md) ·
+[MIT license](LICENSE)

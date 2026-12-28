@@ -1,0 +1,149 @@
+:root {
+  --ink: #1c1c15;
+  --paper: #f7f5eb;
+  --muted: #656457;
+  --line: #a4a294;
+  --code: #eeece0;
+  --red: #b83413;
+  --stripe: #ea4820;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box }
+body {
+  max-width: 1088px;
+  width: 90%;
+  margin: auto;
+  background: var(--paper);
+  color: var(--ink);
+  font: 18px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+a { color: var(--red); text-underline-offset: .2em }
+a:hover { text-decoration-thickness: 2px }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer }
+:focus-visible { outline: 3px solid #1460b5; outline-offset: 3px }
+.skip { position: absolute; top: -5em; background: var(--paper) }
+.skip:focus { top: 0 }
+header, header nav, .brand, footer, .controls, .controls div, .readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header { border-bottom: 2px solid; min-height: 82px; gap: 1em }
+header a, footer a { color: inherit; text-decoration: none }
+header a:hover, footer a:hover, [aria-current] { text-decoration: underline }
+.brand { font-size: 31px; letter-spacing: -.05em; font-weight: bold; gap: 12px }
+header nav { font-size: 17px; gap: 2em }
+footer {
+  padding: 20px 0 32px;
+  margin-top: 40px;
+  border-top: 1px solid var(--line);
+  font: 15px var(--mono);
+  flex-wrap: wrap;
+  gap: 1em;
+}
+h1, h2, h3 { line-height: 1.12; letter-spacing: -.04em; text-wrap: balance }
+h1 { font-size: clamp(32px, 3.4vw, 42px); margin: 0 0 15px }
+h2 { font-size: 29px; margin: 1.8em 0 .6em }
+h3 { font-size: 22px; margin-top: 1.8em }
+code, pre { font-family: var(--mono); font-size: .92em }
+pre {
+  line-height: 1.55;
+  padding: 18px;
+  background: var(--code);
+  overflow-x: auto;
+  tab-size: 2;
+}
+pre code { font-size: inherit }
+.controls { margin: 26px 0 18px; font: 16px var(--mono) }
+.controls div { gap: 20px }
+.controls button:hover, .controls [aria-pressed=true] {
+  color: var(--red);
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+.controls [aria-pressed=true] { font-weight: bold }
+.controls .shift { gap: 10px }
+.shift button { width: 44px; height: 38px; border: 1px solid; font: 22px Arial, sans-serif }
+.shift button:hover { color: var(--paper); background: var(--ink); text-decoration: none }
+#move { margin-right: 6px }
+#lanes { display: grid; grid-template-columns: repeat(16, 1fr) }
+#lanes button {
+  font: clamp(16px, 2.7vw, 31px) var(--mono);
+  height: clamp(46px, 5.2vw, 62px);
+  background: #e0dfd4;
+  border-inline: 1px solid var(--paper);
+  color: #565549;
+}
+#lanes [aria-pressed=true] { background: var(--ink); color: var(--paper) }
+#lanes button:hover { box-shadow: inset 0 0 0 3px var(--stripe) }
+#lanes button:focus-visible { outline-offset: -4px; outline-color: #428ce7 }
+#flow { display: block; width: 100%; fill: var(--stripe) }
+#flow text { font-weight: bold; text-anchor: middle; fill: var(--ink) }
+#flow .bracket { stroke: var(--ink); fill: none; vector-effect: non-scaling-stroke }
+.readout { font: 16px/1.5 var(--mono); gap: 12px; margin: 4px 0 28px }
+#hint, .comment { color: var(--muted) }
+.intro {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 6%;
+  padding-top: 28px;
+}
+#demo:not([hidden]) + .intro { border-top: 2px solid }
+.intro p { margin: 0 0 20px; font-size: 20px; line-height: 1.4; max-width: 49ch }
+.intro pre { margin: 0 0 12px; padding: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere }
+.intro b { color: var(--red) }
+.intro a { font-size: 17px }
+.manual { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 6%; margin-top: 40px }
+aside { font-size: 16px; line-height: 1.35 }
+aside nav { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto }
+aside ul { list-style: none; padding: 0; margin: 12px 0 }
+aside li { margin: 10px 0 }
+aside a { color: inherit; text-decoration: none }
+aside a:hover { color: var(--red); text-decoration: underline }
+article { min-width: 0 }
+article p { max-width: 68ch }
+article li { margin: .4em 0 }
+article :target { scroll-margin-top: 15px }
+article img { max-width: 100% }
+article hr { border: 0; border-top: 1px solid var(--line); margin: 35px 0 }
+article hr + h2 { margin-top: 20px }
+table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 16px }
+th, td { padding: .6em .8em .6em 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line) }
+th { border-bottom: 2px solid }
+td code, article p code, article li code, h2 code, aside { overflow-wrap: anywhere }
+.headerlink { text-decoration: none; margin-left: .35em; font-weight: normal; opacity: 0 }
+:is(h2,h3):hover .headerlink, .headerlink:focus { opacity: 1 }
+@media (max-width: 820px) {
+  header { flex-wrap: wrap; padding: 14px 0 }
+  header nav { gap: 18px; font-size: 16px }
+  .intro, .manual { display: block }
+  #snippet { margin-top: 25px }
+  .manual { margin-top: 20px }
+  aside nav { position: static; max-height: none }
+  aside ul { display: flex; flex-wrap: wrap; gap: 6px 16px }
+  aside li { margin: 0 }
+  aside a { text-decoration: underline }
+  article { margin-top: 25px }
+  .controls, .readout { flex-direction: column; align-items: start; gap: 14px; font-size: 15px }
+  .controls div { width: 100%; gap: 2px }
+  #move { margin-right: auto }
+  .shift button { height: 44px }
+  .readout { gap: 0; margin-bottom: 18px }
+}
+@media (max-width: 520px) {
+  body { width: calc(100% - 32px); font-size: 17px }
+  header { gap: 10px }
+  header nav { width: 100%; gap: 4px; font-size: 15px }
+  .brand { font-size: 27px; gap: 8px }
+  .brand img { width: 31px; height: 31px }
+  .controls { margin: 13px 0; font: 15px Arial, sans-serif; gap: 6px }
+  .controls button { min-height: 38px }
+  #lanes { margin: 0 -12px }
+  #flow { margin-left: -12px; width: calc(100% + 24px) }
+  .readout { font-size: 13px }
+  .intro { padding-top: 20px }
+  .intro p { font-size: 18px }
+  h2 { font-size: 25px }
+  pre { font-size: 14px; padding: 12px }
+  .manual { font-size: 16px }
+}

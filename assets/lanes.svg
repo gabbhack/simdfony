@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 316" role="img" aria-labelledby="title">
+  <title id="title">Mask 0xAAA5 selects the letters in S2i02m6d1f2o2n8y to spell Simdfony.</title>
+  <rect width="1120" height="316" fill="#f7f5eb"/>
+  <defs>
+    <rect id="byte" width="66" height="58"/>
+    <pattern id="cells" width="68" height="58" patternUnits="userSpaceOnUse"><use href="#byte" fill="#e0dfd4"/></pattern>
+  </defs>
+  <g transform="translate(16 18)" text-anchor="middle" font-family="Helvetica,Arial,sans-serif" fill="#1c1c15">
+    <rect width="1088" height="58" fill="url(#cells)"/>
+    <use href="#byte" x="0"/>
+    <path fill="#ea4820" d="M4 58c0 77 6 58 6 135h13c0-77 -6-58 -6-135ZM19 58c0 77 6 58 6 135h13c0-77 -6-58 -6-135ZM34 58c0 77 6 58 6 135h13c0-77 -6-58 -6-135ZM49 58c0 77 6 58 6 135h13c0-77 -6-58 -6-135Z"/>
+    <text x="40" y="267" font-size="82" font-weight="bold">S</text>
+    <text x="33" y="40" font-size="31" font-family="monospace" fill="#f7f5eb">S</text>
+    <text x="101" y="40" font-size="31" font-family="monospace" fill="#565549">2</text>
+    <use href="#byte" x="136"/>
+    <path fill="#ea4820" d="M140 58c0 77 -50 58 -50 135h13c0-77 50-58 50-135ZM155 58c0 77 -50 58 -50 135h13c0-77 50-58 50-135ZM170 58c0 77 -50 58 -50 135h13c0-77 50-58 50-135ZM185 58c0 77 -50 58 -50 135h13c0-77 50-58 50-135Z"/>
+    <text x="120" y="267" font-size="82" font-weight="bold">i</text>
+    <text x="169" y="40" font-size="31" font-family="monospace" fill="#f7f5eb">i</text>
+    <text x="237" y="40" font-size="31" font-family="monospace" fill="#565549">0</text>
+    <text x="305" y="40" font-size="31" font-family="monospace" fill="#565549">2</text>
+    <use href="#byte" x="340"/>
+    <path fill="#ea4820" d="M344 58c0 77 -174 58 -174 135h13c0-77 174-58 174-135ZM359 58c0 77 -174 58 -174 135h13c0-77 174-58 174-135ZM374 58c0 77 -174 58 -174 135h13c0-77 174-58 174-135ZM389 58c0 77 -174 58 -174 135h13c0-77 174-58 174-135Z"/>
+    <text x="200" y="267" font-size="82" font-weight="bold">m</text>
+    <text x="373" y="40" font-size="31" font-family="monospace" fill="#f7f5eb">m</text>
+    <text x="441" y="40" font-size="31" font-family="monospace" fill="#565549">6</text>
+    <use href="#byte" x="476"/>
+    <path fill="#ea4820" d="M480 58c0 77 -230 58 -230 135h13c0-77 230-58 230-135ZM495 58c0 77 -230 58 -230 135h13c0-77 230-58 230-135ZM510 58c0 77 -230 58 -230 135h13c0-77 230-58 230-135ZM525 58c0 77 -230 58 -230 135h13c0-77 230-58 230-135Z"/>
+    <text x="280" y="267" font-size="82" font-weight="bold">d</text>
+    <text x="509" y="40" font-size="31" font-family="monospace" fill="#f7f5eb">d</text>
+    <text x="577" y="40" font-size="31" font-family="monospace" fill="#565549">1</text>
+    <use href="#byte" x="612"/>
+    <path fill="#ea4820" d="M616 58c0 77 -286 58 -286 135h13c0-77 286-58 286-135ZM631 58c0 77 -286 58 -286 135h13c0-77 286-58 286-135ZM646 58c0 77 -286 58 -286 135h13c0-77 286-58 286-135ZM661 58c0 77 -286 58 -286 135h13c0-77 286-58 286-135Z"/>
+    <text x="360" y="267" font-size="82" font-weight="bold">f</text>
+    <text x="645" y="40" font-size="31" font-family="monospace" fill="#f7f5eb">f</text>
+    <text x="713" y="40" font-size="31" font-family="monospace" fill="#565549">2</text>
+    <use href="#byte" x="748"/>
+    <path fill="#ea4820" d="M752 58c0 77 -342 58 -342 135h13c0-77 342-58 342-135ZM767 58c0 77 -342 58 -342 135h13c0-77 342-58 342-135ZM782 58c0 77 -342 58 -342 135h13c0-77 342-58 342-135ZM797 58c0 77 -342 58 -342 135h13c0-77 342-58 342-135Z"/>
+    <text x="440" y="267" font-size="82" font-weight="bold">o</text>
+    <text x="781" y="40" font-size="31" font-family="monospace" fill="#f7f5eb">o</text>
+    <text x="849" y="40" font-size="31" font-family="monospace" fill="#565549">2</text>
+    <use href="#byte" x="884"/>
+    <path fill="#ea4820" d="M888 58c0 77 -398 58 -398 135h13c0-77 398-58 398-135ZM903 58c0 77 -398 58 -398 135h13c0-77 398-58 398-135ZM918 58c0 77 -398 58 -398 135h13c0-77 398-58 398-135ZM933 58c0 77 -398 58 -398 135h13c0-77 398-58 398-135Z"/>
+    <text x="520" y="267" font-size="82" font-weight="bold">n</text>
+    <text x="917" y="40" font-size="31" font-family="monospace" fill="#f7f5eb">n</text>
+    <text x="985" y="40" font-size="31" font-family="monospace" fill="#565549">8</text>
+    <use href="#byte" x="1020"/>
+    <path fill="#ea4820" d="M1024 58c0 77 -454 58 -454 135h13c0-77 454-58 454-135ZM1039 58c0 77 -454 58 -454 135h13c0-77 454-58 454-135ZM1054 58c0 77 -454 58 -454 135h13c0-77 454-58 454-135ZM1069 58c0 77 -454 58 -454 135h13c0-77 454-58 454-135Z"/>
+    <text x="600" y="267" font-size="82" font-weight="bold">y</text>
+    <text x="1053" y="40" font-size="31" font-family="monospace" fill="#f7f5eb">y</text>
+    <text x="900" y="249" font-size="28" font-family="monospace">mask = 0xAAA5</text>
+  </g>
+</svg>

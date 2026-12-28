@@ -29,9 +29,6 @@ const
   isArrayPlan* = requestedPlan == lpArray
   isFixedPlan* = requestedPlan == lpFixed
   isScalablePlan* = requestedPlan == lpScalable
-  # plan.chooseMap only selects mapFixed4 on amd64 for native builds.
-  useSingleLaneOnly* = isScalarPlan or flagScalar or
-    (flagNativeBackend and currentArch != archAmd64)
 
   ## Opt-in T6b native amd64 form-validity policy (§3.0, §3.2–3.3, §8).
   ## Strictly gated behind BOTH `-d:simdfonyNextAmd64Policy` AND a verified NEXT
@@ -86,6 +83,9 @@ const
 
   wideLoops* = hasMultiX86 and (requestedPlan != lpScalar) and (requestedPlan != lpArray)
   scalableLoops* = flagScalable and (requestedPlan == lpAuto or requestedPlan == lpScalable)
+  # Match chooseMap: portable C has only the indexed path unless RVV is enabled.
+  useSingleLaneOnly* = isScalarPlan or flagScalar or
+    not (hasMultiX86 or hasCNeon or scalableLoops or (flagNativeBackend and currentArch == archAmd64))
 
 template checkLoopPlanFF*() {.untyped.} =
   when flagNativeBackend and isArrayPlan:

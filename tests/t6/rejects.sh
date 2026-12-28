@@ -58,6 +58,10 @@ check_loop_rejects() {
   check_reject tests/t6/reject/nestedRoutine.nim       "simdLoop: routine must be declared at module scope"
   check_reject tests/t6/reject/nestedBlock.nim         "simdLoop: routine must be declared at module scope"
   check_reject tests/t6/reject/indexPragma.nim         "simdLoop: loop index pragmas are not supported"
+  check_reject tests/t6/reject/exportedIndex.nim       "simdLoop: loop index cannot be exported"
+  check_reject tests/t6/reject/exportedDst.nim         "simdLoop: parameters cannot be exported"
+  check_reject tests/t6/reject/exportedParam.nim       "simdLoop: parameters cannot be exported"
+  check_reject tests/t6/reject/exportedDiscard.nim     "simdLoop: parameters cannot be exported"
   echo "PASS [$V2_PROFILE] all loop rejection diagnostics"
 
   local flag

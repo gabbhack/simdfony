@@ -70,7 +70,7 @@ build_cross() {
   local cache="$WORK/cache/${tag}-${key}.cache"
   local log="$WORK/log/${tag}-${key}.log"
   mkdir -p "$WORK/bin" "$WORK/cache" "$WORK/log"
-  export XDG_CACHE_HOME="$V2_BUILD_ROOT/xdg/${V2_PROFILE}-${V2_EXPECTED_SHA:0:8}-${V2_PATCH_ID}-${V2_BIN_HASH}-vec"
+  local -x XDG_CACHE_HOME="$WORK/xdg/${V2_PATCH_ID}-${V2_BIN_HASH}-$cpu"
   export ZIG_GLOBAL_CACHE_DIR="$V2_BUILD_ROOT/zig-cache"
   mkdir -p "$XDG_CACHE_HOME" "$ZIG_GLOBAL_CACHE_DIR"
 
@@ -226,7 +226,7 @@ main()
 NIM
 
 V2_SCALABLE_TESTS=(
-  tests/t2_plans.nim tests/byteScans.nim tests/byteMasks.nim tests/t4b_f32.nim
+  tests/byteScans.nim tests/t2_plans.nim tests/byteMasks.nim tests/t4b_f32.nim
   tests/t5_packs.nim tests/t5_blocks.nim tests/t5_fixed.nim tests/t5_half.nim
   tests/guard.nim tests/t6/loops_positive.nim tests/t6/loops_bindings.nim
 )
@@ -267,12 +267,7 @@ run_isa_suite() {
   local isa=$1 cpu=$2 cc=$3 runner=$4
   echo "[$V2_PROFILE] scalable: building $isa ($cpu)"
 
-  # Build release probe + traced probe + V2 test suite.
-  build_cross "$isa-probe" "$cpu" "$cc" "$PROBE_NIM" -d:simdfonyScalable
-  local probe_exe="$SCALABLE_EXE"
-  build_cross "$isa-probe-trace" "$cpu" "$cc" "$PROBE_NIM" -d:simdfonyScalable -d:simdfonyTracePlan
-  local trace_exe="$SCALABLE_EXE"
-
+  # Exercise byteScans on a fresh target before any probe can warm std/syncio.
   local -a built_tests=()
   local t
   for t in "${V2_SCALABLE_TESTS[@]}"; do
@@ -285,6 +280,11 @@ run_isa_suite() {
     fi
     built_tests+=("$SCALABLE_EXE")
   done
+
+  build_cross "$isa-probe" "$cpu" "$cc" "$PROBE_NIM" -d:simdfonyScalable
+  local probe_exe="$SCALABLE_EXE"
+  build_cross "$isa-probe-trace" "$cpu" "$cc" "$PROBE_NIM" -d:simdfonyScalable -d:simdfonyTracePlan
+  local trace_exe="$SCALABLE_EXE"
 
   # Resolve scalable ELF entries dynamically by instruction signature (never fragile tmp_4 names).
   "$LLVM_OBJDUMP" -t "$probe_exe" >"$probe_exe.symbols"

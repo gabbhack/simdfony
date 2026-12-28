@@ -3,22 +3,23 @@
 # change PATH or install anything outside the directory supplied by the caller.
 #
 # Usage:
-#   tools/bootstrap.sh [--profile PIN|NEXT] [root_dir]
+#   tools/bootstrap.sh [--profile PIN|NEXT|MASTER] [root_dir]
 #
-# Reuses shared nim/ and zig/ under root_dir (default: $PWD/.tools) when
-# already present, installs Nimony into <root_dir>/{pin,next}/nimony, and
+# PIN and NEXT share nim/ and zig/ under root_dir (default: $PWD/.tools).
+# MASTER uses a separate host Nim for nightly checks. Each profile
 # writes <nimony_dir>/.nimony.rev with the verified 40-hex commit SHA.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 profile="PIN"
 root=""
+upstream=https://github.com/nim-lang/nimony.git
 
 while (( $# > 0 )); do
   case "$1" in
     --profile)
       shift
-      [[ $# -gt 0 ]] || { echo "Expected PIN or NEXT after --profile" >&2; exit 2; }
+      [[ $# -gt 0 ]] || { echo "Expected PIN, NEXT or MASTER after --profile" >&2; exit 2; }
       profile="$1"
       ;;
     --profile=*)
@@ -42,21 +43,26 @@ done
 
 case "$profile" in
   PIN)
-    rev_file="nimony.rev"
+    rev="$(tr -d '[:space:]' <nimony.rev)"
     subdir="pin"
     ;;
   NEXT)
-    rev_file="nimony.next.rev"
+    rev="$(tr -d '[:space:]' <nimony.next.rev)"
     subdir="next"
     ;;
+  MASTER)
+    # Resolve once so the nightly build and its recorded SHA always agree.
+    rev="$(git ls-remote --exit-code "$upstream" refs/heads/master | cut -f1)"
+    subdir="master"
+    ;;
   *)
-    echo "Unknown profile: $profile (expected PIN or NEXT)" >&2
+    echo "Unknown profile: $profile (expected PIN, NEXT or MASTER)" >&2
     exit 2
     ;;
 esac
 
-rev="$(tr -d '[:space:]' <"$rev_file")"
 [[ $rev =~ ^[0-9a-f]{40}$ && $(uname -sm) == 'Linux x86_64' ]]
+echo "Nimony $profile $rev"
 
 root="${root:-$PWD/.tools}"
 mkdir -p "$root"
@@ -67,7 +73,7 @@ BOOTSTRAP_TMPDIRS=()
 cleanup_bootstrap() {
   local d
   for d in "${BOOTSTRAP_TMPDIRS[@]}"; do
-    [[ -n $d && -d $d ]] && rm -rf -- "$d"
+    if [[ -n $d && -d $d ]]; then rm -rf -- "$d"; fi
   done
 }
 trap cleanup_bootstrap EXIT
@@ -97,10 +103,18 @@ archive() {
   rm -rf -- "$tmpdir"
 }
 
-archive nim https://nim-lang.org/download/nim-2.4.4-linux_x64.tar.xz \
-  8b6b8f7c633d2dd90051dbf22ab3b7cbac24a59d33dcf9a6426dceac2ac4ecd2 bin/nim
-archive zig https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz \
-  24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c zig
+if [[ $profile == MASTER ]]; then
+  # Upstream BIF needs std/bitops.byteSwap, absent from Nim 2.4.4.
+  archive nim-master https://github.com/nim-lang/nightlies/releases/download/2026-12-27-devel-1f8308159bb93edc76ed5665e1ba401bae57c8e6/nim-2.4.5-linux_x64.tar.xz \
+    35c4898025d8b02010b659638c180dc72353d295156ff3a423aad2b7bacfb358 bin/nim
+  export PATH="$PWD/nim-master/bin:$PATH"
+else
+  archive nim https://nim-lang.org/download/nim-2.4.4-linux_x64.tar.xz \
+    8b6b8f7c633d2dd90051dbf22ab3b7cbac24a59d33dcf9a6426dceac2ac4ecd2 bin/nim
+  archive zig https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz \
+    24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c zig
+  export PATH="$PWD/nim/bin:$PATH"
+fi
 
 target="$PWD/$subdir/nimony"
 if [[ -e $target ]]; then
@@ -121,11 +135,10 @@ if [[ -e $target ]]; then
   exit 1
 fi
 
-export PATH="$PWD/nim/bin:$PATH"
 mkdir -p "$PWD/$subdir"
 git init --quiet "$target"
 cd "$target"
-git fetch --depth 1 https://github.com/nim-lang/nimony.git "$rev"
+git fetch --depth 1 "$upstream" "$rev"
 git checkout --detach FETCH_HEAD
 actual="$(git rev-parse HEAD)"
 if [[ $actual != "$rev" ]]; then

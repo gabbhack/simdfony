@@ -81,7 +81,7 @@ done
 echo "=== 2. Model-harness verification (probe counts, BW-without-VBMI2, ceilings) ==="
 cat > "$OUT_DIR/model-cc" <<SH
 #!/bin/sh
-exec gcc -include "$PWD/tests/filter_elf/model.h" "\$@"
+exec gcc -I"$PWD/\$SRC_DIR/simdfony/private/trusted" -include "$PWD/tests/filter_elf/model.h" "\$@"
 SH
 chmod +x "$OUT_DIR/model-cc"
 exe="$OUT_DIR/t4a-model"

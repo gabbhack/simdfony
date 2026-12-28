@@ -286,6 +286,7 @@ proc cmdMatrix(treePath, backend, plan, tail: string) =
     of "c": @[-1, 4, 8, 16]
     of "n-arm64": @[1]
     of "c-arm64": @[-1, 4]
+    of "c-riscv64": @[-1]
     else:
       fail("unknown backend: " & backend)
       @[]
@@ -301,7 +302,8 @@ proc cmdMatrix(treePath, backend, plan, tail: string) =
     var widths: seq[int] = @[]
     for t in targets:
       widths.add(kernelInfo(funcs, packWidths, t).width)
-    let indexed = plan == "Array" or (native and plan == "Auto" and inBudget)
+    let indexed = backend == "c-riscv64" or plan == "Array" or
+      (native and plan == "Auto" and inBudget)
     if indexed:
       let ki = kernelInfo(funcs, packWidths, targets[0])
       if not (widthsMatch(widths, [-1]) and ki.hasLanes and not ki.hasFull):
@@ -627,10 +629,10 @@ proc main() =
   let cmd = paramStr(1)
   case cmd
   of "matrix":
-    if paramCount() != 5: fail("usage: checkt6 matrix <tree> n|c|n-arm64|c-arm64 <plan> <tail>")
+    if paramCount() != 5: fail("usage: checkt6 matrix <tree> n|c|n-arm64|c-arm64|c-riscv64 <plan> <tail>")
     cmdMatrix(paramStr(2), paramStr(3), paramStr(4), paramStr(5))
   of "pin-parity":
-    if paramCount() != 3: fail("usage: checkt6 pin-parity <tree> n|c|n-arm64|c-arm64")
+    if paramCount() != 3: fail("usage: checkt6 pin-parity <tree> n|c|n-arm64|c-arm64|c-riscv64")
     cmdMatrix(paramStr(2), paramStr(3), "Auto", "")
   of "t6b-amd64":
     if paramCount() != 3: fail("usage: checkt6 t6b-amd64 <tree> Auto|Scalar|Padded")

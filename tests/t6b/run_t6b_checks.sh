@@ -190,6 +190,8 @@ if [[ ${V2_T6B_SKIP_BENCH:-0} != 1 ]]; then
   if (( ! HOST_V3 )); then
     echo "SKIP [bench NEXT v3] compiled + disasm verified; host CPU lacks x86-64-v3"
   fi
+else
+  echo "SKIP [bench NEXT] V2_T6B_SKIP_BENCH=1 (builds and disassembly checked)"
 fi
 
 echo "=== 6. Confirm PIN (e5cbbd77) T6a Plans & Tests Remain 100% Unchanged ==="

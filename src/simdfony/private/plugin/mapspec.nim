@@ -401,6 +401,8 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
   var paramIndex = 0
   for p in r.params.children:
     let param = asLocal(p)
+    if param.exported.kind != DotToken:
+      return parseFail("parameters cannot be exported", param.exported)
     if param.name.kind != Ident or param.val.kind != DotToken or param.pragmas.kind != DotToken:
       return parseFail("expected plain parameters without defaults or pragmas", p)
     if param.typ.typeKind == VarargsT or param.typ.typeHead.named("varargs"):
@@ -476,6 +478,8 @@ proc parseMapSpec*(n: NifCursor): MapParseResult =
       loop.vars.firstChild.stmtKind != LetS:
     return parseFail("expected one loop index", loop.vars)
   let index = asLocal(loop.vars.firstChild)
+  if index.exported.kind != DotToken:
+    return parseFail("loop index cannot be exported", index.exported)
   if index.pragmas.kind != DotToken:
     return parseFail("loop index pragmas are not supported", index.pragmas)
   spec.indexName = index.name

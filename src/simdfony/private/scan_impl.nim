@@ -103,7 +103,7 @@ func scanUntilDispatch[T: byte | char](
       scanUntilPlain(x, start, a, b, below, initSeen)
   of scanBlock16:
     when hasMultiX86:
-      x86ScanUntil16(x, start, a, b, below, initSeen)
+      x86ScanUntil16(x, start, system.len(x), a, b, below, initSeen)
     elif hasCNeon:
       neonScanUntil16(x, start, a, b, below, initSeen)
     else:
@@ -282,10 +282,10 @@ template runScanUntilPrefix(x, first, a, b, below, onSlow: untyped): untyped =
       # SSE2 is baseline on x86-64. Short hits need no CPU probe.
       if system.`<=`(scanPrefixBytes, rem0):
         let limit = first + scanPrefixBytes
-        let head = system.toOpenArray(x, first, limit - 1)
-        let hit: ByteRun = x86ScanUntil16(head, 0, a, b, below, false)
-        if system.`<`(hit.stop, scanPrefixBytes) or system.`==`(limit, n):
-          return (stop: first + hit.stop, nonAscii: hit.nonAscii)
+        # A subslice here can move toOpenArray[char] out of the caller's C translation unit.
+        let hit: ByteRun = x86ScanUntil16(x, first, limit, a, b, below, false)
+        if system.`<`(hit.stop, limit) or system.`==`(limit, n):
+          return hit
         return onSlow(limit, hit.nonAscii)
     var i = first
     var highBits = 0'u8

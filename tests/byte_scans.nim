@@ -7,6 +7,8 @@ when not defined(riscv64):
   import support/child_checks
 import simdfony/[execution, bytes]
 import simdfony/private/[facts, plan]
+when hasMultiX86:
+  import simdfony/private/trusted/bytescan
 when flagTracePlan:
   import simdfony/private/[bytes_impl, scan_impl]
 
@@ -234,6 +236,14 @@ proc testDocExamplesAndTypes() =
     )
 
 proc testScanUntilExhaustive() =
+  when hasMultiX86:
+    # A full scan would hide a prefix that also scanned the suffix.
+    let text = "\xFF0123456789abcdef\x80\""
+    must(
+      x86ScanUntil16(text, 1, 17, 0x22'u8, 0x5C'u8, 0x20'u8, false) == (17, false),
+      "SSE2 must ignore high bytes on both sides of the prefix",
+    )
+
   # All lengths 0..135 with stop at every position, high byte before first, in prefix,
   # before stop, AT stop (must be excluded!), and after stop (must be excluded!).
   var buf = default(array[140, byte])

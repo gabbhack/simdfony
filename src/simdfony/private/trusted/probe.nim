@@ -40,10 +40,13 @@ func decodeFeatureBits*(bits: uint32): CpuFacts {.inline.} =
   inclIf(featSve)
   inclIf(featRvv)
 
-func probeCpu*(): CpuFacts {.inline.} =
+func probeFeatureBits*(): uint32 {.inline.} =
   ## Reads atomically cached host CPU/OS features on C non-scalar builds.
-  ## Returns `cpuNone` with zero hardware probing on native or `-d:simdfonyScalar` builds.
+  ## Returns zero with no hardware probing on native or `-d:simdfonyScalar` builds.
   when currentBackend == backendC and not flagScalar:
-    decodeFeatureBits(rawProbeFeatures())
+    rawProbeFeatures()
   else:
-    cpuNone
+    0'u32
+
+func probeCpu*(): CpuFacts {.inline.} =
+  decodeFeatureBits(probeFeatureBits())

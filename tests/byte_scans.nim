@@ -309,6 +309,32 @@ proc testScanUntilExhaustive() =
             )
             must(rc == expected, "scanUntil char mismatch n=" & $n & " first=" & $first)
 
+  # Cross two AVX2 groups, then an overlapping tail. The second stop and high
+  # bytes after the first stop must not affect the result.
+  var group = default(array[289, byte])
+  for n in [144, 145, 146, 272, 273, 274, 289]:
+    for pos in 1 ..< n:
+      for i in 0 ..< n:
+        group[i] = 0x61'u8
+      group[0] = 0xff'u8
+      group[pos] = [0x22'u8, 0x5c'u8, 0x1f'u8][pos mod 3]
+      if pos + 1 < n:
+        group[pos + 1] = 0xff'u8
+      if pos + 2 < n:
+        group[pos + 2] = 0x22'u8
+      var x = group.toOpenArray(0, n - 1)
+      for exec in allExecs:
+        must(
+          scanUntil2OrBelowWith(exec, x, 1, 0x22'u8, 0x5c'u8, 0x20'u8) == (pos, false),
+          "first stop in grouped scan mismatch",
+        )
+      if pos > 1:
+        x[pos - 1] = 0x80'u8
+        must(
+          scanUntil2OrBelowWith(max256, x, 1, 0x22'u8, 0x5c'u8, 0x20'u8) == (pos, true),
+          "high byte before grouped stop mismatch",
+        )
+
   # High-byte delimiter (>= 128) MUST NOT set nonAscii!
   var hiDelim = newSeq[byte](160)
   for i in 0 ..< hiDelim.len:

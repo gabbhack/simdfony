@@ -1,7 +1,8 @@
 # Performance
 
-A search that stops on the third byte can finish before the first vector
-load. For a long scan, the same call can compare dozens of bytes at once.
+On x86-64 with the C backend, `scanUntil2OrBelow` checks the first 16
+bytes with SSE2 when a full block is available. If the delimiter is in
+that block, the search finishes before CPU feature detection.
 Measure the inputs you actually process, including where the search stops.
 
 ## Choose a target
@@ -34,7 +35,8 @@ block without treating padding as data.
 
 ## Search for a delimiter
 
-These times come from an AMD Ryzen 7 8845H running Linux x86-64 with
+The table records the [previous scalar prefix](https://github.com/gabbhack/simdfony/tree/4a28b1b6c0929b3953936d06d9653a7df3c1fbfb)
+on an AMD Ryzen 7 8845H running Linux x86-64 with
 Nimony `e5cbbd77`, the C backend and GCC 16.2.1. Each entry is the median
 time per call across nine trials after warm-up. The buffer holds 8,192
 bytes. The `autoSelect` column shows `scanUntil2OrBelow` with its default
@@ -47,9 +49,11 @@ execution policy.
 | 64 | 56.29 ns | 29.08 ns | 41.64 ns |
 | 8,191 | 7,818.05 ns | 268.58 ns | 5,411.43 ns |
 
-At byte 15 the scalar reference won on this machine. When the delimiter
-came last, the automatic path finished in about 269 ns. A benchmark made
-entirely of long scans would miss the first case.
+At byte 15 the scalar reference won on that revision. The current SSE2
+prefix handles this case in a single block. For longer runs the AVX2
+path checks four blocks at once and searches them in order on a hit.
+[Run the benchmark](#run-the-benchmarks) to compare `autoSelect` with
+`max256` on your machine.
 
 ## Validate a string
 
@@ -85,6 +89,10 @@ for name in byte_scans byte_masks compress_half f32; do
   taskset -c 3 "build/$name" > "build/$name.csv"
 done
 ```
+
+In `byte_scans`, the `scanUntil2OrBelow/first=1` rows skip one byte.
+Both the buffer length and the hit distance are relative to that starting
+point. Equal values indicate a scan that reached the end.
 
 Compare runs on the same hardware with the same compiler flags. For a
 streaming workload, include the expected input sizes, alignment, match

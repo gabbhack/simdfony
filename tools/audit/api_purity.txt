@@ -43,6 +43,7 @@ blocks.reduceAddAs func (typevars (staticTypevar N . . (i 64) .) (typevar T . . 
 blocks.reduceAddOrdered func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param part . . (at ActivePack N T) .)) T
 blocks.reduceMax func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param part . . (at ActivePack N T) .)) (at Option.opt317r7d T)
 blocks.reduceMin func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param part . . (at ActivePack N T) .)) (at Option.opt317r7d T)
+blocks.toBitMask func (typevars (staticTypevar N . . (i 64) .)) (params (param m . . (at ActiveMask N) .)) (u 64)
 blocks.xor func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at ActiveMask N) .) (param b . . (at ActiveMask N) .)) (at ActiveMask N)
 bytes.countByte func . (params (param x . . openArray.Ijk0jkw1 .) (param first . . (i 64) .) (param k . . (u 8) .)) (i 64)
 bytes.countByte func . (params (param x . . openArray.Is74e021 .) (param first . . (i 64) .) (param k . . (u 8) .)) (i 64)
@@ -194,3 +195,4 @@ packs.xor func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (
 packs.xor func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Mask N) .) (param b . . (at Mask N) .)) (at Mask N)
 packs.zero func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack N T)) .)) (at Pack N T)
 packs.zip func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (tuple (kv lo (at Pack N T)) (kv hi (at Pack N T)))
+utf8.isValidUtf8 func . (params (param x . . openArray.Ijk0jkw1 .)) (bool)

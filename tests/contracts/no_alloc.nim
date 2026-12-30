@@ -5,7 +5,7 @@
 ## can additionally verify zero allocator call instructions in disassembled native code.
 import std/[assertions, options, syncio]
 import simdfony
-import simdfony/[packs, blocks, loops, fixed, half]
+import simdfony/[utf8, packs, blocks, loops, fixed, half]
 
 when not defined(nimNativeBackend):
   {.compile: "allocations.c".}
@@ -76,6 +76,11 @@ proc checkNoAllocRegion*(
         failedAssertImpl("isAsciiWith bytes")
       if not isAsciiWith(exec, text, 0):
         failedAssertImpl("isAsciiWith text")
+    if not isValidUtf8(text) or
+        not isValidUtf8(
+          "Привет 🌍Привет 🌍Привет 🌍Привет 🌍"
+        ):
+      failedAssertImpl("isValidUtf8")
     # Default autoSelect forms
     discard scanUntil2OrBelow(text, 6, 0x22'u8, 0x5C'u8, 0x20'u8)
     discard findAnyByte(text, 5, [0x2C'u8, 0x5D'u8])

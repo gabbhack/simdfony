@@ -28,7 +28,7 @@ func load*[N: static[int], T: Lane](
     readArray(result.data, xs, i)
   else:
     for j in laneIndices(0, N):
-      result.data[j] = xs[i + j]
+      result.data[j] = checkedLane(xs, i + j)
 
 func store*[N: static[int], T: Lane](
     xs: var openArray[T], i: int, x: Pack[N, T]

@@ -100,7 +100,7 @@ func loadChars[N: static[int]](
     readCharArray(tmp, xs, i)
   else:
     for j in laneIndices(0, N):
-      tmp[j] = byte(ord(xs[i + j]))
+      tmp[j] = byte(ord(checkedLane(xs, i + j)))
   V.load(tmp, 0)
 
 func loadCharsPart[N: static[int]](
@@ -112,7 +112,7 @@ func loadCharsPart[N: static[int]](
   let n = if system.`<`(left, N): left else: N
   var tmp = default(array[N, byte])
   for j in laneIndices(0, n):
-    tmp[j] = byte(ord(xs[i + j]))
+    tmp[j] = byte(ord(checkedLane(xs, i + j)))
   (value: V.load(tmp, 0), count: n)
 
 iterator activePacks*[N: static[int]](
@@ -163,6 +163,10 @@ template combineActive(op: untyped) {.untyped.} =
 combineActive(`and`)
 combineActive(`or`)
 combineActive(`xor`)
+
+func toBitMask*[N: static[int]](m: ActiveMask[N]): uint64 {.inline.} =
+  ## Bit i is set for a matching active lane i. Inactive bits are zero.
+  m.hits.toBitMask
 
 func any*[N: static[int]](m: ActiveMask[N]): bool {.inline.} =
   m.hits.any

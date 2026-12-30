@@ -60,8 +60,7 @@ type
 
 const
   # Byte scan thresholds (in bytes)
-  scanPrefixBytes* = 16
-    ## Short indexed prefix before probing on early-exit scans (§7.3)
+  scanPrefixBytes* = 16 ## Short prefix before probing on early-exit scans (§7.3)
   scanMinWord* = 8
   scanMin16* = 16
   scanMin32* = 32
@@ -114,12 +113,8 @@ func needsScanProbe*(
       return true
   false
 
-func chooseScan*(
-    build: BuildFacts,
-    cpu: CpuFacts,
-    exec: Execution,
-    length: int,
-    op: ScanOp = scanOpFind,
+func chooseScan*[C: CpuFacts | uint32](
+    build: BuildFacts, cpu: C, exec: Execution, length: int, op: ScanOp = scanOpFind
 ): ScanPath {.inline.} =
   discard op
   if build.scalarOnly or exec == reference or length <= 0:

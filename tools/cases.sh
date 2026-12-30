@@ -5,6 +5,7 @@ test_cases=(
   t1_checks
   t2_plans
   byte_scans
+  utf8_validation
   byte_masks
   t4a_filter
   t4b_f32

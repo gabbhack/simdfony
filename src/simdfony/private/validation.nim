@@ -50,6 +50,12 @@ func failCheck*(err: CheckError) {.inline.} =
   of checkInvalidIndex:
     failInvalidIndex()
 
+# Keep the index check next to the read for staticContracts in generic pack loads.
+func checkedLane*[T](xs: openArray[T], i: int): T {.inline.} =
+  if system.`<`(i, 0) or system.`<=`(system.len(xs), i):
+    failInvalidRange()
+  xs[i]
+
 # --- Pure non-panicking validators ---
 
 func checkRange*(length, start, count: int): CheckError {.inline.} =

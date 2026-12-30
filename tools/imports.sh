@@ -116,17 +116,15 @@ done
 echo "Ordered import pairs ok ($pairs/$pairs)"
 
 echo "=== 3. Root facade negative-leak checks (Pack, Lane, ActivePack, SimdLevel, detectSimd, simdLoop, U8s, F32s) ==="
-for sym in Pack Lane ActivePack SimdLevel detectSimd simdLoop U8s F32s; do
-  f="$tmp/leak_${sym}.nim"
-  cat >"$f" <<NIM
-import simdfony
-discard simdfony.${sym}
-NIM
-  if "$NIMONY" check --silentMake --path:"$SRC_DIR" --nimcache:"$tmp/cache-leak-${sym}" "$f" >"$tmp/leak_${sym}.out" 2>&1; then
-    echo "FAIL: root simdfony leaked forbidden symbol: $sym" >&2
-    exit 1
-  fi
-done
+# Discarding an exported type or template also fails, even when it is visible.
+{
+  echo 'import simdfony'
+  echo 'when not declared(simdfony.Execution): {.error: "missing simdfony.Execution".}'
+  for sym in Pack Lane ActivePack SimdLevel detectSimd simdLoop U8s F32s; do
+    echo "when declared(simdfony.$sym): {.error: \"simdfony re-exports $sym\".}"
+  done
+} >"$tmp/root_exports.nim"
+"$NIMONY" check --silentMake --path:"$SRC_DIR" --nimcache:"$tmp/cache-root" "$tmp/root_exports.nim"
 echo "Root facade boundary ok (0 leaked symbols)"
 
 echo "=== 4. Plain 'import simdfony' must NOT build or spawn any compiler plugin ==="

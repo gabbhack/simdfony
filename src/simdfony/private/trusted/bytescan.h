@@ -3,7 +3,7 @@
 
 /* Low-level C byte scans.
    All functions take (const uint8_t *p, size_t n) for the already-validated
-   non-empty suffix [first, len) and return offsets relative to p (or -1 for
+   non-empty range [first, limit) and return offsets relative to p (or -1 for
    find* not found). Callers never pass n == 0 or unvalidated pointers. */
 
 #include <stddef.h>

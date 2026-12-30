@@ -315,17 +315,14 @@ when hasMultiX86:
   ): cint {.importc: "sf_is_ascii_avx512", header: "${path}/bytescan.h".}
 
   func x86ScanUntil16*[T: byte | char](
-      x: openArray[T], first: int, a, b, below: byte, initSeen: bool
+      x: openArray[T], first, limit: int, a, b, below: byte, initSeen: bool
   ): tuple[stop: int, nonAscii: bool] {.inline.} =
+    if first < 0 or first >= limit or limit > system.len(x):
+      return (stop: system.len(x), nonAscii: initSeen)
     var hi: cint = 0
     let rel = int(
       rawScanUntilSse2(
-        cast[ptr uint8](addr x[first]),
-        csize_t(system.len(x) - first),
-        a,
-        b,
-        below,
-        addr hi,
+        cast[ptr uint8](addr x[first]), csize_t(limit - first), a, b, below, addr hi
       )
     )
     (stop: first + rel, nonAscii: initSeen or (hi != 0))

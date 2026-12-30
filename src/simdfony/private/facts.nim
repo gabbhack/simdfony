@@ -146,17 +146,24 @@ const
 func hasSsse3*(cpu: CpuFacts): bool {.inline.} =
   featSsse3 in cpu
 
-func hasAvx2*(cpu: CpuFacts): bool {.inline.} =
-  featPopcnt in cpu and featAvx2 in cpu
+# The scan planner can test the cached bits directly, without rebuilding a set.
+func hasFeature[C: CpuFacts | uint32](cpu: C, f: Feature): bool {.inline.} =
+  when C is uint32:
+    (uint32(cpu) and (1'u32 shl ord(f))) != 0'u32
+  else:
+    f in CpuFacts(cpu)
+
+func hasAvx2*[C: CpuFacts | uint32](cpu: C): bool {.inline.} =
+  hasFeature(cpu, featPopcnt) and hasFeature(cpu, featAvx2)
 
 func hasF16c*(cpu: CpuFacts): bool {.inline.} =
   featF16c in cpu
 
-func hasAvx512F*(cpu: CpuFacts): bool {.inline.} =
-  hasAvx2(cpu) and featFma in cpu and featAvx512f in cpu
+func hasAvx512F*[C: CpuFacts | uint32](cpu: C): bool {.inline.} =
+  hasAvx2(cpu) and hasFeature(cpu, featFma) and hasFeature(cpu, featAvx512f)
 
-func hasAvx512Bw*(cpu: CpuFacts): bool {.inline.} =
-  hasAvx512F(cpu) and featAvx512bw in cpu
+func hasAvx512Bw*[C: CpuFacts | uint32](cpu: C): bool {.inline.} =
+  hasAvx512F(cpu) and hasFeature(cpu, featAvx512bw)
 
 func hasAvx512Vbmi2*(cpu: CpuFacts): bool {.inline.} =
   hasAvx512Bw(cpu) and featAvx512vbmi2 in cpu
@@ -170,8 +177,8 @@ func hasNeon*(cpu: CpuFacts): bool {.inline.} =
 func hasAsimdhp*(cpu: CpuFacts): bool {.inline.} =
   featNeon in cpu and featAsimdhp in cpu
 
-func hasSve*(cpu: CpuFacts): bool {.inline.} =
-  featSve in cpu
+func hasSve*[C: CpuFacts | uint32](cpu: C): bool {.inline.} =
+  hasFeature(cpu, featSve)
 
 func hasRvv*(cpu: CpuFacts): bool {.inline.} =
   featRvv in cpu

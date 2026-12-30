@@ -6,12 +6,12 @@
       1 src/simdfony/private/trusted/bytes.nim importc
       2 src/simdfony/private/trusted/bytes.nim ptr
       1 src/simdfony/private/trusted/bytescan.h foreign
-     61 src/simdfony/private/trusted/bytescan.nim addr
-     43 src/simdfony/private/trusted/bytescan.nim cast
-     42 src/simdfony/private/trusted/bytescan.nim header
-     42 src/simdfony/private/trusted/bytescan.nim importc
+     62 src/simdfony/private/trusted/bytescan.nim addr
+     44 src/simdfony/private/trusted/bytescan.nim cast
+     43 src/simdfony/private/trusted/bytescan.nim header
+     43 src/simdfony/private/trusted/bytescan.nim importc
       1 src/simdfony/private/trusted/bytescan.nim passc
-    103 src/simdfony/private/trusted/bytescan.nim ptr
+    105 src/simdfony/private/trusted/bytescan.nim ptr
       1 src/simdfony/private/trusted/compact.h foreign
       2 src/simdfony/private/trusted/compact.nim addr
       1 src/simdfony/private/trusted/compact.nim header
@@ -53,6 +53,7 @@
       2 src/simdfony/private/trusted/spans.nim cast
       8 src/simdfony/private/trusted/storage.nim addr
       4 src/simdfony/private/trusted/storage.nim copymem
+      1 src/simdfony/private/trusted/utf8.h foreign
       1 src/simdfony/private/trusted/wordbytes.nim addr
       1 src/simdfony/private/trusted/wordbytes.nim cast
       1 src/simdfony/private/trusted/wordbytes.nim ptr

@@ -138,7 +138,7 @@ collect_profile() {
   local client="$tmp/all_public.nim"
   cat >"$client" <<'NIM'
 import simdfony
-import simdfony/[execution, bytes, byte_types, f32, packs, blocks, half, fixed, loops]
+import simdfony/[execution, bytes, byte_types, utf8, f32, packs, blocks, half, fixed, loops]
 NIM
   "$NIMONY" check --silentMake --path:"$SRC_DIR" --nimcache:"$sem" "$@" "$client"
 

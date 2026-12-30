@@ -21,6 +21,7 @@ modules=(
   simdfony/execution
   simdfony/bytes
   simdfony/byte_types
+  simdfony/utf8
   simdfony/f32
   simdfony/packs
   simdfony/blocks
@@ -62,6 +63,9 @@ probe() {
       echo "let r_${m}: ${m}.ByteRun = (stop: 0, nonAscii: false)"
       echo "let c_${m}: ${m}.ByteCmp = ${m}.byteGe"
       echo "discard r_${m}; discard c_${m}"
+      ;;
+    utf8)
+      echo "discard ${m}.isValidUtf8(\"abc\")"
       ;;
     f32)
       echo "var fy_${m} = [1'f32, 2'f32]"

@@ -18,8 +18,8 @@ try `nimony c -r stereo.nim`. From a checkout, run
 
 - [Find the next comma](find_comma.nim) · `findByteWith`
 - [Read a header value](header_value.nim) · `skipWhileIn`, `findAnyByte`
-- [Scan a quoted field](text_scan.nim) · `skipWhileInRange`, `scanUntil2OrBelow`
-- [Locate line breaks](line_breaks.nim) · `activePacks`, `trueLanes`
+- [Scan a quoted field](text_scan.nim) · `skipWhileInRange`, `scanUntil2OrBelow`, `isValidUtf8`
+- [Locate line breaks](line_breaks.nim) · `activePacks`, `toBitMask`, `trueLanes`
 - [Ignore quoted punctuation](text_masks.nim) · `oddRunFollowers`, `prefixXor`
 - [Check hexadecimal digits](hex_color.nim) · `inRange`, `firstTrue`
 

@@ -141,6 +141,25 @@ proc testGoldenProbeInvariant() =
               "map choose diverged when needsMapProbe == false",
             )
 
+proc testScanFeatureBits() =
+  # Include incomplete x86 feature bundles and unrelated bits in the raw probe.
+  for mask in 0 .. 1023:
+    let bits = uint32(mask) or (1'u32 shl ord(featSve)) or (1'u32 shl 31)
+    let cpu = decodeFeatureBits(bits)
+    for exec in allExecs:
+      for n in [0, 15, 16, 31, 32, 63, 64, 128]:
+        must(
+          chooseScan(buildX86C, bits, exec, n) == chooseScan(buildX86C, cpu, exec, n),
+          "raw x86 scan features diverged",
+        )
+  for bits in [0'u32, 1'u32 shl ord(featSve)]:
+    for exec in allExecs:
+      must(
+        chooseScan(buildArmSve, bits, exec, 64) ==
+          chooseScan(buildArmSve, decodeFeatureBits(bits), exec, 64),
+        "raw SVE scan features diverged",
+      )
+
 proc testScanTruthTable() =
   # Empty and reference NEVER probe and ALWAYS choose scanPlain
   for bIdx in 0 ..< allBuilds.len:
@@ -625,6 +644,7 @@ proc testLiveProbeSanity() =
     discard host
 
 testGoldenProbeInvariant()
+testScanFeatureBits()
 testScanTruthTable()
 testFilterTruthTable()
 testF32AndMapTruthTables()

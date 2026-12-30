@@ -264,13 +264,33 @@ size_t sf_scan_until_avx2(
         const uint8_t *p, size_t n, uint8_t a, uint8_t b, uint8_t below,
         int *out_non_ascii) {
     size_t i = 0;
-    int seen = 0;
+    if (n < 32) return sf_scan_until_sse2(p, n, a, b, below, out_non_ascii);
     __m256i va = _mm256_set1_epi8((char)a);
     __m256i vb = _mm256_set1_epi8((char)b);
     __m256i bias = _mm256_set1_epi8((char)0x80u);
     __m256i vbelow_b = _mm256_set1_epi8((char)(below ^ 0x80u));
     __m256i acc_high = _mm256_setzero_si256();
-    while (i + 32 <= n) {
+    /* Skip four blocks at once. On a hit, locate the first stop in order below. */
+    while (i + 128 <= n) {
+        __m256i x0 = _mm256_loadu_si256((const __m256i_u *)(p + i));
+        __m256i x1 = _mm256_loadu_si256((const __m256i_u *)(p + i + 32));
+        __m256i x2 = _mm256_loadu_si256((const __m256i_u *)(p + i + 64));
+        __m256i x3 = _mm256_loadu_si256((const __m256i_u *)(p + i + 96));
+        __m256i lo = _mm256_min_epu8(_mm256_min_epu8(x0, x1), _mm256_min_epu8(x2, x3));
+        __m256i lt = _mm256_cmpgt_epi8(vbelow_b, _mm256_xor_si256(lo, bias));
+        __m256i e0 = _mm256_or_si256(_mm256_cmpeq_epi8(x0, va), _mm256_cmpeq_epi8(x0, vb));
+        __m256i e1 = _mm256_or_si256(_mm256_cmpeq_epi8(x1, va), _mm256_cmpeq_epi8(x1, vb));
+        __m256i e2 = _mm256_or_si256(_mm256_cmpeq_epi8(x2, va), _mm256_cmpeq_epi8(x2, vb));
+        __m256i e3 = _mm256_or_si256(_mm256_cmpeq_epi8(x3, va), _mm256_cmpeq_epi8(x3, vb));
+        __m256i eq = _mm256_or_si256(_mm256_or_si256(e0, e1), _mm256_or_si256(e2, e3));
+        if (_mm256_movemask_epi8(_mm256_or_si256(lt, eq))) break;
+        __m256i high = _mm256_or_si256(_mm256_or_si256(x0, x1), _mm256_or_si256(x2, x3));
+        acc_high = _mm256_or_si256(acc_high, high);
+        i += 128;
+    }
+    while (i < n) {
+        /* Overlap only stop-free bytes. Repeating their high bits cannot change OR. */
+        if (i > n - 32) i = n - 32;
         __m256i v = _mm256_loadu_si256((const __m256i_u *)(p + i));
         __m256i eq_ab = _mm256_or_si256(_mm256_cmpeq_epi8(v, va), _mm256_cmpeq_epi8(v, vb));
         /* AVX2 has cmpgt, not cmplt: (v ^ 0x80) < (below ^ 0x80) iff (below ^ 0x80) > (v ^ 0x80) */
@@ -287,16 +307,7 @@ size_t sf_scan_until_avx2(
         acc_high = _mm256_or_si256(acc_high, v);
         i += 32;
     }
-    if (_mm256_movemask_epi8(acc_high) != 0) seen = 1;
-    for (; i < n; ++i) {
-        uint8_t u = p[i];
-        if (u == a || u == b || u < below) {
-            *out_non_ascii = seen;
-            return i;
-        }
-        if (u >= 128u) seen = 1;
-    }
-    *out_non_ascii = seen;
+    *out_non_ascii = _mm256_movemask_epi8(acc_high) != 0;
     return n;
 }
 
@@ -502,12 +513,14 @@ size_t sf_scan_until_avx512(
         const uint8_t *p, size_t n, uint8_t a, uint8_t b, uint8_t below,
         int *out_non_ascii) {
     size_t i = 0;
-    int seen = 0;
+    if (n < 64) return sf_scan_until_sse2(p, n, a, b, below, out_non_ascii);
     __m512i va = _mm512_set1_epi8((char)a);
     __m512i vb = _mm512_set1_epi8((char)b);
     __m512i vbelow = _mm512_set1_epi8((char)below);
     __m512i acc_high = _mm512_setzero_si512();
-    while (i + 64 <= n) {
+    while (i < n) {
+        /* Overlap only stop-free bytes. Repeating their high bits cannot change OR. */
+        if (i > n - 64) i = n - 64;
         __m512i v = _mm512_loadu_si512(p + i);
         __mmask64 stops = _mm512_cmpeq_epi8_mask(v, va) |
                           _mm512_cmpeq_epi8_mask(v, vb) |
@@ -523,16 +536,7 @@ size_t sf_scan_until_avx512(
         acc_high = _mm512_or_si512(acc_high, v);
         i += 64;
     }
-    if (_mm512_movepi8_mask(acc_high) != 0) seen = 1;
-    for (; i < n; ++i) {
-        uint8_t u = p[i];
-        if (u == a || u == b || u < below) {
-            *out_non_ascii = seen;
-            return i;
-        }
-        if (u >= 128u) seen = 1;
-    }
-    *out_non_ascii = seen;
+    *out_non_ascii = _mm512_movepi8_mask(acc_high) != 0;
     return n;
 }
 

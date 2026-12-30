@@ -120,36 +120,42 @@ proc report(op, variant: string, bufLen, hitDist: int, samples: var seq[float64]
   let spread = iqr(samples)
   echo op, ",", variant, ",", bufLen, ",", hitDist, ",", med, ",", spread
 
-proc benchScanUntil(bufLen, hitPos, highPos, trials, rounds: int) =
-  var buf = makeBuffer(bufLen, hitPos, 0x61'u8, 0x22'u8, highPos)
-  let expected = plainScanUntil(buf, 0, 0x22'u8, 0x5C'u8, 0x20'u8)
+proc benchScanUntil(bufLen, hitPos, highPos, trials, rounds: int, first = 0) =
+  var buf =
+    makeBuffer(bufLen + first, hitPos + first, 0x61'u8, 0x22'u8, highPos + first)
+  let expected = plainScanUntil(buf, first, 0x22'u8, 0x5C'u8, 0x20'u8)
   var sink: int = 0
-  let variants = ["plain", "autoSelect", "reference", "max128"]
-  var allSamples = default(array[4, seq[float64]])
-  for v in 0 .. 3:
+  const variants = ["plain", "autoSelect", "reference", "max128", "max256"]
+  var allSamples = default(array[variants.len, seq[float64]])
+  for v in 0 ..< variants.len:
     allSamples[v] = newSeq[float64](trials)
 
   for t in 0 .. trials: # trial 0 is warmup
-    for step in 0 .. 3:
-      let v = (t + step) mod 4
+    for step in 0 ..< variants.len:
+      let v = (t + step) mod variants.len
       var acc = 0
       let t0 = ticks(getMonoTime())
       case v
       of 0:
         for r in 0 ..< rounds:
-          let res = plainScanUntil(buf, 0, 0x22'u8, 0x5C'u8, 0x20'u8)
+          let res = plainScanUntil(buf, first, 0x22'u8, 0x5C'u8, 0x20'u8)
           acc += res.stop + int(res.nonAscii)
       of 1:
         for r in 0 ..< rounds:
-          let res = scanUntil2OrBelow(buf, 0, 0x22'u8, 0x5C'u8, 0x20'u8)
+          let res = scanUntil2OrBelow(buf, first, 0x22'u8, 0x5C'u8, 0x20'u8)
           acc += res.stop + int(res.nonAscii)
       of 2:
         for r in 0 ..< rounds:
-          let res = scanUntil2OrBelowWith(reference, buf, 0, 0x22'u8, 0x5C'u8, 0x20'u8)
+          let res =
+            scanUntil2OrBelowWith(reference, buf, first, 0x22'u8, 0x5C'u8, 0x20'u8)
+          acc += res.stop + int(res.nonAscii)
+      of 3:
+        for r in 0 ..< rounds:
+          let res = scanUntil2OrBelowWith(max128, buf, first, 0x22'u8, 0x5C'u8, 0x20'u8)
           acc += res.stop + int(res.nonAscii)
       else:
         for r in 0 ..< rounds:
-          let res = scanUntil2OrBelowWith(max128, buf, 0, 0x22'u8, 0x5C'u8, 0x20'u8)
+          let res = scanUntil2OrBelowWith(max256, buf, first, 0x22'u8, 0x5C'u8, 0x20'u8)
           acc += res.stop + int(res.nonAscii)
       let elapsed = ticks(getMonoTime()) - t0
       volatileStore(addr sink, acc)
@@ -158,8 +164,9 @@ proc benchScanUntil(bufLen, hitPos, highPos, trials, rounds: int) =
       if t > 0:
         allSamples[v][t - 1] = float64(elapsed) / float64(rounds)
 
-  for v in 0 .. 3:
-    report("scanUntil2OrBelow", variants[v], bufLen, hitPos, allSamples[v])
+  let op = if first == 0: "scanUntil2OrBelow" else: "scanUntil2OrBelow/first=1"
+  for v in 0 ..< variants.len:
+    report(op, variants[v], bufLen, hitPos, allSamples[v])
 
 proc benchFindAny8Runtime(bufLen, hitPos, trials, rounds: int) =
   var rng = benchSeed
@@ -400,6 +407,12 @@ proc main() =
   benchScanUntil(8192, 64, 32, trials, longRounds)
   benchScanUntil(8192, 8191, 4000, trials, longRounds)
   benchScanUntil(33, 33, -1, trials, shortRounds)
+
+  # Skip the opening quote. Lengths and hit distances are relative to first.
+  for stop in [2, 10, 15, 16, 20, 128, 256, 8191]:
+    benchScanUntil(8192, stop, -1, trials, shortRounds, first = 1)
+  for n in [15, 16, 17, 47, 48, 49, 79, 80, 81, 143, 144, 145, 4096, 4097]:
+    benchScanUntil(n, n, n div 2, trials, longRounds, first = 1)
 
   # K=5..8 runtime keys varying across calls (§10.4)
   benchFindAny8Runtime(8192, 2, trials, shortRounds)

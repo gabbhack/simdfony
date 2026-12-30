@@ -275,13 +275,20 @@ func skipRangeSlow[T: byte | char](
 # --- Single-source shared bodies (used by both production funcs and trace adapters) ---
 
 template runScanUntilPrefix(x, first, a, b, below, onSlow: untyped): untyped =
-  # Short indexed prefix before CPU probe; preserve `seen` without re-scanning (§7.3).
-  # Empty suffix (`first == n`) has `stopAt == n` and returns `(n, false)` with 0 reads/probes.
   block:
     let n = system.len(x)
+    let rem0 = n - first
+    when hasMultiX86:
+      # SSE2 is baseline on x86-64. Short hits need no CPU probe.
+      if system.`<=`(scanPrefixBytes, rem0):
+        let limit = first + scanPrefixBytes
+        let head = system.toOpenArray(x, first, limit - 1)
+        let hit: ByteRun = x86ScanUntil16(head, 0, a, b, below, false)
+        if system.`<`(hit.stop, scanPrefixBytes) or system.`==`(limit, n):
+          return (stop: first + hit.stop, nonAscii: hit.nonAscii)
+        return onSlow(limit, hit.nonAscii)
     var i = first
     var highBits = 0'u8
-    let rem0 = n - i
     let stopAt =
       if system.`<`(rem0, scanPrefixBytes):
         n

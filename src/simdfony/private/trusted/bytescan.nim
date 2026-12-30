@@ -241,6 +241,13 @@ when hasNativeWords:
 # C backend: x86-64 SSE2 / AVX2 / AVX-512BW
 # =========================================================================
 when hasMultiX86:
+  func rawValidUtf8(
+    p: ptr uint8, n: csize_t
+  ): cint {.importc: "sf_utf8_valid", header: "${path}/utf8.h".}
+
+  func x86ValidUtf8*(x: openArray[char]): bool {.inline.} =
+    x.len == 0 or rawValidUtf8(cast[ptr uint8](addr x[0]), csize_t(x.len)) != 0
+
   func rawScanUntilSse2(
     p: ptr uint8, n: csize_t, a, b, below: uint8, outNonAscii: ptr cint
   ): csize_t {.importc: "sf_scan_until_sse2", header: "${path}/bytescan.h".}

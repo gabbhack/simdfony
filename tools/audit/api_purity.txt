@@ -195,3 +195,4 @@ packs.xor func (typevars (staticTypevar N . . (i 64) .) (typevar T . . (or (or (
 packs.xor func (typevars (staticTypevar N . . (i 64) .)) (params (param a . . (at Mask N) .) (param b . . (at Mask N) .)) (at Mask N)
 packs.zero func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param _ . . (typedesc (at Pack N T)) .)) (at Pack N T)
 packs.zip func (typevars (staticTypevar N . . (i 64) .) (typevar T . . Lane{u8,i8,u16,i16,u32,i32,u64,i64,f32,f64} .)) (params (param a . . (at Pack N T) .) (param b . . (at Pack N T) .)) (tuple (kv lo (at Pack N T)) (kv hi (at Pack N T)))
+utf8.isValidUtf8 func . (params (param x . . openArray.Ijk0jkw1 .)) (bool)

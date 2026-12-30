@@ -12,6 +12,7 @@ For direct access to lanes and masks, use `simdfony/packs`. Add
 | `simdfony/execution` | Selecting a maximum vector width or the scalar implementation. |
 | `simdfony/byte_types` | `ByteRun` and `ByteCmp`, also exported by `simdfony/bytes`. |
 | `simdfony/bytes` | Searching, counting, scanning and filtering bytes. |
+| `simdfony/utf8` | Validating a complete string or character slice. |
 | `simdfony/f32` | Scaled addition and dot products. |
 | `simdfony/packs` | Fixed-size vectors, masks, shuffles and indexed loads. |
 | `simdfony/blocks` | Block iterators, active lanes and predicates. |
@@ -87,6 +88,19 @@ For an explicit execution policy, pass it before the slice. For example,
 128 bits wide. The other six entry points are `findAnyByteWith`,
 `countByteWith`, `isAsciiWith`, `skipWhileInWith`, `skipWhileInRangeWith`
 and `scanUntil2OrBelowWith`.
+
+### Validate UTF-8
+
+Import `simdfony/utf8` and call `isValidUtf8(x: openArray[char]): bool`
+on a complete string or slice. Empty input and embedded NULs are valid.
+The check rejects missing or extra continuation bytes, overlong encodings,
+surrogates and values above U+10FFFF. A sequence split across two chunks
+must be reassembled before validation.
+
+When [scanning a quoted field](../examples/text_scan.nim), a false
+`run.nonAscii` already tells you that the bytes before `run.stop` are
+valid ASCII. Otherwise pass that slice to `isValidUtf8`. Use
+`std/unicode.validateUtf8` if you need the offset of an error.
 
 ### Filter in place
 

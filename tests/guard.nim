@@ -12,7 +12,7 @@
 ##   `mapBlocks`, `mapBlocksInto`, `keepBlocks`, `partitionBlocks`).
 import std/[assertions, options, syncio]
 import simdfony
-import simdfony/[packs, blocks, fixed, half, loops]
+import simdfony/[utf8, packs, blocks, fixed, half, loops]
 
 const
   maxLength = 1025
@@ -81,6 +81,12 @@ proc testByteScansAndFiltersGuard(p, q: ptr UncheckedArray[byte]) =
 
     var xb = p.toOpenArray(base, guardBytes - 1)
     let xc = cptr.toOpenArray(base, guardBytes - 1)
+
+    must(isValidUtf8(xc), "guard UTF-8 ASCII")
+    if n > 0:
+      xb[n - 1] = 0xc2'u8
+      must(not isValidUtf8(xc), "guard UTF-8 truncated")
+      xb[n - 1] = byte('a')
 
     must(U8x16.findByte(xb, 0x22'u8) == -1, "guard fixed findByte")
     must(U8x16.countByte(xb, byte('a')) == n, "guard fixed countByte")

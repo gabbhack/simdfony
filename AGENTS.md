@@ -1,5 +1,10 @@
 # Simdfony
 
+Simdfony provides portable SIMD kernels for Nimony. `src/simdfony.nim`
+exports byte scans, float32 operations and execution policies. Start in
+`src/simdfony/packs.nim` for lanes and masks. Follow the operation into
+`src/simdfony/private/` for the kernel and backend selection.
+
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, style and checks.
 Use `nimony.rev` (PIN) for the supported compiler and `nimony.next.rev`
 (NEXT) for lint and compatibility checks. Keep their builds separate.
@@ -28,3 +33,9 @@ Run `tools/test.sh --profile PIN --src src` for the full host suite and
 `tools/lint.sh` for formatting and Lengi. Check the [CI targets](.github/workflows/ci.yml)
 for any affected architectures. Report the profile, backends, results and
 untested targets. Include measurements for performance claims.
+
+## Release
+
+1. Bump `version` in `simdfony.nimble`. Use the final version without `-dev` for a stable release.
+2. Verify the merged `main` commit with PIN and NEXT. Run the host suite and lint above, then check the [CI matrix](.github/workflows/ci.yml) for supported targets.
+3. Create a new `v<version>` tag on the verified commit, push it and publish a GitHub Release from that tag. Include API changes and compatibility notes. Pages publishes the documentation separately.

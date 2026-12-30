@@ -60,9 +60,9 @@ func isAsciiPlain*[T: byte | char](x: openArray[T], first: int): bool =
 func selectScanPath*(exec: Execution, rem: int, op: ScanOp): ScanPath {.inline.} =
   let cpu =
     if needsScanProbe(currentBuild, exec, rem, op):
-      probeCpu()
+      probeFeatureBits()
     else:
-      cpuNone
+      0'u32
   chooseScan(currentBuild, cpu, exec, rem, op)
 
 func findByteDispatch[T: byte | char](

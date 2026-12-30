@@ -51,6 +51,13 @@ At byte 15 the scalar reference won on this machine. When the delimiter
 came last, the automatic path finished in about 269 ns. A benchmark made
 entirely of long scans would miss the first case.
 
+## Validate a string
+
+On x86-64 the C backend uses SSE2 for character slices of 64 bytes or more.
+Shorter slices, other targets, native builds and `-d:simdfonyScalar` use
+`std/unicode.validateUtf8`. The 64-byte threshold is a tuning choice.
+Measure short fields and long strings separately on your target.
+
 ## Choose a dot product
 
 For 1,024 float32 pairs on the same machine, rounding requirements

@@ -59,6 +59,7 @@ func makeTestMask[N: static[int]](bits: uint64, k: int): ActiveMask[N] =
 proc checkMaskOps[N: static[int]](bits: uint64, k: int) =
   let m = makeTestMask[N](bits, k)
   must(m.activeCount == k, "domain length")
+  must(m.toBitMask == activeMaskToBits(m), "active toBitMask mismatch")
   for carryIn in [false, true]:
     let expPx = oraclePrefixXor(bits, k, carryIn)
     let gotPx = prefixXor(m, carryIn)

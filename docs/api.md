@@ -234,6 +234,9 @@ no active lanes.
 - `part.activeCount` / `m.activeCount`: active prefix length `k`.
 - Comparisons (`eq`, `ne`, `lt`, `le`, `gt`, `ge`) on `(ActivePack, Pack)` or
   `(ActivePack, ActivePack)` return `ActiveMask[N]`.
+- `m.toBitMask` returns a `uint64` with bit `i` set for each matching
+  active lane `i`. Inactive lanes always contribute zero. See
+  [line breaks in a final short block](../examples/line_breaks.nim).
 - `not` complements strictly within `active` (`active xor hits`).
 - `and`, `or`, `xor` on `ActiveMask` and `+`, `-`, `*`, `/` on `ActivePack`
   intersect domains to `firstN(min(k1, k2))`.
